@@ -85,7 +85,7 @@ float4 march(texture3d<float> density,texture3d<float> diffuse,float3 o,float3 d
     float2 hit=interval(o,d,span);
     float T=1; float3 L=0;
     float3 sky=float3(.020,.035,.085);
-    float3 diffuseFill=s.steps.z==13?float3(.024,.033,.054):float3(.068,.082,.115);
+    float3 diffuseFill=(s.steps.z>=13&&s.steps.z<=15)?float3(.024,.033,.054):float3(.068,.082,.115);
     for(float t=hit.x;t<hit.y && T>.0001f;t+=s.steps.x) {
         float ds=min(s.steps.x,hit.y-t);
         float3 p=o+(t+.5f*ds)*d;
@@ -153,6 +153,17 @@ void camera(texture3d<float> density,texture3d<float> diffuse,device float4 *pix
         o.z=s.span.z+1.f;
         d=float3(0,0,-1);
         sun=normalize(float3(-.85,.78,-.26));
+    }
+    if(s.steps.z==14 || s.steps.z==15) {
+        // Fixed front and side projections of the entire Z-up volume.
+        // Both views preserve the same light in world space.
+        float3 span=s.span.xyz;
+        float2 xy=(float2(id)+.5f)/float2(size);
+        bool side=s.steps.z==15;
+        o=side?float3(span.x+1,xy.x*span.y,(1-xy.y)*span.z)
+              :float3(xy.x*span.x,-1,(1-xy.y)*span.z);
+        d=side?float3(-1,0,0):float3(0,1,0);
+        sun=normalize(float3(-.85,.26,.78));
     }
     if(s.steps.z==7){
         o=float3((id.x+.5f)/size.x*s.span.x,-1,600+(size.y-id.y-.5f)/size.y*2697.6f);

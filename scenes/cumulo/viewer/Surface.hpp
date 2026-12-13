@@ -112,7 +112,7 @@ struct Tree {
 
     // time is normalized over the chosen generation range. Rebuild the
     // spatial index from moving balls, which can cross their final bins.
-    void pose(float time) {
+    void pose(float time, unsigned fixedLevels = 0) {
         if (!(time >= 0 && time <= 1))
             throw std::runtime_error("Invalid growth time");
         if (time == 1 || balls.size() == 1)
@@ -128,7 +128,21 @@ struct Tree {
         // more scrubbing range. Both ends still evaluate the original poses.
         float early = 1 - std::pow(1 - time, 36.f);
         float now = lead * early + (finish - lead) * time * (.75f + .25f * time * time);
+        // For a continuation, freeze the already formed ancestors. Translate
+        // the clock so the first new generation starts inside those parents.
+        unsigned fixed = counts.at(fixedLevels);
+        if (fixedLevels) {
+            float start = finish;
+            for (unsigned i = fixed; i < target.size(); ++i)
+                start = std::min(start, births[i].start);
+            now = start + time * (finish - start);
+        }
         for (unsigned i = 1; i < target.size(); ++i) {
+            if (i < fixed) {
+                posed[i] = target[i];
+                insert(target[i]);
+                continue;
+            }
             auto b = births[i];
             if (now <= b.start)
                 continue;

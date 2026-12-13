@@ -539,3 +539,101 @@ The time slider covers 1,000 intervals and playback targets eight seconds
 per run. Playback waits for each frame and caps the time advanced by one
 update on slower devices. Seeking coalesces outstanding changes. The app
 check exercises forward and reverse scrubbing, reset and play interruption.
+
+## Generation 2 at 2 m
+
+The **2 m comparison** opens on a common 43-sphere shape (Growth seed 8).
+Scrub the 61 saved states with the time slider. Space toggles playback.
+Front and Side share fixed world lighting, camera scale and exposure.
+Crown height looks down on the same density boundary with 10 m contours.
+The viewer never recomputes or interpolates dynamics when seeking.
+
+| Run | After initialization | Displayed scalar |
+| --- | --- | --- |
+| A | Keep generations 0–2 fixed. Continue the seeded procedural clock through generations 3–4 over 60 s. | Normalized geometric coverage |
+| B | Move buoyancy and a passive tracer with the pressure-projected velocity. | Tracer fraction |
+| C | Transport total water and liquid-water potential temperature and recompute phase equilibrium and buoyancy. | Liquid water divided by 1 g/kg |
+
+The root radius is 100 m at (256, 256, 192) m, Z up. The cube spans
+512 m per side at 2 m spacing throughout. All three cases use the
+same smooth union and 2.6 m wide boundary transition initially. B and C
+use one connected air volume at rest. The full core has 0.65 K excess
+plus the maximum of a set of Gaussian warm anomalies centered on the
+children, with deterministic strengths 0.55–1.35 K. The temperature is
+tapered by coverage. Saturation is 0.016 exp(−z/1500 + 0.06 ΔT) in kg/kg.
+Air outside starts at 90% relative humidity. The initial liquid is
+coverage times 1 g/kg. B starts with C's virtual buoyancy including water
+loading. It advects that buoyancy as a scalar, so it has no phase changes.
+
+The physical runs share MC-limited transport, Smagorinsky mixing, and
+the multigrid MAC projection. Horizontal boundaries are periodic, top and
+bottom impermeable. No prescribed velocity, continuing source, fine noise
+or post-simulation geometry is applied. The clock uses a maximum 1 s
+step, constrained by the sum of component speed maxima. A's clock is
+an artistic comparison and does not add heat or momentum to B or C.
+The single idealized case has no rain, ice or imposed wind. Grid spacing
+alone does not establish convergence.
+
+### Reproduce the 2 m comparison
+
+Run from the repository root with the CMake build on PATH. Reserve about
+13 GiB for full resolution snapshots. Python packaging uses NumPy, SciPy,
+Pillow and ffmpeg. The viewer also needs the gallery inputs described above.
+
+```sh
+root=/var/tmp/cloudsim-501/g2-2m
+study=/var/tmp/cloudsim-501/hip-study
+out="$study/study-noise"
+for name in A B C
+do
+    lobe_trial "$name" "$root" 60
+    lobe_render "$root" "$name" 0 60
+    python3 scenes/cumulo/lobes/compare.py "$root" "$name" 0 60
+done
+python3 scenes/cumulo/lobes/compare.py "$root" verify
+python3 scenes/cumulo/lobes/measure.py "$root"
+python3 scenes/cumulo/lobes/caps.py "$root"
+python3 scenes/cumulo/viewer/pack.py "$out" "$study/profile-wedge/bank" reference/cloud.webp "$out/references" "$root/physics"
+sh scenes/cumulo/viewer/build.sh "$out"
+```
+
+Fields are float32 in Z,Y,X order with X contiguous. Files 0 through 60
+are native snapshots at integer seconds. In B and C, −1 is initial
+buoyancy. C also writes a passive tracer every 5 s as 100 plus elapsed
+seconds. Each view ray marches the full grid at one metre steps. A unit
+scalar corresponds to extinction 0.20 per metre. The height view and
+volume readout threshold the scalar at 0.5.
+
+For morphology.csv, intersect each vertical column with the uppermost
+threshold crossing. Descend this surface and record the height difference
+from each summit to its connecting saddle with a higher summit. Counts
+include the highest summit. This misses undercuts and cannot identify
+individual parcels. Repeat at thresholds 0.25, 0.5 and 0.75 and drops
+of 6, 10 and 16 m. For caps.csv, match the three initially prominent
+summits by horizontal proximity every 5 s and measure a connected planar
+section 10 m below each moving top. Diameter is that of a disk with the
+same area. This measures widening of a feature, not parcel expansion.
+
+### Observations from seed 8
+
+All three initial scalar grids matched byte for byte and the two initial
+buoyancy grids matched. The B and C runs took 243 and 255 steps. Maximum
+relative tracer drift stayed below 5.5e-8, C total water drift below
+1.4e-8, and the projection's peak divergence estimate below 1.5e-7 /s.
+No measured threshold reached a wall.
+
+At the middle threshold, the initial top was 345.6 m, reaching 354.1 m
+in A, 399.3 m in B and 400.4 m in C. The left cap's area-equivalent
+diameter grew from 43.2 m to 51.5 m in B and 49.7 m in C. The rear
+summit's connecting saddle drop grew from 23.6 m to 59.7 and 61.0 m.
+All three main caps remained separate above their respective saddles.
+
+A post-run cross section through the inner shoulder at y = 247 m shows
+a secondary summit near x = 245 m. Its prominence grew from about one
+grid cell to 15.6 m in B and 16.9 m in C. At the other two thresholds
+its final prominence spans 14.6–16.4 m in B and 16.5–17.3 m in C.
+The initial substructure is marginally resolved. These runs support
+amplification of existing features. They do not demonstrate spontaneous
+formation of a full new generation or isolate a pressure-only effect.
+Run `python3 scenes/cumulo/lobes/shoulder.py "$root"` to reproduce the
+profile and its threshold sensitivity.

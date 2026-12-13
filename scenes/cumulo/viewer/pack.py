@@ -59,7 +59,18 @@ for i in range(61):
         add(f"{key}/{i}", filmic(folder/f"moving-{i}.pfm"))
         assert i != 45 or assets[f"{key}/45"] == assets["bank/"+key]
 
+study = None
+if len(sys.argv) > 5:
+    folder = Path(sys.argv[5])
+    study = {"summary": json.loads((folder/"summary.json").read_text()), "frames": {}}
+    for mode in "ABC":
+        for view in ["front", "side", "top"]:
+            for t in range(61):
+                key = f"{mode}{view}{t}"
+                raw = (folder/(key+".png")).read_bytes()
+                study["frames"][key] = "data:image/png;base64," + base64.b64encode(raw).decode()
 html = (here/"index.html").read_text().replace("ASSETS", json.dumps(assets))
+html = html.replace("PHYSICS_DATA", json.dumps(study))
 (root/"Cloud Studies.html").write_text(html)
 print(len(assets), "images packaged")
 

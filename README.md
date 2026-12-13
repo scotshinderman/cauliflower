@@ -41,6 +41,12 @@ Its [source](scenes/cumulo/viewer/) includes the Swift window, the controls
 and the Objective-C++ Metal bridge. See the [build instructions](DESIGN.md#reproduction)
 for the study inputs needed to recreate the bundle.
 
+- **2 m comparison** opens three synchronized views of the same generation-2
+  volume over one minute. A adds procedural generations. B evolves buoyancy
+  and a passive tracer. C adds moisture and phase changes. The main peaks
+  widened and remained distinct in both flow runs. Their surfaces stayed
+  much smoother than A. Use **Crown height** to see the valleys hidden in
+  the front view. [Experiment and results](DESIGN.md#generation-2-at-2-m)
 - **Growth** isolates geometry. Compare generations 0–6 against the daylight
   crown, backlit towers or `cloud.webp`. Keep the seed fixed when stepping.
   The default seed 8 produced 1, 9, 43, 193, 894, 3,918 and 17,609 spheres.

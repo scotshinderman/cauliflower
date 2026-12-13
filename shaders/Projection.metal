@@ -152,7 +152,7 @@ kernel void adjustMoist(constant Grid &g [[buffer(0)]],device const float *theta
     }
     float ql=.5f*(lo+hi);
     liquid[i]=ql;
-    b[i]=9.81f*((theta+heat*ql)/300.f+.61f*(qt-ql-(g.size.w==2?.54f:.83f)*sat)-ql);
+    b[i]=9.81f*((theta+heat*ql)/300.f+.61f*(qt-ql-(g.size.w==3?.90f:(g.size.w==2?.54f:.83f))*sat)-ql);
 }
 
 // SCMS profiles contain environmental theta, specific humidity, Exner pressure and pressure (Pa).

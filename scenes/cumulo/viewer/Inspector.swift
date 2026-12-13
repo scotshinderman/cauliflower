@@ -93,6 +93,25 @@ final class Inspector: NSObject, NSApplicationDelegate, WKNavigationDelegate {
       do {
         let number = try await view.callAsyncJavaScript(
           """
+          if(study){
+            if(group!=='trial'||Object.keys(study.frames).length!==549)throw Error('Missing physics frames');
+            for(const view of ['side','top','front']){
+              await setCamera(view);
+              for(const t of [60,0,31,15]){
+                await seekTrial(t);
+                for(const m of panels){
+                  if($('run'+m).src!==study.frames[m+view+t])throw Error('Out of sync');
+                  await $('run'+m).decode();
+                }
+              }
+            }
+            await seekTrial(60);
+            playTrial();
+            if(+(document.getElementById('seconds').value)!==0)throw Error('Physics restart failed');
+            await seekTrial(20);
+            if(trialTimer!==null)throw Error('Seek did not pause');
+            setGroup('growth');
+          }
           async function generationResult(){
             while(treeBusy)await new Promise(resolve=>setTimeout(resolve,30));
             if(displayed!==desired)throw Error($('stats').textContent);

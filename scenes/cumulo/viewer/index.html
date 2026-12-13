@@ -36,9 +36,48 @@ footer{border-top:1px solid #303845;padding-top:12px}strong{font-weight:600;colo
 #percentage{width:56px;text-align:right;font-variant-numeric:tabular-nums;color:#9bf3de}
 #growPlay{min-width:70px}
 #growPlay:disabled{opacity:.4;cursor:default}
+#triplet{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:14px 0}
+#triplet article{background:#18222f;border-radius:9px;overflow:hidden}
+#triplet h3{margin:12px;font-size:15px;font-weight:550}
+#triplet strong{margin-right:7px}
+#triplet .pane{aspect-ratio:1}
+#triplet [id^=result]{font-size:12px;font-variant-numeric:tabular-nums;color:#c2d3df;margin:10px;min-height:15px}
+#trialBar{padding:12px;background:#19222e;border-radius:9px}
+#trialPlay{width:68px}#seconds{flex:1;cursor:pointer}
+#stamp{width:68px;font-variant-numeric:tabular-nums;color:#9bf3de}
+#trial p{margin-bottom:6px;line-height:1.45}
+#trial{margin-bottom:16px}
+#legend{margin-top:14px;font-size:13px}
+#legend span{display:inline-block;width:210px;height:12px;background:linear-gradient(to right,#18212f,#24446b 31%,#3486a2 47%,#5cd5be 62.5%,#fee590 78%,#fffaf3)}
 </style>
-<header><h1>Cloud Studies</h1><button id="growthTab" data-set="growth" hidden>Growth</button><button id="liveTab" data-set="live" hidden>Live</button><button data-set="bank">Crown</button><button data-set="cloud">Houdini points</button><button data-set="sphere">Sphere</button><button data-set="motion">Motion</button><div class="spacer"></div><small>Zoom</small><input id="zoom" type="range" min="1" max="6" step=".05" value="1"><button id="reset">Fit</button></header>
-<div class="tools"><strong>A</strong><select id="left"></select><div class="spacer"></div><button id="wipe">Wipe</button><input type="range" id="split" value="50" hidden><div class="spacer"></div><strong>B</strong><select id="right"></select></div>
+<header><h1>Cloud Studies</h1><button id="trialTab" data-set="trial" hidden>2 m comparison</button><button id="growthTab" data-set="growth" hidden>Growth</button><button id="liveTab" data-set="live" hidden>Live</button><button data-set="bank">Crown</button><button data-set="cloud">Houdini points</button><button data-set="sphere">Sphere</button><button data-set="motion">Motion</button><div class="spacer"></div><small>Zoom</small><input id="zoom" type="range" min="1" max="6" step=".05" value="1"><button id="reset">Fit</button></header>
+<section id="trial" hidden>
+ <div class="tools">
+  <strong>Generation 2</strong><small>43 spheres &nbsp; · &nbsp; 256³ cells &nbsp; · &nbsp; 2 m spacing &nbsp; · &nbsp; 512 m cube</small>
+  <div class="spacer"></div>
+  <button data-camera="front" class="on">Front</button>
+  <button data-camera="side">Side</button>
+  <button data-camera="top">Crown height</button>
+ </div>
+ <div id="triplet">
+  <article><h3><strong>A</strong> Procedural growth</h3><div class="pane"><img id="runA" alt="Generation 2 to 4"></div><div id="resultA"></div></article>
+  <article><h3><strong>B</strong> Buoyancy + pressure</h3><div class="pane"><img id="runB" alt="Passive tracer"></div><div id="resultB"></div></article>
+  <article><h3><strong>C</strong> Moist convection</h3><div class="pane"><img id="runC" alt="Cloud liquid"></div><div id="resultC"></div></article>
+ </div>
+ <div id="trialBar" class="tools">
+  <button id="trialPlay">Play</button>
+  <button id="back" aria-label="Previous second">−1 s</button>
+  <label for="seconds">Time</label>
+  <input id="seconds" type="range" min="0" max="60" step="1" value="0">
+  <output id="stamp" for="seconds">0 / 60 s</output>
+  <button id="next" aria-label="Next second">+1 s</button>
+  <select aria-label="Playback speed" id="rate"><option value="1">1×</option><option value="4">4×</option><option value="8" selected>8×</option><option value="12">12×</option></select>
+ </div>
+ <div id="legend" hidden>Height above domain floor &nbsp; 0 m <span></span> 512 m &nbsp; · &nbsp; 10 m contours &nbsp; · &nbsp; Front camera at bottom</div>
+ <p>A grows two more generations on an authored clock. B and C start at rest with identical buoyancy and evolve freely. Only C can gain or lose visible liquid through phase changes.</p>
+ <small>Saved every second. Heights and volumes use the 0.5 boundary of normalized density in A and tracer in B, and 0.5 g/kg of liquid in C. The physical runs use no procedural overlay.</small>
+</section>
+<main id="gallery"><div class="tools"><strong>A</strong><select id="left"></select><div class="spacer"></div><button id="wipe">Wipe</button><input type="range" id="split" value="50" hidden><div class="spacer"></div><strong>B</strong><select id="right"></select></div>
 <div id="pair"><div class="pane"><img id="a"></div><div class="pane"><img id="b"></div></div>
 <section id="growth" hidden>
  <div class="tools">
@@ -89,7 +128,7 @@ footer{border-top:1px solid #303845;padding-top:12px}strong{font-weight:600;colo
 <div id="playback" class="tools" hidden><button id="play">Play</button><input type="range" min="0" max="60" id="timeline" value="45"><span id="frame"></span></div>
 <div id="strip"></div>
 <div id="note"></div>
-<footer>Drag either image to pan both · Double-click to reset · ← → to step · Space to play growth or motion, or blink stills<div class="spacer"></div>Metal &nbsp; / &nbsp; Filmic 1.5</footer>
+</main><footer>Drag to pan all views · Double-click to reset · ← → to step · Space to play or blink stills<div class="spacer"></div>Metal &nbsp; / &nbsp; Filmic 1.5</footer>
 <script>
 // The packer replaces the placeholder with a dictionary of PNG data URLs.
 const imgs=ASSETS;
@@ -131,8 +170,11 @@ function paint(){
 }
 function choose(k){$('right').value=k;paint()}
 function setGroup(g){
- pauseGrowth();stop();group=g;blink=false;const motion=g==='motion';
+ pauseTrial();pauseGrowth();stop();group=g;blink=false;const motion=g==='motion';
  document.querySelectorAll('[data-set]').forEach(el=>el.classList.toggle('on',el.dataset.set===g));
+ $('gallery').hidden=g==='trial';
+ $('trial').hidden=g!=='trial';
+ if(g==='trial'){reset();showTrial(+$('seconds').value);return}
  const live=g==='live',growth=g==='growth';
  $('growth').hidden=!growth;
  $('editor').hidden=!live;
@@ -170,18 +212,21 @@ function setGroup(g){
 function transform(){
  const z=+$('zoom').value;
  offset=offset.map(v=>Math.min((z-1)/2,Math.max(-(z-1)/2,v)));
- for(const el of [$('a'),$('b')])el.style.transform='translate('+offset[0]*100+'%,'+offset[1]*100+'%) scale('+z+')';
+ for(const el of document.querySelectorAll('.pane img'))el.style.transform='translate('+offset[0]*100+'%,'+offset[1]*100+'%) scale('+z+')';
 }
 function reset(){offset=[0,0];$('zoom').value=1;transform()}
 $('reset').onclick=reset;$('zoom').oninput=transform;
-$('pair').ondblclick=reset;
-$('pair').onpointerdown=e=>{e.currentTarget.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,...offset]};
-$('pair').onlostpointercapture=()=>drag=null;
-$('pair').onpointermove=e=>{if(drag){offset=[drag[2]+(e.clientX-drag[0])/$('a').width,drag[3]+(e.clientY-drag[1])/$('a').height];transform()}};
+for(const area of [$('pair'),$('triplet')]){
+area.ondblclick=reset;
+area.onpointerdown=e=>{e.currentTarget.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,...offset]};
+area.onlostpointercapture=()=>drag=null;
+area.onpointermove=e=>{if(drag){offset=[drag[2]+(e.clientX-drag[0])/area.querySelector('img').width,drag[3]+(e.clientY-drag[1])/area.querySelector('img').height];transform()}};
+}
 $('wipe').onclick=()=>{let w=$('pair').classList.toggle('wipe');$('wipe').classList.toggle('on',w);$('split').hidden=!w;$('split').oninput()};
 $('split').oninput=()=>$('b').parentNode.style.clipPath=$('split').hidden?'none':'inset(0 0 0 '+$('split').value+'%)';
 function stop(){clearInterval(timer);timer=null;$('play').textContent='Play'}
 function step(d){
+ if(group==='trial'){seekTrial(+$('seconds').value+d);return}
  if(group==='growth'){setGeneration(generation+d);return}
  if(group==='motion'){$('timeline').value=(+$('timeline').value+d+61)%61;paint()}
  else choose(keys[(keys.indexOf($('right').value)+keys.length+d)%keys.length]);
@@ -190,7 +235,7 @@ $('timeline').oninput=()=>{stop();paint()};
 $('play').onclick=()=>{if(timer)return stop();$('play').textContent='Pause';timer=setInterval(()=>step(1),1000/15)};
 document.onkeydown=e=>{
  if(e.target.tagName==='SELECT'&&e.key!==' ')return;
- if(e.key===' '){e.preventDefault();if(e.repeat)return;if(group==='growth')$('growPlay').click();else if(group==='motion')$('play').click();else{blink=true;paint()}}
+ if(e.key===' '){e.preventDefault();if(e.repeat)return;if(group==='trial')playTrial();else if(group==='growth')$('growPlay').click();else if(group==='motion')$('play').click();else{blink=true;paint()}}
  if(e.key.startsWith('Arrow')&&e.target.tagName!=='INPUT'){e.preventDefault();stop();step(e.key==='ArrowRight'||e.key==='ArrowDown'?1:-1)}
 };
 document.onkeyup=window.onblur=e=>{if(blink){blink=false;paint()}};
@@ -336,5 +381,56 @@ $('restore').onclick=()=>{
  setGeneration(0);
 };
 $('growthTab').hidden=!bridge;
-setGroup(bridge?'growth':'bank');
+// The optional study is packed separately from the original Gallery data.
+const study=PHYSICS_DATA;
+let camera='front', trialTimer=null, request=0;
+const panels=['A','B','C'];
+$('trialTab').hidden=!study;
+function pauseTrial(){
+ clearTimeout(trialTimer);trialTimer=null;$('trialPlay').textContent='Play';
+}
+async function showTrial(value){
+ const token=++request;
+ const t=Math.max(0,Math.min(60,value));
+ $('seconds').value=t;
+ $('stamp').value=t+' / 60 s';
+ const frames=panels.map(m=>{
+  const img=new Image();
+  img.src=study.frames[m+camera+t];
+  return img;
+ });
+ // Swap all three panels on the same paint. A slower prior request must
+ // never overwrite a later seek or a change of camera.
+ await Promise.all(frames.map(frame=>frame.decode()));
+ if(token!==request||group!=='trial')return;
+ panels.forEach((m,i)=>{
+  $('run'+m).src=frames[i].src;
+  const [height,volume]=study.summary[m][t];
+  $('result'+m).textContent='Top '+height.toFixed(1)+' m    ·    Volume '+(volume/1e6).toFixed(2)+' million m³';
+ });
+ $('legend').hidden=camera!=='top';
+}
+function seekTrial(s){pauseTrial();return showTrial(s)}
+function setCamera(next){
+ camera=next;
+ document.querySelectorAll('[data-camera]').forEach(el=>el.classList.toggle('on',el.dataset.camera===next));
+ return seekTrial(+$('seconds').value);
+}
+document.querySelectorAll('[data-camera]').forEach(el=>el.onclick=()=>setCamera(el.dataset.camera));
+$('seconds').oninput=()=>seekTrial(+$('seconds').value);
+$('back').onclick=()=>seekTrial(+$('seconds').value-1);
+$('next').onclick=()=>seekTrial(+$('seconds').value+1);
+function playTrial(){
+ if(trialTimer!==null)return pauseTrial();
+ $('trialPlay').textContent='Pause';
+ function tick(t){
+  showTrial(t);
+  if(t===60){pauseTrial();return}
+  trialTimer=setTimeout(()=>tick(t+1),1000/+$('rate').value);
+ }
+ const t=+$('seconds').value;
+ tick(t===60?0:t);
+}
+$('trialPlay').onclick=playTrial;
+setGroup(study?'trial':bridge?'growth':'bank');
 </script>

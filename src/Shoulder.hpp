@@ -64,10 +64,10 @@ struct Shoulder {
         return buffer;
     }
     Shoulder(const std::filesystem::path &dest,float strength,bool useMoisture,
-             bool highOrder=false,unsigned resolution=96,bool study=false,bool seedEddies=false,int pulse=0):
-        n(resolution),cells(n*n*n),dx(1536.f/n),duration(study?150.f:72.f),limited(highOrder),seeded(seedEddies),
+             bool highOrder=false,unsigned resolution=96,bool study=false,bool seedEddies=false,int pulse=0,float width=1536.f,bool snapshots=true):
+        n(resolution),cells(n*n*n),dx(width/n),duration(study?150.f:72.f),limited(highOrder),seeded(seedEddies),
         grid{{n,n,n,1},{1/dx,1/dx,1/dx,1}},
-        log(dest/"feedback.csv"),peakBuoyancy(strength),moist(useMoisture),experiment(pulse) {
+        peakBuoyancy(strength),moist(useMoisture),experiment(pulse) {
         if(experiment) {
             force=gpu.pipeline(@"pulseBuoyancy");
             for(auto &m:masks) m=allocate(4*cells);
@@ -77,7 +77,8 @@ struct Shoulder {
                          {1372,948,1144,56,18,34,.48f},{1356,868,1212,40,30,28,.52f}}};
             }
         }
-        if(!log) throw std::runtime_error("cannot write feedback.csv");
+        if(snapshots) log.open(dest/"feedback.csv");
+        if(snapshots && !log) throw std::runtime_error("cannot write feedback.csv");
         for(int a=0;a<3;++a) {
             faces[a]=allocate(4*(n+1)*n*n);
             next[a]=allocate(faces[a].length);
@@ -94,10 +95,12 @@ struct Shoulder {
             thetaNext=allocate(4*cells);
             liquid=allocate(4*cells);
             transportedLiquid=allocate(4*cells);
-            budget.open(dest/"water.csv");
-            liquidTops.open(dest/"liquid-tops.f32",std::ios::binary);
-            if(!budget || !liquidTops) throw std::runtime_error("cannot write water.csv");
-            budget<<std::setprecision(12)<<"frame,water_sum,thetaL_sum,liquid_sum,condensed_sum,evaporated_sum,min_liquid,min_vapor\n";
+            if(snapshots){
+                budget.open(dest/"water.csv");
+                liquidTops.open(dest/"liquid-tops.f32",std::ios::binary);
+                if(!budget || !liquidTops) throw std::runtime_error("cannot write water.csv");
+                budget<<std::setprecision(12)<<"frame,water_sum,thetaL_sum,liquid_sum,condensed_sum,evaporated_sum,min_liquid,min_vapor\n";
+            }
         }
         if(limited) {
             momentum=gpu.pipeline(@"freeMomentum");
@@ -105,8 +108,8 @@ struct Shoulder {
             mixing=gpu.pipeline(@"freeViscosity");
             viscosity=allocate(4*cells);
         }
-        history=allocate((study?31:25)*snapshotCells*sizeof(simd_float4));
-        log<<"frame,seconds,peak_updraft,peak_downdraft,cloud_mass_cells,mixed_rising_cells,peak_divergence\n";
+        if(snapshots) history=allocate((study?31:25)*snapshotCells*sizeof(simd_float4));
+        if(snapshots) log<<"frame,seconds,peak_updraft,peak_downdraft,cloud_mass_cells,mixed_rising_cells,peak_divergence\n";
     }
     // Divergence-free plane waves before windowing. The startup projection
     // removes divergence from the envelope and the staggered sampling.
@@ -240,6 +243,40 @@ struct Shoulder {
         budget<<frame<<','<<total<<','<<heat<<','<<cloudWater<<','<<condensed<<','
               <<evaporated<<','<<minLiquid<<','<<minVapor<<std::endl;
     }
+    // Advance the native grid independently of coarse visualization history.
+    ProjectionStats step(float dt) {
+        grid.inv.w=1/dt;
+        auto cmd=[gpu.queue commandBuffer];
+        if(experiment) addPulses(cmd,dt);
+        if(limited) pass(cmd,mixing,viscosity,nil);
+        for(int a=0;a<3;++a) pass(cmd,momentum,buoyancy,next[a],a);
+        Compute::finish(cmd);
+        auto stats=project(gpu,grid,next);
+
+        faces.swap(next);
+        cmd=[gpu.queue commandBuffer];
+        if(moist) moistStep(cmd);
+        else pass(cmd,scalar,buoyancy,bNext);
+        if(experiment) for(int k=0;k<4;++k) {
+            if(time>=pulses[k].start+pulses[k].length) continue;
+            pass(cmd,scalar,masks[k],bNext);
+            std::swap(masks[k],bNext);
+        }
+        pass(cmd,scalar,cloud,cNext);
+        Compute::finish(cmd);
+        if(moist) {
+            auto before=static_cast<float*>(transportedLiquid.contents);
+            auto after=static_cast<float*>(liquid.contents);
+            for(unsigned i=0;i<cells;++i) {
+                double delta=double(after[i])-before[i];
+                condensed+=std::max(delta,0.);
+                evaporated+=std::max(-delta,0.);
+            }
+        } else std::swap(buoyancy,bNext);
+        std::swap(cloud,cNext);
+        time+=dt;
+        return stats;
+    }
     void advance(Buffer initial,int frame,float phase) {
         if(!frame) initialize(initial);
         float target=duration*phase;
@@ -255,36 +292,8 @@ struct Shoulder {
             float limit=.5f*dx/(speed+.5f);
             float dt=std::min(target-time,limit);
             if(target-time>limit && target-time<1.1f*limit) dt=(target-time)*.5f;
-            grid.inv.w=1/dt;
-            auto cmd=[gpu.queue commandBuffer];
-            if(experiment) addPulses(cmd,dt);
-            if(limited) pass(cmd,mixing,viscosity,nil);
-            for(int a=0;a<3;++a) pass(cmd,momentum,buoyancy,next[a],a);
-            Compute::finish(cmd);
-            auto stats=project(gpu,grid,next);
+            auto stats=step(dt);
             divergence=std::max(divergence,stats.peakDivergence);
-            faces.swap(next);
-            cmd=[gpu.queue commandBuffer];
-            if(moist) moistStep(cmd);
-            else pass(cmd,scalar,buoyancy,bNext);
-            if(experiment) for(int k=0;k<4;++k) {
-                if(time>=pulses[k].start+pulses[k].length) continue;
-                pass(cmd,scalar,masks[k],bNext);
-                std::swap(masks[k],bNext);
-            }
-            pass(cmd,scalar,cloud,cNext);
-            Compute::finish(cmd);
-            if(moist) {
-                auto before=static_cast<float*>(transportedLiquid.contents);
-                auto after=static_cast<float*>(liquid.contents);
-                for(unsigned i=0;i<cells;++i) {
-                    double delta=double(after[i])-before[i];
-                    condensed+=std::max(delta,0.);
-                    evaporated+=std::max(-delta,0.);
-                }
-            } else std::swap(buoyancy,bNext);
-            std::swap(cloud,cNext);
-            time+=dt;
         }}
         auto u=static_cast<float*>(faces[0].contents),v=static_cast<float*>(faces[1].contents);
         auto w=static_cast<float*>(faces[2].contents),c=static_cast<float*>(cloud.contents);
