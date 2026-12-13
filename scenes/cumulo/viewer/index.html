@@ -1,0 +1,340 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Cloud Studies</title>
+<style>
+*{box-sizing:border-box}body{background:#10151d;color:#edf1f7;margin:0;padding:20px 24px;font:14px -apple-system,BlinkMacSystemFont,Arial,sans-serif;user-select:none;-webkit-user-select:none}
+header,.tools,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{border-bottom:1px solid #303845;padding-bottom:16px;margin-bottom:16px}
+h1{font-size:20px;letter-spacing:-.5px;margin:0 16px 0 0}
+small,footer{color:#9caaba;font-size:12px}button,select{font:inherit;font-weight:500;background:#222b37;color:inherit;border:1px solid #35404d;border-radius:7px;padding:7px 11px;cursor:pointer}
+button:hover{border-color:#b4cbe8}.on{background:#203e42;color:#9bf3de;border-color:#56c4b1}
+.spacer{flex:1}input{accent-color:#82e3cb}#zoom{width:98px}
+#pair{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:12px 0}
+.pane{aspect-ratio:16/9;overflow:hidden;background:#0b0e13;cursor:grab;touch-action:none}
+.pane:active{cursor:grabbing}.pane img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
+#pair.wipe{position:relative;display:block}#pair.wipe .pane:last-child{position:absolute;inset:0}
+#strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:7px;margin:16px 0}
+#strip button{padding:3px 3px 7px;font-size:12px;overflow:hidden}#strip img{width:100%;display:block;border-radius:4px;margin-bottom:6px}
+footer{border-top:1px solid #303845;padding-top:12px}strong{font-weight:600;color:#8ce4d1}
+[hidden]{display:none!important}#timeline{flex:1}#note{min-height:20px;line-height:1.45}
+
+#growth,#editor{background:#19222e;border:1px solid #2c3b4d;border-radius:10px;padding:13px 18px;margin:13px 0}
+.knobs{display:grid;grid-template-columns:1.2fr repeat(5,1fr);gap:22px;margin:15px 0}
+.knobs label{font-size:13px;font-weight:500;min-width:0}
+.knobs output{color:#9bf3de;float:right;font-variant-numeric:tabular-nums}
+.knobs input,.knobs select{display:block;margin:10px 0 0;width:100%}
+.knobs input{cursor:pointer;height:28px}
+.knobs label:has(:disabled){opacity:.45}
+#status{color:#adbbc9;font-size:13px}
+@media(max-width:1060px){.knobs{grid-template-columns:repeat(3,1fr);gap:10px 24px}}
+#params{grid-template-columns:repeat(4,1fr);gap:10px 26px}
+#params input{margin-top:2px;height:20px}
+#steps{display:flex;gap:4px}#steps button{min-width:34px}
+#stats{font-size:13px;color:#afc8d7}
+#timebar{margin:12px 0 6px;padding:10px 0;border-block:1px solid #303e50}
+#growthTime{flex:1;cursor:pointer}
+#percentage{width:56px;text-align:right;font-variant-numeric:tabular-nums;color:#9bf3de}
+#growPlay{min-width:70px}
+#growPlay:disabled{opacity:.4;cursor:default}
+</style>
+<header><h1>Cloud Studies</h1><button id="growthTab" data-set="growth" hidden>Growth</button><button id="liveTab" data-set="live" hidden>Live</button><button data-set="bank">Crown</button><button data-set="cloud">Houdini points</button><button data-set="sphere">Sphere</button><button data-set="motion">Motion</button><div class="spacer"></div><small>Zoom</small><input id="zoom" type="range" min="1" max="6" step=".05" value="1"><button id="reset">Fit</button></header>
+<div class="tools"><strong>A</strong><select id="left"></select><div class="spacer"></div><button id="wipe">Wipe</button><input type="range" id="split" value="50" hidden><div class="spacer"></div><strong>B</strong><select id="right"></select></div>
+<div id="pair"><div class="pane"><img id="a"></div><div class="pane"><img id="b"></div></div>
+<section id="growth" hidden>
+ <div class="tools">
+  <strong>Generation</strong>
+  <div id="steps" role="group" aria-label="Generation"></div>
+  <span id="stats" role="status"></span>
+  <div class="spacer"></div>
+  <button id="restore">Reset sphere</button>
+ </div>
+ <div id="timebar" class="tools">
+  <button id="growPlay">Play</button>
+  <label for="growthTime">Time</label>
+  <input type="range" id="growthTime" min="0" max="1000" value="1000" step="1">
+  <output for="growthTime" id="percentage">100.0%</output>
+ </div>
+ <div id="params" class="knobs">
+  <label><output></output>Radius ratio<input id="ratio" type="range" min=".25" max=".65" step=".01" value=".50"></label>
+  <label><output></output>Coverage<input id="coverage" type="range" min="0" max="2" step=".01" value="1.30"></label>
+  <label><output></output>Protrusion<input id="protrusion" type="range" min=".2" max=".9" step=".01" value=".76"></label>
+  <label><output></output>Blend width<input id="blend" type="range" min="0" max=".3" step=".01" value=".13"></label>
+  <label><output></output>Upward bias<input id="upward" type="range" min="0" max="1" step=".01" value=".72"></label>
+  <label><output></output>Radius variation<input id="jitter" type="range" min="0" max=".3" step=".01" value=".19"></label>
+  <label><output></output>Crest preference<input id="crest" type="range" min="0" max="1" step=".01" value=".78"></label>
+  <label><output></output>Seed<input id="seed" type="range" min="1" max="100" step="1" value="8"></label>
+ </div>
+ <small id="hint"></small>
+</section>
+<section id="editor" hidden>
+ <div class="tools"><strong>Guides &nbsp; / &nbsp; Frame 45</strong>
+ <span id="status" role="status"></span><div class="spacer"></div>
+ <button id="defaults">Reset Guides</button></div>
+ <div class="knobs">
+  <label>Noise type
+   <select id="basis">
+    <option value="3">Hybrid</option><option value="0">Dual simplex</option>
+    <option value="1">Euclidean</option><option value="2">Chebyshev</option>
+    <option value="4">Rounded caps</option>
+   </select>
+  </label>
+  <label><output></output>Scale<input id="scale" type="range" min=".5" max="5" step=".01" value="1.8"></label>
+  <label><output></output>Amplitude<input id="amp" type="range" min="0" max="2" step=".01" value="1"></label>
+  <label><output></output>Warp<input id="warp" type="range" min="0" max="2" step=".01" value=".42"></label>
+  <label><output></output>Octaves<input id="levels" type="range" min="1" max="6" value="4"></label>
+  <label><output></output>Simplex detail<input id="detail" type="range" min="1" max="6" value="6"></label>
+ </div>
+ <small>Scale sets the initial feature size. Each octave halves size and amplitude. Simplex detail caps the inner noise octaves where the grid can resolve them.</small>
+</section>
+<div id="playback" class="tools" hidden><button id="play">Play</button><input type="range" min="0" max="60" id="timeline" value="45"><span id="frame"></span></div>
+<div id="strip"></div>
+<div id="note"></div>
+<footer>Drag either image to pan both · Double-click to reset · ← → to step · Space to play growth or motion, or blink stills<div class="spacer"></div>Metal &nbsp; / &nbsp; Filmic 1.5</footer>
+<script>
+// The packer replaces the placeholder with a dictionary of PNG data URLs.
+const imgs=ASSETS;
+const titles={day:'Daylight crown',rim:'Backlit towers',growth:'Recursive sphere',live:'Guides · Live',photo:'cloud.webp',houdini:'Houdini',original:'Original',dual:'Dual simplex',round:'Euclidean',box:'Chebyshev',hybrid:'Hybrid',caps:'Caps',broad:'Broad',tight:'Tight',turbulent:'High warp',world:'World',guides:'Guides'};
+const info={
+photo:'Photograph • visual target only. Framing and lighting differ.',
+houdini:'Houdini volume rendered with the same native light and camera.',
+original:'Previous simplex surface shader with the two density profiles.',
+dual:'Max of two filtered simplex fields • approximate Houdini feedback',
+round:'Euclidean distance to the nearest jittered center',
+box:'Chebyshev distance, with amplitude adjusted for the different metric',
+hybrid:'Euclidean distance plus filtered simplex detail',
+caps:'Squared Euclidean distance plus filtered simplex detail',
+world:'Hybrid fixed in world space • diagnostic only',
+guides:'Hybrid following the blended translation of 48 bank and tower guides'
+};
+const $=id=>document.getElementById(id);
+let group,keys,offset=[0,0],drag,timer,blink=false;
+// A and B share one timeline. The photo can stay pinned in A.
+function path(k){
+ if(k==='growth')return treeImage||'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
+ if(k==='day'||k==='rim')return imgs[k];
+ if(k==='live')return currentFrame||imgs['bank/guides'];
+ if(k==='photo')return imgs.photo;
+ if(group==='motion')return imgs[k+'/'+$('timeline').value];
+ return imgs[group+'/'+k];
+}
+function paint(){
+ $('a').src=path($('left').value);
+ const k=$('right').value;
+ $('b').src=blink?$('a').src:path(k);
+ if(group==='live'||group==='growth')return;
+ $('frame').textContent=$('timeline').value+' / 60';
+ const settings={broad:'2.6 / 1.25 / 0.32',tight:'1.25 / 0.85 / 0.32',turbulent:'1.8 / 1 / 0.90'};
+ let desc=info[k]||info.caps;
+ if(!['photo','houdini','original'].includes(k))desc+='  ·  Size / amplitude / warp   '+(settings[k]||'1.8 / 1 / 0.42');
+ $('note').textContent=desc;
+ document.querySelectorAll('#strip button').forEach(el=>el.classList.toggle('on',el.value===k));
+}
+function choose(k){$('right').value=k;paint()}
+function setGroup(g){
+ pauseGrowth();stop();group=g;blink=false;const motion=g==='motion';
+ document.querySelectorAll('[data-set]').forEach(el=>el.classList.toggle('on',el.dataset.set===g));
+ const live=g==='live',growth=g==='growth';
+ $('growth').hidden=!growth;
+ $('editor').hidden=!live;
+ $('note').hidden=live||growth;
+ $('left').disabled=live;
+ $('right').disabled=live||growth;
+ keys=growth?['growth']:live?['live']:motion?['original','guides']:Object.keys(titles).filter(k=>imgs[g+'/'+k]);
+ for(const id of ['left','right']){
+  $(id).replaceChildren();
+  const references=growth?['day','rim','photo'].filter(k=>imgs[k]):live?['photo']:['photo',...keys];
+  for(const k of (id==='left'?references:keys))$(id).add(new Option(titles[k],k));
+  $(id).onchange=()=>{if(growth&&id==='left')reference=$(id).value;paint()};
+ }
+ $('left').value=growth?reference:live?'photo':motion?'original':g==='bank'?'photo':'houdini';
+ $('playback').hidden=!motion;
+ $('strip').replaceChildren();
+ if(growth){
+  reset();choose('growth');
+  if(!desired)setGeneration(5);else renderTree();
+  return;
+ }
+ if(live){
+  reset();choose('live');
+  if(!revision)edit();else renderLatest();
+  return;
+ }
+ if(!motion) for(const k of keys){
+  let btn=document.createElement('button'),im=new Image();
+  btn.value=k;btn.onclick=()=>choose(k);im.src=path(k);
+  btn.append(im,titles[k]);$('strip').append(btn);
+ }
+ reset();choose(g==='bank'||motion?'guides':g==='sphere'?'dual':'hybrid');
+}
+// Pan in fractions of the viewport to keep both crops registered.
+function transform(){
+ const z=+$('zoom').value;
+ offset=offset.map(v=>Math.min((z-1)/2,Math.max(-(z-1)/2,v)));
+ for(const el of [$('a'),$('b')])el.style.transform='translate('+offset[0]*100+'%,'+offset[1]*100+'%) scale('+z+')';
+}
+function reset(){offset=[0,0];$('zoom').value=1;transform()}
+$('reset').onclick=reset;$('zoom').oninput=transform;
+$('pair').ondblclick=reset;
+$('pair').onpointerdown=e=>{e.currentTarget.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,...offset]};
+$('pair').onlostpointercapture=()=>drag=null;
+$('pair').onpointermove=e=>{if(drag){offset=[drag[2]+(e.clientX-drag[0])/$('a').width,drag[3]+(e.clientY-drag[1])/$('a').height];transform()}};
+$('wipe').onclick=()=>{let w=$('pair').classList.toggle('wipe');$('wipe').classList.toggle('on',w);$('split').hidden=!w;$('split').oninput()};
+$('split').oninput=()=>$('b').parentNode.style.clipPath=$('split').hidden?'none':'inset(0 0 0 '+$('split').value+'%)';
+function stop(){clearInterval(timer);timer=null;$('play').textContent='Play'}
+function step(d){
+ if(group==='growth'){setGeneration(generation+d);return}
+ if(group==='motion'){$('timeline').value=(+$('timeline').value+d+61)%61;paint()}
+ else choose(keys[(keys.indexOf($('right').value)+keys.length+d)%keys.length]);
+}
+$('timeline').oninput=()=>{stop();paint()};
+$('play').onclick=()=>{if(timer)return stop();$('play').textContent='Pause';timer=setInterval(()=>step(1),1000/15)};
+document.onkeydown=e=>{
+ if(e.target.tagName==='SELECT'&&e.key!==' ')return;
+ if(e.key===' '){e.preventDefault();if(e.repeat)return;if(group==='growth')$('growPlay').click();else if(group==='motion')$('play').click();else{blink=true;paint()}}
+ if(e.key.startsWith('Arrow')&&e.target.tagName!=='INPUT'){e.preventDefault();stop();step(e.key==='ArrowRight'||e.key==='ArrowDown'?1:-1)}
+};
+document.onkeyup=window.onblur=e=>{if(blink){blink=false;paint()}};
+document.querySelectorAll('[data-set]').forEach(el=>el.onclick=()=>setGroup(el.dataset.set));
+// Only the native app registers this bridge. The exported HTML stays offline.
+const bridge=window.webkit?.messageHandlers?.guides;
+const controls=['basis','scale','amp','warp','levels','detail'].map($);
+let currentFrame, running=false, revision=0, completed=0;
+function values(){return controls.map(input=>Number(input.value))}
+function edit(){
+ const type=+$('basis').value;
+ $('detail').disabled=type===1 || type===2;
+ for(const input of controls.slice(1)){
+  const decimal=input.step==='.01';
+  input.parentNode.querySelector('output').value=input.disabled?'—':Number(input.value).toFixed(decimal?2:0);
+ }
+ revision++;
+ renderLatest();
+}
+
+// A single in-flight request bounds GPU memory and queue latency. When the
+// user drags continuously, display finished previews and resample the controls.
+async function renderLatest(){
+ if(running || group!=='live' || completed===revision)return;
+ running=true;
+ const ticket=revision, start=performance.now();
+ $('status').textContent='Rendering…';
+ try{
+  const url=await bridge.postMessage(values());
+  const image=new Image();
+  image.src=url;
+  await image.decode();
+  currentFrame=url;
+  completed=ticket;
+  if(group==='live')paint();
+  $('status').textContent='960 × 540   ·   '+Math.round(performance.now()-start)+' ms';
+ }catch(error){
+  $('status').textContent='Render failed · '+error.message;
+ }finally{
+  running=false;
+  if(ticket!==revision)renderLatest();
+ }
+}
+controls.forEach(input=>input.oninput=edit);
+$('defaults').onclick=()=>{
+ for(const input of controls.slice(1))input.value=input.defaultValue;
+ $('basis').value='3';
+ edit();
+};
+$('liveTab').hidden=!bridge;
+// Keep a separate request counter for the exposed-surface study. One worker
+// serves both tabs, but neither tab can replace the other's image.
+const params=Array.from(document.querySelectorAll('#params input'));
+let generation=0, treeImage, treeBusy=false, desired=0, displayed=-1;
+let reference=imgs.day?'day':'photo';
+for(let i=0;i<=6;i++){
+ const button=document.createElement('button');
+ button.textContent=i;
+ button.onclick=()=>setGeneration(i);
+ $('steps').append(button);
+}
+// Advance only when the previous frame has finished. Seeking during playback
+// cancels the timer and coalesces any outstanding edits into the latest pose.
+const clockInput=$('growthTime');
+let playing=false, lastTick=0, nextTick=0;
+function pauseGrowth(){
+ playing=false;
+ cancelAnimationFrame(nextTick);
+ $('growPlay').textContent='Play';
+}
+function seek(t){
+ clockInput.value=t;
+ $('percentage').value=(+clockInput.value/10).toFixed(1)+'%';
+ desired++;
+ renderTree();
+}
+function advanceGrowth(now){
+ if(!playing)return;
+ const dt=Math.max(1,Math.min(180,now-lastTick));
+ lastTick=now;
+ seek(+clockInput.value+Math.round(dt/8));
+ if(+clockInput.value>=1000)pauseGrowth();
+}
+$('growPlay').onclick=()=>{
+ if(playing)return pauseGrowth();
+ if(!generation)return;
+ playing=true;
+ $('growPlay').textContent='Pause';
+ lastTick=performance.now();
+ seek(+clockInput.value>=1000?0:+clockInput.value);
+};
+clockInput.oninput=()=>{pauseGrowth();seek(clockInput.value)};
+function setGeneration(i){
+ pauseGrowth();
+ generation=Math.max(0,Math.min(6,i));
+ clockInput.disabled=$('growPlay').disabled=generation===0;
+ Array.from($('steps').children).forEach((button,j)=>{
+  button.classList.toggle('on',j===generation);
+  button.setAttribute('aria-pressed',String(j===generation));
+ });
+ $('hint').textContent=generation===0?
+   'Bare sphere. Select 1–6 or use the arrow keys to grow lobes. No fine noise or wisps.':
+   'Time spans the selected generations. Drag to scrub or press Space to play. At 100% the original static geometry is restored.';
+ updateTree();
+}
+function updateTree(){
+ for(const p of params)p.parentNode.querySelector('output').value=
+   p.id==='seed'?p.value:Number(p.value).toFixed(2);
+ desired++;
+ renderTree();
+}
+async function renderTree(){
+ if(treeBusy||group!=='growth'||displayed===desired)return;
+ treeBusy=true;
+ const ticket=desired, start=performance.now();
+ if(!playing)$('stats').textContent='Rendering…';
+ try{
+  const result=await bridge.postMessage([generation,...params.map(p=>Number(p.value)),+clockInput.value/1000]);
+  const [level,count,capped,url]=result.split('|');
+  const image=new Image();
+  image.src=url;
+  await image.decode();
+  treeImage=url;
+  displayed=ticket;
+  if(group==='growth')paint();
+  const limit=capped==='1'?(Number(count)>=24000?' · sphere limit':' · size limit'):'';
+  $('stats').textContent='G'+level+' · '+Number(count).toLocaleString()+
+    (count==='1'?' sphere':' spheres')+limit+' · '+Math.round(performance.now()-start)+' ms';
+ }catch(error){
+  $('stats').textContent='Render failed · '+error.message;
+ }finally{
+  treeBusy=false;
+  if(ticket!==desired)renderTree();
+  else if(playing && displayed===ticket)nextTick=requestAnimationFrame(advanceGrowth);
+  else pauseGrowth();
+ }
+}
+params.forEach(p=>p.oninput=()=>{pauseGrowth();updateTree()});
+$('restore').onclick=()=>{
+ for(const p of params)p.value=p.defaultValue;
+ clockInput.value=1000;
+ $('percentage').value='100.0%';
+ setGeneration(0);
+};
+$('growthTab').hidden=!bridge;
+setGroup(bridge?'growth':'bank');
+</script>

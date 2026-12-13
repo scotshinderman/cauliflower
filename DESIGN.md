@@ -355,3 +355,187 @@ noise in the resulting coordinates. Below height 2 the base stays fixed,
 with a transition to full motion at height 4. The lower wisp pass
 retains its original static noise. The inverse map can still stretch
 or shear near merging lobes.
+
+### Density profile and growth wedge
+
+All four new animation modes use the native particle bank and simplex noise.
+The matched comparison is --branch versus --profile. Both call the same
+particle pose function with wedge index 0 and use the same lens, light,
+volume resolution and wisp composite. The study uses the existing Metal
+renderer and a fixed display curve for all movies.
+
+The first pass maps clipped sphere depth into a unit-density rim and
+a 0.5 interior. Density transitions linearly at depths 0.25 to 0.5
+with a short antialias ramp at the outer boundary. The billow offset
+backtraces this profile along the unperturbed normal, falling back to
+the analytic shell where an intersection could pull from outside.
+After displacement, density below 0.1 seeds a new distance field.
+Fourteen first-order Eikonal iterations run on a half-resolution
+240 × 144 × 128 grid in two FP16 buffers. Trilinear interpolation
+feeds a second linear ramp at depths 0.8 to 1.6 toward 0.5, preserving
+the noisy outer shell. This approximates the Houdini profile settings.
+It uses a grid distance estimate in place of remeshing the noisy surface.
+One extra full FP32 grid and two half-resolution buffers cost 151.875 MiB.
+
+| Mode | Difference from previous row |
+| ---- | ---- |
+| --profile | Original --branch motion, two-pass density |
+| --roll | Counter-rotation on the five central guides and inherited orbital motion for daughters |
+| --bank | Slower central lift and three independently timed groups across the bank, including new shoulder puffs |
+| --fork | Two additional generations on selected moving lobes and reduced displacement on the upper cloud |
+
+For --fork, the noise reduction ramps in with growth. The maximum
+reduction is 24% for bulk billow displacement around its mean and 42%
+for the local detail amplitude. The low wisps remain unchanged. Roll
+is authored in the camera-facing plane, not a resolved fluid vortex.
+Appending -keys to a new mode produces five frames.
+
+```sh
+for name in profile roll bank fork
+do
+    cloud_model "--$name" "$STUDY/$name"
+done
+python3 scenes/cumulo/wedge.py "$PREVIOUS_BRANCH" "$STUDY" density
+python3 scenes/cumulo/wedge.py "$PREVIOUS_BRANCH" "$STUDY"
+```
+
+STUDY is the new output directory and PREVIOUS_BRANCH is the existing
+61-frame --branch directory. The preview tool requires Pillow, NumPy
+and FFmpeg. All four wedge panels must start with the same displayed frame.
+
+## Medium-scale noise and material coordinates
+
+The Houdini scene starts with a union of particle spheres. Its billowy
+subnet selects simplex, takes the maximum of two samples, and has Worley
+detail disabled. It feeds four successively smaller deformations back
+into the surface. The native Dual trial approximates that construction.
+It uses a different hash, a 3D coordinate warp, a quadratic gain curve
+and a transported depth field. It does not reproduce SideFX noise exactly.
+
+For every native trial the initial inside-positive depth is the maximum
+of radius minus Euclidean distance to each particle center, clipped at
+the bottom plane. Each finer pass halves size and amplitude. The inward
+normal is recomputed from the previous depth, which is sampled along
+that normal. The step is limited near sphere intersections. This field
+ceases to be an exact distance after warping. The original and final
+depths drive the two density profiles, with the interior distance
+rebuilt only for the final profile. A single sphere skips the base wisps.
+
+| Trial | Surface offset | Size | Amplitude | Warp |
+| --- | --- | ---: | ---: | ---: |
+| Original | Previous simplex shader | — | — | — |
+| Dual | Max of two filtered simplex sums | 1.8 | 1 | 0.42 |
+| Euclidean | Inverted nearest-center distance | 1.8 | 1 | 0.42 |
+| Chebyshev | Maximum axis distance, recentered and rescaled | 1.8 | 1 | 0.42 |
+| Hybrid | Euclidean plus signed simplex detail | 1.8 | 1 | 0.42 |
+| Caps | Squared Euclidean plus signed simplex detail | 1.8 | 1 | 0.42 |
+| Broad | Caps | 2.6 | 1.25 | 0.32 |
+| Tight | Caps | 1.25 | 0.85 | 0.32 |
+| High warp | Caps | 1.8 | 1 | 0.90 |
+
+The variations are not normalized for mass. Broad and Tight change
+several parameters together. For a controlled texture-motion comparison
+use Hybrid, World and Guides on the Crown tab. At frame 45 all three
+use identical particle geometry and the same noise function. Hybrid
+blends inverse transforms from all particles. World samples fixed space.
+Guides blends translations of the original 33 bank and 15 tower guides
+with weights exp2(-squaredDistance / 10). This reduces streaks but can
+allow detail to slide over a rapidly rotating bud. The Motion tab
+compares the previous C to Guides, changing both noise and coordinates.
+Neither version simulates condensation or changes the guide trajectory.
+
+### Reproduction
+
+Build cloud_model with CMake. The following assumes the executable is on
+PATH and the existing study contains points.json, vdbcombine1.pfm and
+study-noise/sphere-final.pfm from Houdini. Run from the checkout root.
+
+```sh
+study=/var/tmp/cloudsim-501/hip-study
+out="$study/study-noise"
+mkdir -p "$out"
+printf '[[2,7,1,5]]\n' > "$out/sphere.json"
+cloud_model --noise-wedge "$out/sphere.json" "$out/sphere"
+cloud_model --noise-wedge "$study/points.json" "$out/cloud"
+cloud_model --noise-wedge bank "$out/bank"
+cloud_model --bank "$out/baseline"
+cloud_model --guides "$out/sequence"
+python3 scenes/cumulo/viewer/pack.py "$out" "$out/baseline" reference/cloud.webp
+sh scenes/cumulo/viewer/build.sh "$out"
+```
+
+The packer uses NumPy and Pillow, checks frame 45 against both wedge
+images and embeds lossless PNGs. The Mac build uses Swift and WebKit.
+It verifies the local signature, runs through each view and decodes
+every image. Both Cloud Studies.app and Cloud Studies.html work offline.
+The HTML file displays the cached wedge and motion. The native Mac app
+also has a Live tab and compiles both bundled Metal shaders at runtime.
+
+### Live Guides
+
+The Live tab opens with cloud.webp on the left and the native hybrid at
+frame 45 on the right. Scale, amplitude and warp start at 1.8, 1 and
+0.42. Octaves selects one to six displacement passes (default four).
+Simplex detail separately caps the signed noise sum at one to six octaves
+(default six). Pure Euclidean and Chebyshev trials skip that sum. The
+footprint filter attenuates subvoxel frequencies, so the last increments
+can be invisible. Reset Guides restores the starting parameters.
+Edits are local to the session and leave the exported frames unchanged.
+
+Live.mm builds the sphere union and guide translations once. Edits reuse
+the original depth and guide texture, recompute the displacement and two
+profiles, then blit the density into a 3D texture for the existing Metal
+ray marcher. Only the 960 by 540 image is read back. WebKit sends one
+request at a time to a background queue and coalesces intervening changes.
+The build check compares the starting image against the cached frame
+within one 8-bit level, exercises every basis and control, and checks
+recovery after rapid changes. Rebuild the app after changing shaders.
+
+### Growth tab
+
+Growth starts on the completed generation 5 pose with an orthographic
+camera and directional side lighting. Use buttons 0 through 6 to step.
+The left selector includes cloud.webp and, when supplied, the two local
+screenshots. To embed the latter, pass a fourth argument to pack.py
+after the photo, a directory containing day.png and rim.png. This study
+uses "$out/references". Run build.sh after repacking.
+
+Surface.hpp samples all previous spheres by area. It discards proposals
+inside another sphere and projects the surviving anchors onto the smooth
+union by bisection. The child center sits one minus the protrusion fraction
+of its radius inward from the anchor. The opposite tip must be outside
+the preceding union. Only the spacing check considers new siblings.
+Metal evaluates the same ordered smooth maximum in spatial bins, applies
+a density ramp at the voxel scale, and renders without noise or wisps.
+
+Generation g uses nominal radius ratio^g times the root radius, with
+independent bounded radius variation. Coverage scales proposed disk area
+relative to surface area before rejection. Crest preference weights the
+newest and older surfaces by 1+c and 1-c, respectively. Upward bias
+favors upward-facing attachment directions. Blend width is a fraction of
+the incoming sphere radius. Timing and sphere counts appear above the
+controls. The app flags a partial shell at 24,000 spheres and stops before
+nominal radii below 1% of the root. Changing parameters regenerates the
+seeded population. Steps are construction stages, not simulation time.
+
+### Scrubbing the recursive sphere
+
+The parent index is recorded when the surface sampler accepts a child.
+A separate seed-derived random stream assigns staggered births and
+durations. Each child begins after its parent has started swelling and
+finishes later. The clock compresses the hidden lead-in and gives more
+of the slider range to the first visible caps.
+
+Surface.hpp evaluates the seeded layout from scratch for each request.
+It traverses parents before children. The current parent radius divided
+by its target radius scales the child's local offset and radius. A cubic
+smoothstep moves the center outward. For eased progress g, the radius
+fraction is g times (1 + 0.32 times (1 − g)). This grows the radius slightly
+ahead of the center. At completion the exact original ball is restored.
+The spatial bins are rebuilt for moving centers. Camera framing uses
+the final layout throughout playback.
+
+The time slider covers 1,000 intervals and playback targets eight seconds
+per run. Playback waits for each frame and caps the time advanced by one
+update on slower devices. Seeking coalesces outstanding changes. The app
+check exercises forward and reverse scrubbing, reset and play interruption.

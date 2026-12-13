@@ -85,7 +85,7 @@ float4 march(texture3d<float> density,texture3d<float> diffuse,float3 o,float3 d
     float2 hit=interval(o,d,span);
     float T=1; float3 L=0;
     float3 sky=float3(.020,.035,.085);
-    float3 diffuseFill=float3(.068,.082,.115);
+    float3 diffuseFill=s.steps.z==13?float3(.024,.033,.054):float3(.068,.082,.115);
     for(float t=hit.x;t<hit.y && T>.0001f;t+=s.steps.x) {
         float ds=min(s.steps.x,hit.y-t);
         float3 p=o+(t+.5f*ds)*d;
@@ -147,6 +147,13 @@ void camera(texture3d<float> density,texture3d<float> diffuse,device float4 *pix
     float2 uv=((float2(id)+.5f)/float2(size)*2-1)*((s.steps.z==11||s.steps.z==12)?.414214f:tan(54.43f*M_PI_F/360));
     float3 d=normalize(f+right*uv.x-up*uv.y*float(size.y)/size.x);
     float3 o=eye-s.corner.xyz;
+    if(s.steps.z==13) {
+        // Orthographic, Y up. A low side light exposes the lobe valleys.
+        o=.5f*s.span.xyz+float3(uv.x, -uv.y*float(size.y)/size.x, 0)*s.span.y*.5f*float(size.x)/size.y/tan(54.43f*M_PI_F/360);
+        o.z=s.span.z+1.f;
+        d=float3(0,0,-1);
+        sun=normalize(float3(-.85,.78,-.26));
+    }
     if(s.steps.z==7){
         o=float3((id.x+.5f)/size.x*s.span.x,-1,600+(size.y-id.y-.5f)/size.y*2697.6f);
         d=float3(0,1,0);

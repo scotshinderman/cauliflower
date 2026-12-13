@@ -1,5 +1,54 @@
 # CloudSim — Native Metal Cloud Simulation and Rendering
 
+## Experiment log and current direction
+
+The visual target is [cloud.webp](reference/cloud.webp). Look at the bright
+rim of the central tower. Smaller convex shapes repeat along the crest,
+with deep valleys between groups of lobes and smoother shaded faces below.
+The original project specification follows this log. Its milestones are
+goals. [DESIGN.md](DESIGN.md) records the individual runs, numerical tests,
+limitations and reproduction commands.
+
+| Study | What we tried | What we learned |
+| --- | --- | --- |
+| Light transport | Rendered the Disney OpenVDB reference, checked attenuation analytically and compared direct light with additional scattering. | Lighting changes how legible a valley is. The silhouette is a separate test of the volume. |
+| Atmospheric solver | Tested Metal advection, pressure projection, dry thermals, moist convection and a stable cap. Compared Boussinesq and anelastic projection. | Rising moist plumes were reproducible. A convincing hierarchy of swelling lobes remained elusive. |
+| Existing cloud states | Tried an SCMS case and loaded a developed LMU shallow-cumulus state. Compared the restarted volume with archived motion. | The archive gave a useful evolving bank, but the shallow towers were a poor visual match for the target. |
+| Free convection | Varied ground heating, entrainment, the cap and successive thermals. Replayed liquid with slower evaporation in a fixed flow. | A rising column or smoke-like trail could persist even when the liquid survived longer. |
+| Directed growth | Tried a target contour, moving pyro-style sources, a buoyant shoulder and overlapping pulses down to 8 m spacing. Added turbulent flow, latent heat and evaporative cooling. | We could move the crown and change the rim without getting the large, distinct secondary lobes seen in the references. |
+| Houdini and native particles | Inspected a Houdini 20 cloud network, rendered intermediate volumes and built a native sphere union with two density profiles. Animated guides, buds and neighbor contact. | The static bank was more convincing. Moving the middle as a unit looked stalk-like, and secondary puffs could appear attached. |
+| Noise and motion | Compared simplex, Euclidean and Chebyshev distance, rounded caps and hybrids on an isolated sphere and two banks. | Blending all the rotating particle transforms stretched detail. Following the translations of 48 guides reduced streaking. |
+| Exposed surfaces | Started with one sphere and placed smaller spheres on the exposed union at each generation. Used side lighting and removed fine noise and wisps. | The shape alone produces a hierarchy. Some isolated bumps still look pasted on, especially on smooth faces. |
+
+### Staggered growth
+
+In **Growth**, press **Play** or Space to grow a bare sphere into the
+selected generation. Drag **Time** to pause and inspect any pose. The app
+opens on the completed generation 5 shape. Choosing generation 0 isolates
+the bare sphere and disables playback. Each generation setting maps its
+own growth sequence onto 0–100%, so use 100% to compare completed stages.
+
+Children start inside their moving parents. Their radii grow ahead of
+their outward motion so that a rounded cap emerges gradually. Different
+branches start at different times. This is procedural animation with a
+fixed final shape. It does not simulate fluid motion or collision forces.
+
+### Inspecting the studies
+
+The local Mac build is at
+`/var/tmp/cloudsim-501/hip-study/study-noise/Cloud Studies.app`.
+Its [source](scenes/cumulo/viewer/) includes the Swift window, the controls
+and the Objective-C++ Metal bridge. See the [build instructions](DESIGN.md#reproduction)
+for the study inputs needed to recreate the bundle.
+
+- **Growth** isolates geometry. Compare generations 0–6 against the daylight
+  crown, backlit towers or `cloud.webp`. Keep the seed fixed when stepping.
+  The default seed 8 produced 1, 9, 43, 193, 894, 3,918 and 17,609 spheres.
+- **Live** edits the noise on the Guides crown at frame 45.
+- **Crown**, **Houdini points** and **Sphere** compare saved noise variants.
+  **Motion** compares the 61-frame staggered tower sequence C with Guides.
+  These cached views also work in the standalone HTML file.
+
 ## Goal
 
 Build an offline cloud-generation and rendering system on macOS/Apple Silicon. The target is film-quality towering cumulus / cumulus congestus: large rising turrets, nested rounded cauliflower billows, coherent smaller vortices, entrainment, evaporating wisps, bright sunlit faces and soft blue-gray shadows. Use the reference photograph supplied in the original discussion as the visual target (copy it into this repository if available).
