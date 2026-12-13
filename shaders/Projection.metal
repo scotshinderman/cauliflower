@@ -300,3 +300,10 @@ kernel void pyroLift(constant Grid &g,device const float *heat,device float *w,
     float source=max(0.f,heat[id.x+id.y*g.size.x]/.32f-.45f);
     w[index3(id,g.size.xyz+uint3(0,0,1))]+=.09f*source*envelope*envelope/g.inv.w;
 }
+
+// adjustMoist replaces buoyancy each step after momentum and projection.
+kernel void pulseBuoyancy(device float *b, device const float *a0, device const float *a1,
+                          device const float *a2, device const float *a3,
+                          constant float4 &weights, uint i [[thread_position_in_grid]]) {
+    b[i]+=dot(weights,float4(a0[i],a1[i],a2[i],a3[i]));
+}

@@ -96,7 +96,7 @@ ProjectionStats project(Compute &gpu,GridLevel grid,std::array<id<MTLBuffer>,3> 
         for(size_t i=0;i<n;++i) {r2+=double(r[i])*r[i]; maxR=std::max(maxR,std::abs(double(r[i])));}
         stats={iter,std::sqrt(r2/norm),maxR/grid.inv.w};
         if(stats.relativeResidual<=1e-5 && stats.peakDivergence<=1e-5) break;
-        if(iter%8==0 && grid.size.x>=256){
+        if(iter%8==0 && grid.size.x>=192){
             // Defect correction avoids the FP32 pressure floor on fine meshes.
             correctFaces();
             mg.cmd=[gpu.queue commandBuffer];

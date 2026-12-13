@@ -194,4 +194,164 @@ The `--nested` shot keeps the early shoulder pose as a common starting point and
 
 With `--valley`, the nested shot gains one local deformation after its final modeled displacement. A height-weighted probe tracks the exposed saddle. Sixteen backward integration steps carry the existing density boundary up and outward along an elliptical arc, with early expansion and later local rotation. The central crown still follows the nested shot. The wide camera is fixed, so the probe targets the saddle in this composition.
 
-The `--tips` variant advances the parent roll by another 0.48 radians over the shot. Two overlapping flow fields sit on its moving leading edge. The first begins partway through the rise and the second follows on the outer face. Both backtrace expansion and outward motion through existing material using a smooth spatial falloff. A local distance-gradient correction keeps the density transition from stretching with the lip. Compare this mode against the archived `--valley` frames at the same camera and frame numbers.
+The `--tips` variant uses a shorter 66 by 78 m arc with an additional 0.32 radians of rotation. Motion tapers across the inner flank of the shoulder to protect the central crown. Two overlapping flow fields sit on its moving leading edge. The first begins partway through the rise and the second follows on the outer face. Both backtrace expansion and outward motion through existing material using a smooth spatial falloff. A local distance-gradient correction keeps the density transition from stretching with the lip. Compare this mode against the archived `--valley` frames at the same camera and frame numbers.
+
+
+### Moist shoulder comparison
+
+Run `cumulo OUTPUT_DIRECTORY --moist` alongside `--feedback`. Both use a 96³ MAC grid at 16 m, the same starting circulation, a pressure projection and 25 velocity snapshots over 72 seconds. The initial liquid mixing ratio is the cloud fraction times 1 g/kg. Clear air starts at 83% relative humidity. In cloudy cells the temperature is chosen to match the control's starting buoyancy including liquid loading and the vapor contribution.
+
+The moist mode transports total water and liquid potential temperature anomaly. The existing saturation adjustment solves for equilibrium liquid after each transport step. A 1 g/kg increase in liquid releases 2.49 K of latent heating at fixed liquid potential temperature. Evaporation cools by the same factor. The updated buoyancy feeds the next momentum step. This is a simplified local saturation profile without precipitation or ice.
+
+The render uses the same 8 m backtraced surface as the control. Condensation adds the resolved liquid excess over the passive cloud tracer. Evaporation scales the amount remaining in the advected surface. The simulated shoulder tapers into the animated central crown. `water.csv` records grid sums and accumulated phase changes against separately advected liquid. `liquid-tops.f32` contains 25 × 96 × 96 float32 heights in metres at a 0.1 g/kg threshold, with zero for clear columns, ordered by frame, y and x.
+
+### Moist shoulder transport and lighting study
+
+Run `cumulo ROOT/MODE --MODE` for each of baseline16, limited16, limited8
+and seeded16, substituting an actual path for ROOT and the mode name in both
+places. Use separate output folders. Each run writes 31 samples at 5 s
+intervals. For each folder run `liquid_render ROOT/MODE 0 18` to render
+the native liquid fields. From the project root run
+`python3 scenes/cumulo/study.py ROOT` with Pillow and
+`python3 scenes/cumulo/metrics.py ROOT` with NumPy and SciPy.
+
+The MAC domain spans 1536 m per side from (640, 0, 320) m. The 96³ mesh
+averages 2³ initial coverage samples per cell from the 192³ source.
+The 16 m control uses thermalMomentum and thermalScalar. The limited variants
+use the existing free-convection kernels with monotonized central slopes,
+a directional Courant correction and explicit Smagorinsky stress
+(Cs = 0.17, scalar diffusivity = eddy viscosity / 0.7). The timestep cap
+is 0.5 dx divided by the sum of component speed maxima plus 0.5 m/s.
+Projection precedes scalar transport and moist adjustment. At 192 cells
+and above the pressure solve applies periodic defect correction to reduce
+single-precision residuals. The seeded variant adds 18 windowed waves at
+three wavelengths (~393, 196 and 98 m) before the initial projection.
+Vertical perturbations also vary buoyancy and the saturated initial state.
+This is one realization and changes the available buoyancy.
+
+Compare liquid-I.f32 (x fastest, kg/kg) before the artistic crown composite.
+The hybrid retains a coarse history and different framing. Its source
+domain ends at 1728 m. Use only the first 75 s of the hybrid and the first
+90 s of native liquid for comparison. Cloud reaches the top cell of the
+simulation between 100 and 120 s. Subsequent frames test numerical stability.
+The summit diagnostic smooths the top of the 0.1 g/kg liquid field at
+16 m sigma, then looks for shoulder maxima above 1200 m separated by
+a 32 m saddle drop. It misses lateral folds and smaller protuberances.
+
+The optional cubic-grid lighting pass uses private Metal buffers for
+half-cell transmission, reduced beam illumination, source and angular
+mean, plus a 3D texture for the final indirect term. Twelve source iterations
+each sweep six axial and eight diagonal directions with equal weights.
+Reduced extinction is 0.30 times the camera extinction and the feedback
+factor is 0.98. The camera uses the original direct term with a 1.23
+artistic gain on the new indirect field in place of the three extra
+phase-function lobes. This approximation can leave angular bands and
+has no absolute radiometric calibration. Camera, density scale and
+tone mapping are shared across lighting variants.
+
+### Overlapping buoyancy pulses at 8 m
+
+The pulse runs use the same initial liquid, velocity and thermodynamics
+as limited8. Four overlapping Gaussian masks are multiplied by initial
+cloud coverage. The radii below are the distances where the weight is
+1/e. The same limited scalar transport and turbulent mixing carry the
+masks before and during their respective pulses. Each active mask adds
+a vertical acceleration before momentum transport and projection, with
+weight peak times sin²(pi (t − start) / duration), sampled at midstep.
+Moist adjustment replaces this forcing with diagnostic buoyancy at the
+end of each step. The pulses are an imposed force, with no direct water
+or heat source. The final part of each simulation evolves freely.
+
+| Mode | Radii (m) | Starts (s) | Durations (s) | Peaks (m/s²) |
+| --- | --- | --- | --- | --- |
+| stagger8 | 68, 64, 56, 48 | 0, 12, 24, 36 | 36, 34, 32, 28 | .36, .40, .44, .48 |
+| together8 | same | all at 0 | same | same |
+| split8 | 58, 54, 56, 40 | 0, 9, 18, 30 | 36, 34, 34, 28 | .46, .48, .48, .52 |
+
+Only the stagger8 versus together8 pair isolates timing. The split8
+variant also changes centers, widths and strengths. Pulse locations are
+in Shoulder.hpp. Use separate folders under ROOT for all modes.
+Run the following from the repository with the build directory on PATH.
+The existing limited8 folder must contain the first 19 rendered frames.
+
+```sh
+for mode in stagger8 together8 split8
+do
+    cumulo "$ROOT/$mode" "--$mode"
+    liquid_render "$ROOT/$mode" 0 18
+done
+python3 scenes/cumulo/pulse_study.py "$ROOT"
+```
+
+These modes skip the procedural overlay and stop at 90 s. The script
+checks the initial liquid against limited8, verifies the water budget
+and projection, exports front, side and scattering comparisons, and
+writes measurements.csv under pulse-study. The 16 m saddle test is
+supplementary to the 32 m test and uses the same spatial smoothing.
+
+### Static particle cloud model
+
+The cloud_model executable has a native generator and a point import mode.
+Both build a fresh volume on Metal. Neither reads a reference density grid.
+Build with CLOUD_VDB=ON for OpenVDB output, or OFF for the PFM and PPM
+renders alone. The static study is independent of the atmospheric solver.
+
+```sh
+cmake -S . -B /tmp/cloud-model-build -DCMAKE_BUILD_TYPE=Release -DCLOUD_VDB=ON
+cmake --build /tmp/cloud-model-build --target cloud_model
+/tmp/cloud-model-build/cloud_model --generate /var/tmp/cloudsim-501/hip-study/generated
+/tmp/cloud-model-build/cloud_model /var/tmp/cloudsim-501/hip-study/points.json /var/tmp/cloudsim-501/hip-study/native-points
+```
+
+The JSON array holds [x, y, z, radius] in Y-up scene coordinates, with
+optional trailing attributes ignored. The study used the 487 points
+after flatten1. The independent mode places an authored bank and four
+tower guides, then attaches child spheres through three generations
+with a reproducible random sequence. It has no Houdini dependency.
+
+The first kernel computes signed union depth directly from the spheres.
+A second clips the base and perturbs the edge with warped multiscale
+value noise. The last kernel maps depth to a dense shell with a softer
+interior, backtraces through anisotropic noise to form low wisps and
+takes the maximum. These functions approximate the visual roles of the
+Houdini nodes. Density profiles are folded into the depth mapping.
+Wisps use a prescribed drift. No fluid velocity or time evolution is
+computed. The study samples 480 × 224 × 256 voxels at 0.1 spacing from
+(-21, -5, -11) and clips geometry outside that fixed box. Three FP32
+shared buffers use 315 MiB together. Camera 11 matches the imported
+Solaris camera and sun direction. The Metal renders use the same
+lighting for both native outputs and the reference VDB.
+
+### Native growth study
+
+Use `cloud_model --keyframes OUTPUT` for five poses or
+`cloud_model --animate OUTPUT` for all 61. Run
+`python3 scenes/cumulo/growth.py OUTPUT` after the full render for
+15 fps movies and looping previews (NumPy, Pillow and FFmpeg on PATH).
+Both branches use the same sphere field, view 12, light and display curve.
+The camera is raised and pulled back to allow headroom. The grid is
+480 × 288 × 256 at 0.1 spacing. Animation does not export VDBs per frame.
+
+In the loaded H20 scene, varying secondary shape iterations from 0 to
+3 yielded 141, 303, 397 and 487 points with maximum radii 2.00, 2.48,
+3.07 and 3.18. Cloud Shape From Line distributes copies from new points,
+displaces along normals and reduces the point cloud. Mountain is an
+Attribute Noise network. Its static displacement averaged 1.60 units,
+leaving radii unchanged. These measurements motivated the separate
+position and shape controls. Neither Houdini nor its points are used at
+runtime.
+
+Motion.hpp retains the native bank and tower hierarchy. Children share
+their tower guide's rise and partial rotation. A smooth low-frequency
+displacement in initial coordinates moves nearby points together.
+New spheres start inside moving parents, grow, and turn outwards.
+Birth times and guide paths are authored. This is procedural animation.
+In the moving pass a 120 × 72 × 64 RGBA16F texture holds a weighted
+inverse deformation from current particle positions to rest positions.
+Overlapping spheres contribute in proportion to exp2(2.65 times depth)
+and a smooth birth weight. Radius correction is
+limited to control stretching. Model.metal samples all upper surface
+noise in the resulting coordinates. Below height 2 the base stays fixed,
+with a transition to full motion at height 4. The lower wisp pass
+retains its original static noise. The inverse map can still stretch
+or shear near merging lobes.

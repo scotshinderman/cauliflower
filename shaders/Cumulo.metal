@@ -140,7 +140,15 @@ kernel void displace(device const float2 *a,device float2 *b,device const float4
     if(s.animation.x==2 && s.dims.w==2) maxDisp+=90.f*smoothstep(.05f,.49f,s.controls.y);
     if(abs(v.x)>maxDisp+4*dx && added==0) { b[i]=v; return; }
     float3 g=gradient(a,q,n,dx);
-    float3 p=(float3(id)+.5f)*dx-v.x*g/max(length(g),.001f);
+    // Bound changes in the fine-scale lookup as nearby surface normals rotate.
+    float projection=v.x;
+    if(s.animation.y && s.dims.w>=3) {
+        float limit=scale*.23f;
+        float stable=limit*tanh(v.x/limit);
+        float outside=smoothstep(150.f,340.f,abs((id.x+.5f)*dx-1190.f));
+        projection=mix(v.x,stable,outside*smoothstep(0.f,.50f,s.controls.y));
+    }
+    float3 p=(float3(id)+.5f)*dx-projection*g/max(length(g),.001f);
     // Carry the pattern upwards where the shoulder is animated.
     float3 local=(p-float3(1280,730,1060))/float3(350,320,430);
     float follow=exp(-dot(local,local)) * shoulderTime(s);
@@ -191,13 +199,18 @@ kernel void density(device const float2 *a,device float *out,constant Params &s,
                        sin(r.z+.8f*sin(r.x))+sin(.73f*r.x),
                        sin(r.x+.6f*sin(r.y))+sin(.79f*r.y));
     }
-    int3 lo=int3(floor(p)); float3 f=fract(p); float d=0;
+    int3 lo=int3(floor(p)); float3 f=fract(p); float d=0,phaseChange=0;
     for(int z=0;z<2;++z) for(int y=0;y<2;++y) for(int x=0;x<2;++x) {
         int3 offset=int3(x,y,z);
         float3 weight=mix(1-f,f,float3(offset));
-        d+=a[indexOf(lo+offset,s.dims.xyz)].x*weight.x*weight.y*weight.z;
+        float2 cell=a[indexOf(lo+offset,s.dims.xyz)];
+        float mass=weight.x*weight.y*weight.z;
+        d+=cell.x*mass;
+        if(s.animation.w) phaseChange+=cell.y*mass;
     }
-    out[indexOf(int3(id),s.dims.xyz)]= .012f*smoothstep(-5.f,29.f,-d);
+    float amount=smoothstep(-5.f,29.f,-d);
+    amount+=phaseChange<0 ? amount*phaseChange : phaseChange;
+    out[indexOf(int3(id),s.dims.xyz)]=.012f*max(0.f,amount);
 }
 
 // Track the upper surface across a short depth interval in the saddle between crowns.
@@ -224,6 +237,19 @@ kernel void locateValley(device const float2 *field,device float4 *anchor,consta
     *anchor=float4(sum/max(total,1e-8f),0);
 }
 
+// Keep the lip motion and its two smaller patches in the same moving frame.
+float3 rollOffset(float angle, float3 side, float3 up, float2 radii) {
+    return radii.x*(1-cos(angle))*side+radii.y*sin(angle)*up;
+}
+float3 leadingEdge(float3 anchor, float phase, float3 side, float3 up) {
+    return anchor-28.f*up+rollOffset(1.95f*phase+.32f*phase*phase,side,up,float2(66,78));
+}
+// Taper the correction on the inner flank to preserve the central crown.
+float shoulderWeight(float3 p,float3 anchor) {
+    float along=dot(p.xy-anchor.xy,normalize(float2(2150,1400)));
+    return smoothstep(-87.f,2.f,along);
+}
+
 // A compact rising arc transports the already detailed surface. Radial expansion
 // fattens the head, and local angular velocity rolls its forward edge down and out.
 kernel void curlValley(device const float2 *a,device float2 *b,device const float4 *anchor,
@@ -235,20 +261,24 @@ kernel void curlValley(device const float2 *a,device float2 *b,device const floa
     float3 side=normalize(float3(.92f,.24f,0)),up=float3(0,0,1);
     float3 axis=cross(up,side);
     uint idx=indexOf(int3(id),s.dims.xyz);
-    if(phase==0 || distance(pos,origin)>340) { b[idx]=a[idx]; return; }
+    if(phase==0 || distance(pos,origin)>(s.animation.y?410.f:340.f)) { b[idx]=a[idx]; return; }
+    float2 radii=s.animation.y ? float2(66,78) : float2(92,123);
+    float influence=s.animation.y ? shoulderWeight(pos,anchor->xyz) : 1.f;
     const int steps=16;
     for(int k=steps-1;k>=0;--k) {
         float u=phase*(k+.5f)/steps;
-        float extra=s.animation.y ? .48f : 0.f;
+        float extra=s.animation.y ? .32f : 0.f;
         float angle=1.95f*u+extra*u*u;
         float angularSpeed=1.95f+2.f*extra*u;
-        float3 center=origin+92.f*(1-cos(angle))*side+123.f*sin(angle)*up;
+        float3 center=origin+rollOffset(angle,side,up,radii);
         float3 r=pos-center;
-        float radius=length(float3(dot(r,side)/102.f,dot(r,axis)/125.f,r.z/104.f));
+        // Carry the shoulder into the roll so the cap has a broad, moving base.
+        float spread=s.animation.y ? 1.22f+.22f*smoothstep(.12f,.78f,u) : 1.f;
+        float radius=length(float3(dot(r,side)/102.f,dot(r,axis)/125.f,r.z/104.f))/spread;
         float weight=1-smoothstep(.32f,1.46f,radius);
-        float3 velocity=angularSpeed*(92.f*sin(angle)*side+123.f*cos(angle)*up)
+        float3 velocity=angularSpeed*(radii.x*sin(angle)*side+radii.y*cos(angle)*up)
                         +(.65f*(1-u))*r+1.65f*u*cross(axis,r);
-        pos-=phase/steps*weight*velocity;
+        pos-=phase/steps*weight*velocity*influence;
     }
     b[idx]=sampleField(a,pos/dx-.5f,s.dims.xyz);
 }
@@ -261,29 +291,37 @@ kernel void growTips(device const float2 *a, device float2 *b, device const floa
     float3 pos=(float3(id)+.5f)*dx;
     float3 side=normalize(float3(.92f,.24f,0)), up=float3(0,0,1);
     float3 across=cross(up,side);
-    float angle=1.95f*phase+.48f*phase*phase;
-    float3 head=anchor->xyz-28.f*up+92.f*(1-cos(angle))*side+123.f*sin(angle)*up;
+    float3 head=leadingEdge(anchor->xyz,phase,side,up);
     uint idx=indexOf(int3(id),s.dims.xyz);
     if(phase<=.18f || distance(pos,head)>230.f) { b[idx]=a[idx]; return; }
-    float tilt=.58f*phase;
+    float influence=shoulderWeight(pos,anchor->xyz);
+    float tilt=.66f*phase;
     float3 normal=cos(tilt)*up+sin(tilt)*side;
     float3 tangent=cos(tilt)*side-sin(tilt)*up;
+    // Carry secondary motion with the lip. Evaluate the small-scale flow in
+    // the rotating frame before undoing the two larger expansions.
+    float3 offset=pos-head;
+    float3 lip=float3(dot(offset,tangent),dot(offset,across),dot(offset,normal));
+    float envelope=1.f-smoothstep(80.f,170.f,length(lip));
+    float growth=smoothstep(.18f,.94f,phase);
+    float3 flowPoint=(lip-float3(7,-6,19)*growth)/58.f;
+    float relief=puff(flowPoint,1081u)+.47f*puff(flowPoint*1.79f,2053u);
+    pos-=normal*influence*envelope*growth*(relief-.25f)*30.f;
     for(int j=1;j>=0;--j) {
         // Offset in depth as well as along the lip to keep the roots distinct.
-        float3 root=head+(j==0?-52.f:4.f)*tangent+(j==0?-8.f:-24.f)*across+28.f*normal;
-        float growth=j==0?smoothstep(.18f,.83f,phase):smoothstep(.34f,1.f,phase);
-        float3 travel=j==0?(-15.f*tangent+53.f*normal):(38.f*tangent+51.f*normal);
+        float3 root=head+(j==0?-64.f:19.f)*tangent+(j==0?-30.f:19.f)*across+28.f*normal;
+        float expansion=j==0?smoothstep(.18f,.68f,phase):smoothstep(.43f,1.f,phase);
+        float3 travel=j==0?(-9.f*tangent+43.f*normal):(19.f*tangent+34.f*normal);
         for(int k=7;k>=0;--k) {
-            float u=growth*(k+.5f)/8.f;
+            float u=expansion*(k+.5f)/8.f;
             float3 r=pos-(root+u*travel);
             float radius=length(float3(dot(r,tangent)/55.f,dot(r,across)/73.f,dot(r,normal)/58.f));
             float weight=1.f-smoothstep(.17f,1.55f,radius);
-            pos-=growth/8.f*weight*(travel+.95f*r);
+            pos-=expansion/8.f*influence*weight*(travel+.68f*r);
         }
     }
-    float2 field=sampleField(a,pos/dx-.5f,s.dims.xyz);
-    b[idx]=field;
-} 
+    b[idx]=sampleField(a,pos/dx-.5f,s.dims.xyz);
+}
 
 // A stretched distance field otherwise gives the optical edge of a stretched sheet.
 // Restore metre-scale density falloff only where the leading edge is being deformed.
@@ -291,14 +329,97 @@ kernel void tipDistance(device const float2 *a,device float2 *b,device const flo
                         constant Params &s,uint3 id [[thread_position_in_grid]]) {
     float dx=s.controls.x,phase=smoothstep(.065f,.96f,s.controls.y);
     float3 side=normalize(float3(.92f,.24f,0)),up=float3(0,0,1);
-    float angle=1.95f*phase+.48f*phase*phase;
-    float3 head=anchor->xyz+92.f*(1-cos(angle))*side+(123.f*sin(angle)-28.f)*up;
+    float3 head=leadingEdge(anchor->xyz,phase,side,up);
     uint idx=indexOf(int3(id),s.dims.xyz);
     float2 field=a[idx];
     float w=smoothstep(.18f,.67f,phase)*(1-smoothstep(90.f,162.f,distance((float3(id)+.5f)*dx,head)));
+    w*=shoulderWeight((float3(id)+.5f)*dx,anchor->xyz);
     if(w>0 && abs(field.x)<64.f) {
         float g=length(gradient(a,int3(id),s.dims.xyz,dx));
         field.x/=mix(1.f,clamp(g,.35f,2.f),w*(1-smoothstep(40.f,64.f,abs(field.x))));
     }
     b[idx]=field;
+}
+
+// A translating Gaussian vortex ring and a sum of transverse waves.
+// Distances in metres, time in fractions of the shot. The elliptical updraft
+// spreads at the head and returns down the flanks.
+float3 shoulderVelocity(float3 p,float t) {
+    float3 q=p-float3(400,100,1135+285*t);
+    float3 r=q/float3(310,335,300);
+    float3 v=275.f*exp(-dot(r,r))*float3(q.xy*q.z/(300*300),1-dot(r.xy,r.xy));
+    float3 eddies=0;
+    for(uint i=0;i<18;++i) {
+        float3 k=normalize(float3(hash3(int3(i,2,3),23),hash3(int3(i,5,6),37),
+                                  hash3(int3(i,7,8),13))-.5f);
+        float3 polarization=normalize(cross(k,float3(sin(3.7f*i),cos(2.3f*i),.15f)));
+        float band=float(i/6);
+        float frequency=.019f*exp2(band);
+        float phase=6.283185f*hash3(int3(i,9,0),14092813u);
+        eddies+=polarization*(32.f*exp2(-.85f*band)*sin(frequency*dot(k,q)+phase+t*(1.2f+band)));
+    }
+    return v+float3(42,0,116.f)+eddies*exp(-.5f*dot(r,r));
+}
+
+kernel void transportShoulder(device const float2 *initial,device const float2 *crown,
+                              device float2 *out,constant Params &s,uint3 id [[thread_position_in_grid]]) {
+    uint idx=indexOf(int3(id),s.dims.xyz);
+    float dx=s.controls.x,t=s.controls.y;
+    float3 world=(float3(id)+.5f)*dx;
+    float2 right=normalize(float2(2150,1400)),front=float2(right.y,-right.x);
+    float2 offset=world.xy-float2(1024,800);
+    float3 p=float3(dot(offset,right),dot(offset,front),world.z);
+    // The central crown follows the original animation. In the shoulder core
+    // every sample comes from the opening volume via a midpoint backtrace.
+    float w=smoothstep(202.f,298.f,p.x+.065f*p.y)*smoothstep(630.f,845.f,p.z)
+            *(1-smoothstep(310.f,500.f,abs(p.y)))*(1-smoothstep(665.f,850.f,p.x));
+    if(w==0) { out[idx]=crown[idx]; return; }
+    const int steps=26;
+    float dt=t/steps;
+    for(int i=steps;i>0;--i) {
+        float u=i*dt;
+        float3 mid=p-.5f*dt*shoulderVelocity(p,u);
+        p-=dt*shoulderVelocity(mid,u-.5f*dt);
+    }
+    float3 origin=float3(float2(1024,800)+right*p.x+front*p.y,p.z);
+    float2 advected=sampleField(initial,origin/dx-.5f,s.dims.xyz);
+    out[idx]=mix(crown[idx],advected,w);
+}
+
+float4 shoulderSample(device const float4 *history,float3 p,uint frame) {
+    float3 cell=(p-float3(640,0,320))/16.f-.5f;
+    int3 lo=int3(floor(cell));
+    float3 f=fract(cell);
+    float4 value=0;
+    for(int z=0;z<2;++z) for(int y=0;y<2;++y) for(int x=0;x<2;++x) {
+        int3 d=int3(x,y,z);
+        float3 weight=mix(1-f,f,float3(d));
+        value+=history[frame*96*96*96+indexOf(lo+d,uint3(96))]*weight.x*weight.y*weight.z;
+    }
+    return value;
+}
+
+kernel void feedbackRender(device const float2 *initial,device const float2 *crown,
+                           device float2 *out,device const float4 *history,constant Params &s,
+                           uint3 id [[thread_position_in_grid]]) {
+    uint idx=indexOf(int3(id),s.dims.xyz);
+    float3 p=(float3(id)+.5f)*s.controls.x;
+    float2 right=normalize(float2(2150,1400)),front=float2(right.y,-right.x);
+    float2 offset=p.xy-float2(1024,800);
+    float x=dot(offset,right),y=dot(offset,front);
+    float w=smoothstep(202.f,298.f,x+.065f*y)*smoothstep(630.f,845.f,p.z)
+            *(1-smoothstep(310.f,500.f,abs(y)))*(1-smoothstep(665.f,850.f,x));
+    if(w==0) { out[idx]=float2(crown[idx].x,0); return; }
+    // Add the phase-change residual relative to a passive tracer transported
+    // by the same solver. Retain the 8 m subcell shape of the control.
+    float change=s.animation.w ? shoulderSample(history,p,s.animation.z).w : 0.f;
+    // Follow the projected velocity snapshots to the original high-resolution surface.
+    for(uint frame=s.animation.z;frame>0;--frame) {
+        float dt=s.animation.w==2 ? 5.f : 72.f*(smoothstep(0.f,24.f,float(frame))-smoothstep(0.f,24.f,float(frame-1)));
+        float3 v=shoulderSample(history,p,frame).xyz;
+        float3 previous=shoulderSample(history,p-dt*v,frame-1).xyz;
+        p-=.5f*dt*(v+previous);
+    }
+    float2 advected=sampleField(initial,p/s.controls.x-.5f,s.dims.xyz);
+    out[idx]=float2(mix(crown[idx].x,advected.x,w),w*change);
 }
