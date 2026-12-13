@@ -19,7 +19,7 @@ open "$out/RF01.app"
 
 A build with a recording starts halfway through and plays at eight snapshots per second. Each snapshot spans 30 simulated seconds. Pause or drag the slider to inspect a particular time. Departure switches the left view to liquid water path relative to the current horizontal mean. Its range stays fixed at ±30 g/m². The dashed line marks row 48 of 96, shared by both right panels. Blue indicates descent and orange ascent. The two sections have the same physical aspect ratio as the domain. Peak speed is the absolute vertical maximum anywhere in the volume. Colors saturate beyond the labeled display ranges.
 
-Run Metal starts the three-dimensional simulation again with the same deterministic initialization. Stop ends it at the next snapshot. Replay saved restores the bundled recording. The app holds the new frames in memory. Build into a fresh output directory without a recording to start directly in live mode. To export the same plots without controls, create a directory and run `"$out/viewer" "$out/spin.bin" DIRECTORY`.
+**Run Metal…** opens the setup panel. The 35 m and 17.5 m grids share a 3.36 km square footprint and 300 layers of 5 m. Duration, maximum timestep, target CFL, perturbation amplitude, sensible and latent heat fluxes, cloud-top radiation and inversion cooling are adjustable before launch. The default is the original physics with extra inversion cooling off. The progress bar tracks simulated time. The slider scrubs completed frames. Stop ends the integration after the current step. Replay saved discards the in-memory live run and restores the original recordings. The 3D sequence is prerendered and disabled during live playback. To export the same plots without controls, create a directory and run `"$out/viewer" "$out/spin.bin" DIRECTORY`.
 
 ## Implemented model
 
@@ -64,7 +64,7 @@ RF01_PAIR=1 RF01_TEST=1 "$out/RF01.app/Contents/MacOS/RF01"
 open "$out/RF01.app"
 ```
 
-PyCLES shows both model grids and the reference in an approximate blue-to-white palette sampled from the captured legend. The plotted colors approach white at about 80 g/m² even though the legend continues higher. This mode maps model minutes 40–90 to clip seconds 6–12.67 and loops the clip outside that range. The timing is illustrative. Use Water path for the full 0–120 g/m² range and Sections to inspect vertical motion and cloud liquid. The 35 m and 17.5 m tabs show the map and sections together for each run. Run Metal reruns the original 35 m grid alongside the precomputed fine sequence. Use solve192 for a new fine run.
+PyCLES shows both model grids and the reference in an approximate blue-to-white palette sampled from the captured legend. The plotted colors approach white at about 80 g/m² even though the legend continues higher. This mode maps model minutes 40–90 to clip seconds 6–12.67 and loops the clip outside that range. The timing is illustrative. Use Water path for the full 0–120 g/m² range and Sections to inspect vertical motion and cloud liquid. The 35 m and 17.5 m tabs show the map and sections together for each run. A live run replaces the left panel only.
 
 compare.py averages the fine LWP onto the original cells before computing RMS differences at 70 m separation and correlation after one minute. It averages the section onto the original columns before estimating RMS vertical speed and the fraction of pairs 140 m apart with opposite sign and both speeds above 0.4 m/s in the 600–840 m layer. These are diagnostics of motion and structure. Neither vertical speed nor a projected liquid field alone determines vorticity.
 
@@ -92,3 +92,54 @@ mkdir -p "$out/plots"
 "$out/viewer" "$base" "$out/plots" "$out/fine.bin" 4 "$out/reference"
 ffmpeg -framerate 8 -start_number 80 -i "$out/plots/%04d.png" -frames:v 101 -c:v libx264 -crf 15 -pix_fmt yuv420p -movflags +faststart "$out/compare.mp4"
 ```
+
+## Inversion cooling test at 17.5 m
+
+This test restores the third flux term from RadiationDyCOMS_RF01 in PyCLES Radiation.pyx. The two liquid-dependent terms stay unchanged. Let zi be the upper face of the highest cell in each column with total water above 8 g/kg. For d = max(z − zi, 0) the added flux is ρ(zi) × 1004 × 3.75e−6 × d^(1/3) × (zi + d/4) W/m², using the density at the selected cell center. Columns without a moist layer skip the extra term. Its vertical divergence cools the air above the moisture jump. No new perturbations are added. The initial check moves that jump in a second column while holding liquid fixed, comparing GPU tendencies against independent CPU face fluxes.
+
+The June 2017 thl branch changes include initial perturbations and updating liquid-ice potential temperature with heating divided by moist heat capacity and Exner function. The baseline already applies ±0.05 K below 200 m and the corresponding two-term radiative tendency with constant 1015 J/kg/K. The updated experiment retains that constant and a liquid-only approximation. It is not a full reproduction of thli or entropy PyCLES.
+
+The local generator takes the case name as a positional argument. Set radiation.use_RRTM to false for the analytical RF01 scheme. The local scalar_transport.order and momentum_transport.order defaults are 5. The movie identifies ninth order, retained here. The local Smagorinsky iles option includes a shallow surface contribution in Csrc/sgs.h. Metal has no explicit subgrid diffusion.
+
+### Reproduction
+
+```sh
+out=/var/tmp/cloudsim-$(id -u)/rf01-inversion
+pair=/var/tmp/cloudsim-$(id -u)/rf01-pair
+sh scenes/rf01/build.sh "$out"
+(cd "$out" && RF01_INVERSION=1 ./solve192 7200 inversion.bin profiles.csv volumes > inversion.log)
+RF01_PAIR_FINE=1 sh scenes/rf01/build.sh "$out" "$pair/fine.bin" "$out/inversion.bin" "$pair/reference"
+python3 scenes/rf01/organization.py "$pair/fine.bin" "$out/inversion.bin"
+python3 scenes/rf01/compare.py "$pair/fine.bin" "$out/inversion.bin" --fine-pair
+python3 scenes/rf01/verify.py "$out/inversion.bin" 192
+(cd "$out" && python3 /Users/sc/dev/cauliflower/scenes/rf01/summarize.py profiles.csv)
+```
+
+Left is the original fine run, center the extra cooling and right the retimed PyCLES clip. On maps, drag the guide to change its position. Double-click to reset it. Teal ticks identify the recorded section at 1697.5 m. The guide is a visual overlay. It does not resample the stored slice.
+
+### 3D light transport
+
+The optional output directory contains little-endian float32 liquid mass density in kg/m³ with x fastest. The archive samples every five minutes plus every 30 seconds in minutes 40–90. The exporter checks every column against LWP before publishing the file. For the 192 × 192 × 300 volume only, build and run as follows.
+
+```sh
+sh scenes/rf01/deck-build.sh "$out/render"
+(cd "$out/render" && ./deck ../volumes/3600.lwc hour.png 1280 1024 35 64 2880)
+```
+
+Arguments after the paths are image width, paths per pixel, downward angle in degrees, maximum scattering events and horizontal field width in metres. An orthographic camera sees a horizontally periodic layer. Only liquid from the simulation contributes. There is no added noise. Assume 10 μm effective droplet radius, conservative scattering, an approximate delta-Eddington reduction of a Henyey–Greenstein phase with g=0.85, a directional sun and sky/ocean boundary radiances. Backward delta tracking samples collisions. Each event estimates direct sun visibility from a 3D transmission cache and draws a new direction. Russian roulette starts after ten events. This is a visualization with assumed lighting, not a radiometric measurement.
+
+## Source map and regression checks
+
+* **viewer.mm** owns playback, controls and handoff between the worker and the UI. **RunPanel.mm** edits a copy of the launch settings. **Canvas.mm** owns drawing, comparison geometry, the guide and offline plot export. **Viewer.hpp** declares the UI interfaces.
+* **live.mm** builds twice to isolate the two grid sizes. The CLI in **solve.mm** and the live worker both advance **integrate.hpp**, **sim.hpp** and **engine.hpp**. The pressure and flow kernels are unchanged by the viewer refactor.
+* **snapshot.hpp** defines the two fixed-size recording layouts. **capture.hpp** and **profiles.hpp** reduce the complete 3D state at snapshot boundaries. **organization.py** measures low-LWP area and spatial variance after periodic block averaging.
+* **deck.mm** and **deck.metal** render a single volume. **render-sequence.sh** renders the 40–90 minute loop from an existing volume directory and runs ffmpeg. RF_FILTER=1 enables a spatial filter on linear radiance. Still and movie use 4096 and 512 paths per pixel respectively. The app reads the saved PNG sequence.
+
+To include the 3D tab, pass the frames directory as the fifth argument to build.sh. Use an output directory with its own name to preserve earlier bundles.
+
+```sh
+RF01_PAIR_FINE=1 sh scenes/rf01/build.sh "$out" "$pair/fine.bin" "$out/inversion.bin" "$pair/reference" "$out/frames"
+sh scenes/rf01/test-viewer.sh "$out"
+```
+
+The test runs the solver at both widths, restores the saved timeline, exercises the guide and loop, checks the 101 images in both sequences and compares the default live frame at 30 seconds byte-for-byte with a fresh command-line run. Independent historical binaries can differ at floating-point roundoff. The [hybrid experiment proposal](HYBRID.md) is a design document only.

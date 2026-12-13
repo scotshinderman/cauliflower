@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: sh build.sh OUTPUT_DIR [spin.bin] [fine.bin] [reference-dir]
+# Usage: sh build.sh OUTPUT_DIR [spin.bin] [fine.bin] [reference-dir] [deck-dir]
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:-/var/tmp/cloudsim-$(id -u)/rf01}
@@ -12,16 +12,12 @@ cat "$here/pressure.metal" "$out/face.metal" "$here/flow.metal" > "$out/all.meta
 clang++ -I"$here/../../src" -DRF_N=192 -std=c++17 -fobjc-arc -O3 -framework Metal -framework Cocoa "$here/solve.mm" -o "$out/solve192"
 viewerGrid=96
 if [ "${RF01_PAIR_FINE:-0}" = 1 ]; then viewerGrid=192; fi
-if [ "$viewerGrid" = 192 ]; then
-    cp "$out/fine.metal" "$app/Resources/all.metal"
-else
-    cp "$out/all.metal" "$app/Resources/"
-fi
-for target in solve viewer; do
-    grid=96
-    if [ "$target" = viewer ]; then grid=$viewerGrid; fi
-    clang++ -DRF_N="$grid" -I"$here/../../src" -std=c++17 -fobjc-arc -O3 -framework Metal -framework Cocoa "$here/$target.mm" -o "$out/$target"
+cp "$out/all.metal" "$app/Resources/live.metal"
+for width in 96 192; do
+    clang++ -DRF_N="$width" -I"$here/../../src" -std=c++17 -fobjc-arc -O3 -c "$here/live.mm" -o "$out/live$width.o"
 done
+clang++ -I"$here/../../src" -std=c++17 -fobjc-arc -O3 -framework Metal -framework Cocoa "$here/solve.mm" -o "$out/solve"
+clang++ -DRF_N="$viewerGrid" -I"$here/../../src" -std=c++17 -fobjc-arc -O3 -framework Metal -framework Cocoa "$here/viewer.mm" "$here/RunPanel.mm" "$here/Canvas.mm" "$out/live96.o" "$out/live192.o" -o "$out/viewer"
 cp "$out/viewer" "$app/MacOS/RF01"
 if [ -n "${2:-}" ]; then
     cp "$2" "$app/Resources/spin.bin"
@@ -32,6 +28,10 @@ fi
 if [ -n "${4:-}" ]; then
     mkdir -p "$app/Resources/reference"
     cp "$4"/*.png "$app/Resources/reference/"
+fi
+if [ -n "${5:-}" ]; then
+    mkdir -p "$app/Resources/deck"
+    cp "$5"/*.png "$app/Resources/deck/"
 fi
 bundle=local.cauliflower.rf01
 if [ -n "${3:-}" ]; then bundle=local.cauliflower.rf01.comparison; fi

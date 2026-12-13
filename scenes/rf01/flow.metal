@@ -1,3 +1,9 @@
+#ifndef RF_HEAT
+#define RF_HEAT 15.f
+#define RF_LATENT 115.f
+#define RF_NOISE .1f
+#define RF_F0 70.f
+#endif
 // State: theta_l minus 289 K and total water minus 9 g/kg. Face momentum
 // uses the same reference mass flux as the pressure projection.
 struct Step {float dt,alpha; int row,mode;};
@@ -18,7 +24,7 @@ kernel void initState(device float4 *m,device float2 *a,constant Step &s,uint i 
     uint ratio=N/96;
     uint r=(i/H)*9216+((i/N)%N/ratio)*96+i%N/ratio+1;
     r^=r>>16;r*=0x7feb352du;r^=r>>15;r*=0x846ca68bu;r^=r>>16;
-    a[i]=z>840?float2(8.5f+pow(z-840,1.f/3),-7.5f):float2(z<200?(float(r)/4294967296.f-.5f)*.1f:0.f,0);
+    a[i]=z>840?float2(8.5f+pow(z-840,1.f/3),-7.5f):float2(z<200?(float(r)/4294967296.f-.5f)*RF_NOISE:0.f,0);
     m[i]=0;
     if(s.mode==1){
         m[i].x=1;
@@ -64,11 +70,11 @@ kernel void radiation(device const float2 *b,constant Level *l,device float *hea
     }
     float zi=(cap+1)*dz;
     float scale=cap<0?0.f:l[max(cap,0)].rho*1004.f*3.75e-6f;
-    float below=0,prev=70*exp(-85*total)+22;
+    float below=0,prev=RF_F0*exp(-85*total)+22;
     for(int k=0;k<Z;k++){
         int i=k*H+j;
         below+=l[k].rho*b[i].y*dz;
-        float f=70*exp(-85*max(total-below,0.f))+22*exp(-85*below);
+        float f=RF_F0*exp(-85*max(total-below,0.f))+22*exp(-85*below);
         if(cap>=0 && k>cap){
             float depth=(k-cap)*dz;
             f+=scale*pow(depth,1.f/3.f)*(zi+.25f*depth);
@@ -121,7 +127,7 @@ kernel void advance(device const float4 *m,device const float2 *a,
         da.x+=heat[i];
         da+=3.75e-6f*(k+.5f)*(a[above]-a[i]);
         if(!k){
-            da+=float2(15/(1015*l[k].pi),115.f/2470)/(dz*l[k].rho);
+            da+=float2(RF_HEAT/(1015*l[k].pi),RF_LATENT/2470)/(dz*l[k].rho);
             float2 wind=float2(7,-5.5f)+m[i].xy/l[k].rho;
             dm.xy-=.0011f*length(wind)*wind*l[k].rho/dz;
         }
