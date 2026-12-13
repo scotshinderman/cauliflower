@@ -6,7 +6,8 @@
 #include <algorithm>
 #include <iomanip>
 
-// 1536 m MAC volume. Motion snapshots use a common 16 m grid for hybrid renders.
+// The original 1536 m cube supports coarse hybrid snapshots. Native trials
+// may instead pass a different width and a separate count of Z layers.
 struct Shoulder {
     using Buffer=id<MTLBuffer>;
     static constexpr unsigned coarse=96, snapshotCells=coarse*coarse*coarse;
@@ -64,10 +65,11 @@ struct Shoulder {
         return buffer;
     }
     Shoulder(const std::filesystem::path &dest,float strength,bool useMoisture,
-             bool highOrder=false,unsigned resolution=96,bool study=false,bool seedEddies=false,int pulse=0,float width=1536.f,bool snapshots=true):
-        n(resolution),cells(n*n*n),dx(width/n),duration(study?150.f:72.f),limited(highOrder),seeded(seedEddies),
-        grid{{n,n,n,1},{1/dx,1/dx,1/dx,1}},
+             bool highOrder=false,unsigned resolution=96,bool study=false,bool seedEddies=false,int pulse=0,float width=1536.f,bool snapshots=true,unsigned height=0):
+        n(resolution),cells(n*n*(height?height:n)),dx(width/n),duration(study?150.f:72.f),limited(highOrder),seeded(seedEddies),
+        grid{{n,n,height?height:n,1},{1/dx,1/dx,1/dx,1}},
         peakBuoyancy(strength),moist(useMoisture),experiment(pulse) {
+        if(height && snapshots) throw std::runtime_error("tall grids require native output");
         if(experiment) {
             force=gpu.pipeline(@"pulseBuoyancy");
             for(auto &m:masks) m=allocate(4*cells);
@@ -80,7 +82,7 @@ struct Shoulder {
         if(snapshots) log.open(dest/"feedback.csv");
         if(snapshots && !log) throw std::runtime_error("cannot write feedback.csv");
         for(int a=0;a<3;++a) {
-            faces[a]=allocate(4*(n+1)*n*n);
+            faces[a]=allocate(4*(cells+(a==2?n*n:cells/n)));
             next[a]=allocate(faces[a].length);
         }
         buoyancy=allocate(4*cells);
@@ -94,7 +96,7 @@ struct Shoulder {
             waterNext=allocate(4*cells);
             thetaNext=allocate(4*cells);
             liquid=allocate(4*cells);
-            transportedLiquid=allocate(4*cells);
+            if(!height) transportedLiquid=allocate(4*cells);
             if(snapshots){
                 budget.open(dest/"water.csv");
                 liquidTops.open(dest/"liquid-tops.f32",std::ios::binary);
@@ -208,14 +210,14 @@ struct Shoulder {
     void moistStep(id<MTLCommandBuffer> cmd) {
         pass(cmd,scalar,theta,thetaNext);
         pass(cmd,scalar,water,waterNext);
-        pass(cmd,scalar,liquid,transportedLiquid);
+        if(transportedLiquid)pass(cmd,scalar,liquid,transportedLiquid);
         auto enc=[cmd computeCommandEncoder];
         [enc setComputePipelineState:adjust];
         [enc setBytes:&grid length:sizeof(grid) atIndex:0];
         unsigned slot=1;
         for(auto buffer:{thetaNext,waterNext,buoyancy,liquid})
             [enc setBuffer:buffer offset:0 atIndex:slot++];
-        [enc dispatchThreads:MTLSizeMake(n,n,n) threadsPerThreadgroup:MTLSizeMake(8,4,4)];
+        [enc dispatchThreads:MTLSizeMake(n,n,grid.size.z) threadsPerThreadgroup:MTLSizeMake(8,4,4)];
         [enc endEncoding];
         std::swap(theta,thetaNext);
         std::swap(water,waterNext);
@@ -245,13 +247,16 @@ struct Shoulder {
     }
     // Advance the native grid independently of coarse visualization history.
     ProjectionStats step(float dt) {
+        return advanceWith(dt,[&]{return project(gpu,grid,next);});
+    }
+    template<typename Project> auto advanceWith(float dt,Project projectNext) -> decltype(projectNext()) {
         grid.inv.w=1/dt;
         auto cmd=[gpu.queue commandBuffer];
         if(experiment) addPulses(cmd,dt);
         if(limited) pass(cmd,mixing,viscosity,nil);
         for(int a=0;a<3;++a) pass(cmd,momentum,buoyancy,next[a],a);
         Compute::finish(cmd);
-        auto stats=project(gpu,grid,next);
+        auto stats=projectNext();
 
         faces.swap(next);
         cmd=[gpu.queue commandBuffer];
@@ -264,7 +269,7 @@ struct Shoulder {
         }
         pass(cmd,scalar,cloud,cNext);
         Compute::finish(cmd);
-        if(moist) {
+        if(moist && transportedLiquid) {
             auto before=static_cast<float*>(transportedLiquid.contents);
             auto after=static_cast<float*>(liquid.contents);
             for(unsigned i=0;i<cells;++i) {
@@ -272,7 +277,7 @@ struct Shoulder {
                 condensed+=std::max(delta,0.);
                 evaporated+=std::max(-delta,0.);
             }
-        } else std::swap(buoyancy,bNext);
+        } else if(!moist) std::swap(buoyancy,bNext);
         std::swap(cloud,cNext);
         time+=dt;
         return stats;

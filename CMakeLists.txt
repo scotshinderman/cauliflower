@@ -87,3 +87,19 @@ add_executable(lobe_render src/LobeRender.mm)
 target_compile_options(lobe_render PRIVATE -fobjc-arc)
 target_compile_definitions(lobe_render PRIVATE RENDER_SHADER="${CMAKE_CURRENT_SOURCE_DIR}/shaders/Renderer.metal")
 target_link_libraries(lobe_render PRIVATE "-framework AppKit" "-framework Metal" "-framework Foundation")
+
+# Three-minute continuation with the same MAC transport and a rectangular domain.
+add_executable(tall_trial src/TallTrial.mm)
+target_include_directories(tall_trial PRIVATE scenes/cumulo/viewer)
+target_compile_options(tall_trial PRIVATE -fobjc-arc)
+target_compile_definitions(tall_trial PRIVATE
+    PRESSURE_SHADER="${CMAKE_CURRENT_SOURCE_DIR}/shaders/Projection.metal"
+    TALL_SHADER="${CMAKE_CURRENT_SOURCE_DIR}/shaders/Tall.metal")
+target_link_libraries(tall_trial PRIVATE cloud_projection)
+add_executable(lobe_peaks src/Peaks.cpp)
+add_executable(tall_projection_test tests/TallProjection.mm)
+target_include_directories(tall_projection_test PRIVATE src)
+target_compile_options(tall_projection_test PRIVATE -fobjc-arc)
+target_compile_definitions(tall_projection_test PRIVATE TALL_SHADER="${CMAKE_CURRENT_SOURCE_DIR}/shaders/Tall.metal")
+target_link_libraries(tall_projection_test PRIVATE "-framework Metal" "-framework Foundation")
+add_test(NAME tall_projection COMMAND tall_projection_test)
