@@ -21,6 +21,8 @@ A build with a recording starts halfway through and plays at eight snapshots per
 
 **Run Metal…** opens the setup panel. The 35 m and 17.5 m grids share a 3.36 km square footprint and 300 layers of 5 m. Duration, maximum timestep, target CFL, perturbation amplitude, sensible and latent heat fluxes, cloud-top radiation and inversion cooling are adjustable before launch. The default is the original physics with extra inversion cooling off. The progress bar tracks simulated time. The slider scrubs completed frames. Stop ends the integration after the current step. Replay saved discards the in-memory live run and restores the original recordings. The 3D sequence is prerendered and disabled during live playback. To export the same plots without controls, create a directory and run `"$out/viewer" "$out/spin.bin" DIRECTORY`.
 
+**Render…** opens the progressive volume renderer. Choose the saved inversion volumes or compressed frames from the current live run. Scrub to a frame, set the camera, sun, scattering and exposure, then save a PNG or export a uniformly spaced range as MP4. Saved inversion volumes live in `volumes/` next to RF01.app. The separate [two-shoulder experiment](HYBRID.md) is optional.
+
 ## Implemented model
 
 * The Metal state has 96 × 96 × 300 cells, 35 m horizontal spacing and 5 m vertical spacing. Pressure is cell-centered. Each cell stores the mass flux through its positive x, y and z faces. The horizontal boundaries wrap and both lids are impermeable. A hydrostatic constant virtual potential temperature profile supplies pressure and mass density.

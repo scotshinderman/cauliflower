@@ -1,6 +1,8 @@
 #include "Viewer.hpp"
+#include "Studio.hpp"
 @interface App : NSObject <NSApplicationDelegate> {
     NSWindow *window;
+    Studio *studio;
     Canvas *canvas;
     NSSlider *slider;
     NSButton *play, *live, *loop, *contrast;
@@ -33,6 +35,10 @@
     canvas.index = i;
     canvas.snapshotData = frames[i];
     canvas.needsDisplay = YES;
+}
+- (void)openStudio:(id)sender {
+    if(playing)[self toggle:nil];
+    [studio present:slider.intValue*30 live:custom];
 }
 - (void)toggle:(id)sender {
     playing = !playing;
@@ -143,6 +149,7 @@
     [self selectView:nil];
     if (!playing)
         [self toggle:nil];
+    [studio beginLive:c.width];
     frames = [NSMutableArray array];
     canvas.snapshotData = nil;
     canvas.needsDisplay = YES;
@@ -156,12 +163,14 @@
               auto start = std::chrono::steady_clock::now();
               run(
                   c,
-                  [self, c](NSData *data, int seconds) {
+                  [self, c](NSData *data, int seconds,NSData *volume) {
                       dispatch_async(dispatch_get_main_queue(), ^{
                         [self->frames addObject:data];
+                        [self->studio appendVolume:volume];
                         if (self->frames.count == 1)
                             [self show:0];
                         if (getenv("RF01_TEST") && !getenv("RF01_COMPLETE") && self->frames.count == 2) {
+                            if(getenv("RF_STUDIO_TEST")){[self->studio smokeTest];return;}
                             [self show:1];
                             [self->canvas display];
                             printf("Live %d t=%d LWP %.6f progress %.1f\n", c.width, seconds,
@@ -262,9 +271,13 @@
     play.frame = NSMakeRect(22, 13, 85, 32);
     [canvas addSubview:play];
     slider = [NSSlider sliderWithValue:0 minValue:0 maxValue:1 target:self action:@selector(seek:)];
-    slider.frame = NSMakeRect(120, 18, 745, 22);
+    slider.frame = NSMakeRect(120, 18, 630, 22);
     slider.autoresizingMask = NSViewWidthSizable;
     [canvas addSubview:slider];
+    studio=[Studio new];
+    auto render=[NSButton buttonWithTitle:@"Render…" target:self action:@selector(openStudio:)];
+    render.frame=NSMakeRect(760,13,112,32);render.autoresizingMask=NSViewMinXMargin;
+    [canvas addSubview:render];
     contrast = [NSButton checkboxWithTitle:@"Departure" target:self action:@selector(contrast:)];
     contrast.frame = NSMakeRect(885, 16, 112, 26);
     contrast.autoresizingMask = NSViewMinXMargin;
@@ -273,7 +286,7 @@
     live.frame = NSMakeRect(1000, 13, 140, 32);
     live.autoresizingMask = NSViewMinXMargin;
     [canvas addSubview:live];
-    progress = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(122, 7, 741, 8)];
+    progress = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(122, 7, 626, 8)];
     progress.indeterminate = NO;
     progress.hidden = YES;
     progress.controlSize = NSControlSizeSmall;
@@ -346,6 +359,8 @@
         [self testPlayback:deck];
         return;
     }
+    if(getenv("RF_STUDIO_TEST")){[studio smokeTest];return;}
+    if([NSProcessInfo.processInfo.arguments containsObject:@"--hybrid"]){[studio showHybrid];return;}
     if (deck) {
         views.selectedSegment = 5;
         [self selectView:nil];

@@ -87,6 +87,10 @@ struct Flux {float4 v;float2 a;};
 inline float sampleFace(device const float4 *m,device const float2 *a,constant Level *l,
                         int i,int axis,int offset,int field){
     int h=neighbor(i,axis,offset);
+#ifdef HYBRID
+    // Passive liquid shares all three transport stages and face fluxes.
+    if(field==5)return m[h].w/l[h/H].rho;
+#endif
     if(field>=3)return a[h][field-3];
     if(field==2 && axis==2 && (i/H+offset<0||i/H+offset>=Z-1))return 0.f;
     return m[h][field]/(field==2?l[h/H].upper:l[h/H].rho);
@@ -111,6 +115,9 @@ kernel void transport(device const float4 *m,device const float2 *a,constant Lev
         f.v[j]=flux9(m,a,l,i,axis,j,u);
     }
     f.a=float2(flux9(m,a,l,i,axis,3,speed),flux9(m,a,l,i,axis,4,speed));
+#ifdef HYBRID
+    f.v.w=flux9(m,a,l,i,axis,5,speed);
+#endif
     flux[i]=f;
 }
 kernel void advance(device const float4 *m,device const float2 *a,
@@ -124,6 +131,7 @@ kernel void advance(device const float4 *m,device const float2 *a,
     if(!s.mode){
         int above=neighbor(i,2,1);
         dm.z+=.5f*l[k].upper*(b[i].x+b[above].x);
+#ifndef HYBRID
         da.x+=heat[i];
         da+=3.75e-6f*(k+.5f)*(a[above]-a[i]);
         if(!k){
@@ -131,6 +139,7 @@ kernel void advance(device const float4 *m,device const float2 *a,
             float2 wind=float2(7,-5.5f)+m[i].xy/l[k].rho;
             dm.xy-=.0011f*length(wind)*wind*l[k].rho/dz;
         }
+#endif
     }
     outM[i]=mix(m[i]+s.dt*dm,m0[i],s.alpha);
     if(k==Z-1)outM[i].z=0;

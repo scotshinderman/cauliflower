@@ -1,6 +1,14 @@
 # One moist flow for a procedurally laid out cloud
 
-**Proposal only.** Start with two neighboring shoulders on the same bank. The shot succeeds if a new convex head grows from inside one shoulder, widens, changes its neighbor's outline and leaves a persistent cleft. A prettily lit still cannot establish this.
+## Closed experiment · December 13, 2026
+
+We released the same two shoulders at 17.5 × 17.5 × 5 m spacing for 180 seconds. With an initial projected updraft, the higher crest rose from 950 m to 1,340 m. Diagnosed liquid mass reached 274,113 kg versus 161,459 kg for the passive tracer in that flow. The quiet release reached 1,070 m. Side projections at 50, 150 and 300 mg/m³ retained two main peaks at every five-second sample. The extra condensation did not create a distinct third head. The active case entered the inversion near the end, so its final shape may depend on the sounding and lid.
+
+The isolated [experiment](hybrid/) uses the RF01 solver with surface forcing and radiative heating disabled. To reproduce it from the repository root, run `sh scenes/rf01/hybrid/run-hybrid.sh` with an empty output directory as an optional argument. The default is `/var/tmp/cloudsim-$(id -u)/hybrid`. Allow at least 7 GB. The app detects that directory beside the RF01 build on opening the renderer.
+
+## Original test plan
+
+ Start with two neighboring shoulders on the same bank. The shot succeeds if a new convex head grows from inside one shoulder, widens, changes its neighbor's outline and leaves a persistent cleft. A prettily lit still cannot establish this.
 
 ## Divide the work by scale
 
