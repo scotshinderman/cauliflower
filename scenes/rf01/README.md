@@ -2,7 +2,41 @@
 
 The [Caltech post](https://climate-dynamics.org/pycles-a-new-open-source-atmospheric-les-code/) identifies RF01. The [movie description](https://vimeo.com/147025160) specifies ninth-order WENO for all advected variables. The observable is a plan view of liquid water path, LWP = 1000 Σ ρ q_l Δz in g/m². Different vertical structures can produce the same pixel.
 
+## Recording and resuming in RF01.app
+
+Build from the repository root and use the app in the build directory.
+
+```sh
+b=/var/tmp/cloudsim-$(id -u)/cmake-rf01
+cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release -DCLOUD_VDB=OFF
+cmake --build "$b" --target rf01 -j 3
+ctest --test-dir "$b" -R '^rf01_' --output-on-failure
+open "$b/scenes/rf01/RF01.app"
+```
+
+In **Run Metal…**, enable **Record to disk** and choose a parent folder. Each run creates a unique RF01 subfolder with `run.json`. Choose a persistent folder for work you want to keep. Without disk recording, the original compressed in-memory preview remains available until the run is replaced or the app exits.
+
+* **End time** uses absolute simulated minutes. **Start at**, **Capture every** and **Checkpoint every** use whole simulated seconds. For minutes 40–45, set end to 45, start to 2400 and interval to 5. This yields 61 field samples. At 192² × 300, each raw scalar is 44.24 MB per sample. The estimate is the uncompressed size. Actual VDB size varies with the fields.
+* **Frame format → OpenVDB** writes one file for each capture with only the selected grids. Numbering starts at zero in each run folder, including after restart. Names use at least four digits, e.g. `rf.0000.vdb`, `rf.0001.vdb`, `rf.1000.vdb`. Each grid includes `rf01_frame` and absolute `rf01_seconds` metadata. At a start of 2400 s and 5 s spacing, frame 1000 corresponds to 7400 s if the run continues that long. The viewer uses recorded time and can also open older density-only files named by second.
+* The scalar grids are `density` (liquid mass density in kg/m³), `theta_l` (liquid potential temperature in K), `qt` and `ql` (total and liquid water mass fractions in kg/kg). The common transform maps cell centers to metres. **Velocity (U, V, W)** writes `vel`, a float32 three-component OpenVDB staggered vector grid in m/s. For cell (i,j,k), its positive face samples are vel.x(i+1,j,k), vel.y(i,j+1,k), vel.z(i,j,k+1). Both horizontal seam faces are included. Use staggered interpolation for a centered velocity. All fields keep float32 precision.
+* **Raw (separate files)** keeps the original per-second file names and extensions `.lwc`, `.u`, `.v`, `.w`, `.theta_l`, `.qt` and `.ql`. These are little-endian float32 arrays of shape (300, width, width) in z, y, x order, x fastest, with velocities on positive faces. CMake enables OpenVDB by default when installed. The standalone shell build and builds with `-DRF01_OPENVDB=OFF` use raw output only.
+* To convert a raw sequence, use `"$b/scenes/rf01/rf01_convert" RUN_DIRECTORY NEW_VDB_DIRECTORY`. This numbers numeric liquid frames in chronological order, checks every decoded sample against its source and leaves the originals untouched. **Open run…** and the CMake `deck` executable accept both formats with OpenVDB enabled.
+* **Render… → Open run…** reads liquid frames from a run directory on demand. Include **Liquid density** if you want volume rendering. The main plot timeline still updates every 30 seconds, plus the restart instant. The renderer uses the actual capture times.
+* Checkpoints are independent of field selection. A nonzero checkpoint interval saves at the recording start, on that cadence and at normal completion. Zero disables them. Checkpoint-only recording is supported. **Stop** leaves previously completed files intact. A partial file is never a valid checkpoint.
+* Choose **Restart from checkpoint…** in the run panel and select a single `.rf01` file. It stores the full float32 face mass fluxes, scalar state, reference column, model time, grid and solver settings with SHA-256 checksums. The app restores the physics and locks those controls. Change the absolute end time or the output schedule as needed. Enable disk recording for the continuation to write a new folder. The capture schedule stays anchored to the entered start time, skipping events before the restored instant. New event boundaries may shorten adaptive timesteps, so keep schedules unchanged for exact comparisons.
+
+The `rf01_recording` test compares an uninterrupted simulation with a restart between plot frames, checks that damaged state is rejected, and reopens the disk sequence for movie export. Set `RF01_TEST_FINE=1` to test the larger grid.
+
+## Checkpoint velocity tools
+
+With OpenVDB enabled, run these programs from the build folder beside the shaders. Each destination must be new.
+
+* `./rf01_faces NEW_DIRECTORY START.rf01 END.rf01` exports stored face velocities from chronological checkpoints.
+* `./rf01_resample START.rf01 END_MINUTE NEW_DIRECTORY` advances the simulation from a checkpoint on a 30-second boundary and records velocity every 30 seconds.
+
 ## Running the experiment
+
+The shell examples below use a compatibility wrapper around CMake with raw output. Use the CMake build above for VDB support.
 
 From the repository root on a Mac with Metal and a C++17 compiler, use the following commands. The reference interpolation test additionally needs ~/dev/pycles or PYCLES set to its checkout.
 
@@ -21,12 +55,12 @@ A build with a recording starts halfway through and plays at eight snapshots per
 
 **Run Metal…** opens the setup panel. The 35 m and 17.5 m grids share a 3.36 km square footprint and 300 layers of 5 m. Duration, maximum timestep, target CFL, perturbation amplitude, sensible and latent heat fluxes, cloud-top radiation and inversion cooling are adjustable before launch. The default is the original physics with extra inversion cooling off. The progress bar tracks simulated time. The slider scrubs completed frames. Stop ends the integration after the current step. Replay saved discards the in-memory live run and restores the original recordings. The 3D sequence is prerendered and disabled during live playback. To export the same plots without controls, create a directory and run `"$out/viewer" "$out/spin.bin" DIRECTORY`.
 
-**Render…** opens the progressive volume renderer. Choose the saved inversion volumes or compressed frames from the current live run. Scrub to a frame, set the camera, sun, scattering and exposure, then save a PNG or export a uniformly spaced range as MP4. Saved inversion volumes live in `volumes/` next to RF01.app. The separate [two-shoulder experiment](HYBRID.md) is optional.
+**Render…** opens the progressive volume renderer. Choose the saved inversion volumes or frames from the current live run or a disk recording. Scrub to a frame, set the camera, sun, scattering and exposure, then save a PNG or export a uniformly spaced range as MP4. Saved inversion volumes live in `volumes/` next to RF01.app.
 
 ## Implemented model
 
-* The Metal state has 96 × 96 × 300 cells, 35 m horizontal spacing and 5 m vertical spacing. Pressure is cell-centered. Each cell stores the mass flux through its positive x, y and z faces. The horizontal boundaries wrap and both lids are impermeable. A hydrostatic constant virtual potential temperature profile supplies pressure and mass density.
-* Each stage solves div(ρ₀ grad φ) = div M and subtracts ρ₀ grad φ. The horizontal FFT uses three 32-point transforms per line and a radix-3 combination. A tridiagonal solve in height uses the discrete horizontal eigenvalues. Direct integration handles the horizontally uniform mode. A manufactured gradient plus horizontal shear tests the result.
+* The Metal state has 96² or 192² horizontal cells, 300 levels, 35 m or 17.5 m horizontal spacing and 5 m vertical spacing. Pressure is cell-centered. Each cell stores the mass flux through its positive x, y and z faces. The horizontal boundaries wrap and both lids are impermeable. A hydrostatic constant virtual potential temperature profile supplies pressure and mass density.
+* Each stage solves div(ρ₀ grad φ) = div M and subtracts ρ₀ grad φ. The horizontal FFT uses three 32-point or 64-point transforms per line and a radix-3 combination. A tridiagonal solve in height uses the discrete horizontal eigenvalues. Direct integration handles the horizontally uniform mode. A manufactured gradient plus horizontal shear tests the result.
 * Conservative flux differences use generated ninth-order WENO face reconstruction for all three velocities, liquid potential temperature and total water. Momentum transport uses centered two-point interpolation of the advecting mass flux to staggered control volumes. Vertical stencils extend scalar and horizontal velocity values constantly, with zero exterior normal velocity. The integrator uses three-stage SSPRK, a 4 s timestep cap and a target Courant number of 0.55 based on the previous step. The solver checks divergence and finite state after each step.
 * Initialization follows the RF01 inversion and moisture jump, with seeded temperature perturbations below 200 m. Each stage diagnoses liquid via a saturation solve with linearized latent heating. Virtual temperature perturbations drive buoyancy relative to the horizontal mean. The cloud flux at each level is 70 exp(−85 L_above) + 22 exp(−85 L_below) W/m² for paths in kg/m². The divergence of this flux cools the top and warms the base. Surface fluxes, drag in the moving frame and scalar subsidence are active. There is no imposed cloud pattern.
 * This is a reduced RF01 experiment. PyCLES moist entropy, its full reference-state inversion, Coriolis, free-tropospheric radiation, precipitation and explicit subgrid closure are absent. The dynamical model and the standalone column test use slightly different saturation and density approximations. The movie resolution is unknown. Features near a few horizontal cells are poorly resolved.
@@ -38,14 +72,6 @@ Run `sh scenes/rf01/test.sh` on a Metal Mac. Set PYCLES to a local [PyCLES check
 
 * generate.py derives the face polynomials and integrated squared derivative matrices with exact fractions. A sum of squares and a local offset protect small fluctuations in FP32. The 5040 factor preserves the PyCLES smoothness scale relative to epsilon. check.mm compares 65,536 GPU results with the double C function on recentered input. This isolates a single upwind face reconstruction. Boundary accuracy and temporal convergence still need systematic refinement tests.
 * check.metal solves for saturated temperature by bisection using the RF01 liquid potential temperature definition from Initialization.pyx. The static column uses a constant virtual potential temperature hydrostatic approximation and a simple vapor pressure fit. It omits perturbations. The 5, 2 and 1 m checks probe quadrature sensitivity. Agreement across grids says nothing about reference-state bias.
-
-## Original simulation plan and remaining fidelity targets
-
-1. Start with the local generate_namelist.py RF01 dimensions, 96 × 96 × 300 at 35 × 35 × 5 m. This gives 3.36 km square by 1.5 km high. The exact movie grid and spin-up are unknown. One FP32 field is 10.55 MiB. Keep the full 3D field for dynamics, export LWP and a vertical section of vertical velocity and liquid. Use fixed display scales over time.
-2. Use the PyCLES moist reference state and entropy inversion. Initialize at 101780 Pa with 289 K liquid potential temperature and 9 g/kg total water up to 840 m. Above, use 297.5 K plus the cube root of height above inversion in metres, and 1.5 g/kg. Add ±0.05 K perturbations below 200 m and move with (7, −5.5) m/s. Verify against a PyCLES column before stepping.
-3. Extend the staggered pressure solver for div(ρ₀ u) = 0, unequal spacing, and a 96-point horizontal transform. Test a manufactured gradient and check mass divergence at every RK stage. Use shared face mass fluxes, WENO-9 for momentum, entropy and total water, and three-stage SSPRK. Verify periodic scalar conservation and constant mixing ratio in a divergent velocity field with solenoidal mass flux.
-4. Include 15 and 115 W/m² sensible and latent surface fluxes, drag, rotation and subsidence −3.75e−6 z. First use the simplified RadiationDyCOMS_RF01 flux with optical depth 85 times integrated liquid in kg/m² and 70/22 W/m² coefficients. The local namelist selects RRTM, so record this choice separately. Check column-integrated flux divergence and surface budgets. Start with implicit mixing following [Pressel et al.](https://doi.org/10.1002/2016MS000778).
-5. Run through spin-up and compare hourly LWP, height profiles of vertical velocity variance, and inversion height. Inspect coherent growth and breakup in LWP alongside vertical motion in a linked section. For movie comparisons track spatial scales and decorrelation times if physical time and scale can be established. A rendered cumulus side view remains a separate goal.
 
 ## Horizontal refinement comparison
 
@@ -114,7 +140,7 @@ RF01_PAIR_FINE=1 sh scenes/rf01/build.sh "$out" "$pair/fine.bin" "$out/inversion
 python3 scenes/rf01/organization.py "$pair/fine.bin" "$out/inversion.bin"
 python3 scenes/rf01/compare.py "$pair/fine.bin" "$out/inversion.bin" --fine-pair
 python3 scenes/rf01/verify.py "$out/inversion.bin" 192
-(cd "$out" && python3 /Users/sc/dev/cauliflower/scenes/rf01/summarize.py profiles.csv)
+python3 scenes/rf01/summarize.py "$out/profiles.csv"
 ```
 
 Left is the original fine run, center the extra cooling and right the retimed PyCLES clip. On maps, drag the guide to change its position. Double-click to reset it. Teal ticks identify the recorded section at 1697.5 m. The guide is a visual overlay. It does not resample the stored slice.
@@ -144,4 +170,4 @@ RF01_PAIR_FINE=1 sh scenes/rf01/build.sh "$out" "$pair/fine.bin" "$out/inversion
 sh scenes/rf01/test-viewer.sh "$out"
 ```
 
-The test runs the solver at both widths, restores the saved timeline, exercises the guide and loop, checks the 101 images in both sequences and compares the default live frame at 30 seconds byte-for-byte with a fresh command-line run. Independent historical binaries can differ at floating-point roundoff. The [hybrid experiment proposal](HYBRID.md) is a design document only.
+The test runs the solver at both widths, restores the saved timeline, exercises the guide and loop, checks the 101 images in both sequences and compares the default live frame at 30 seconds byte-for-byte with a fresh command-line run. Independent historical binaries can differ at floating-point roundoff.

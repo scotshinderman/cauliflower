@@ -1,3 +1,4 @@
+#include "RecordingTest.hpp"
 #include "Viewer.hpp"
 #include "Studio.hpp"
 @interface App : NSObject <NSApplicationDelegate> {
@@ -32,13 +33,17 @@
         views.selectedSegment = 4;
         [self selectView:nil];
     }
-    canvas.index = i;
+    canvas.index = custom ? int(*(const float *)frames[i].bytes) / 30 : i;
+    if (custom && canvas.detail && canvas.index >= int(canvas.detail.length / sizeof(Fine)))
+        canvas.index = int(canvas.detail.length / sizeof(Fine)) - 1;
     canvas.snapshotData = frames[i];
     canvas.needsDisplay = YES;
 }
 - (void)openStudio:(id)sender {
-    if(playing)[self toggle:nil];
-    [studio present:slider.intValue*30 live:custom];
+    if (playing)
+        [self toggle:nil];
+    int t = canvas.snapshotData ? int(*(const float *)canvas.snapshotData.bytes) : 0;
+    [studio present:t live:custom];
 }
 - (void)toggle:(id)sender {
     playing = !playing;
@@ -131,6 +136,8 @@
             @"Grid %g m, CFL %.2f, max dt %g s, ±%g K, heat %g, latent %g, top %g W/m², extra cooling %@",
             3360. / c.width, c.cfl, c.dt, c.amplitude, c.sensible, c.latent, c.top,
             c.inversion ? @"on" : @"off"];
+    if (c.disk)
+        progress.toolTip = [progress.toolTip stringByAppendingFormat:@"\nRecording to %@", c.directory];
     custom = YES;
     canvas.liveWidth = c.width;
     if (views.segmentCount == 6)
@@ -141,8 +148,10 @@
     stop = false;
     live.title = @"Stop";
     progress.hidden = NO;
-    progress.doubleValue = 0;
-    progress.maxValue = c.minutes * 60;
+    progress.minValue = 0;
+    progress.maxValue = c.end();
+    progress.minValue = c.resume;
+    progress.doubleValue = c.resume;
     window.title = @"RF01   •   Compiling Metal…";
     [views setLabel:@"Live" forSegment:2];
     views.selectedSegment = 0;
@@ -163,14 +172,20 @@
               auto start = std::chrono::steady_clock::now();
               run(
                   c,
-                  [self, c](NSData *data, int seconds,NSData *volume) {
+                  [self, c](NSData *data, int seconds, id volume) {
                       dispatch_async(dispatch_get_main_queue(), ^{
+                        if (volume)
+                            [self->studio appendVolume:volume at:seconds];
+                        if (!data)
+                            return;
                         [self->frames addObject:data];
-                        [self->studio appendVolume:volume];
                         if (self->frames.count == 1)
                             [self show:0];
                         if (getenv("RF01_TEST") && !getenv("RF01_COMPLETE") && self->frames.count == 2) {
-                            if(getenv("RF_STUDIO_TEST")){[self->studio smokeTest];return;}
+                            if (getenv("RF_STUDIO_TEST")) {
+                                [self->studio smokeTest];
+                                return;
+                            }
                             [self show:1];
                             [self->canvas display];
                             printf("Live %d t=%d LWP %.6f progress %.1f\n", c.width, seconds,
@@ -196,8 +211,9 @@
                         self->window.title = [NSString
                             stringWithFormat:
                                 @"Metal   •   %g m   •   %.1f / %d min   •   %.1f%%   •   %.1f s/frame avg",
-                                3360. / c.width, t / 60, c.minutes, 100 * t / (60 * c.minutes),
-                                30 * elapsed / t];
+                                3360. / c.width, t / 60, c.minutes,
+                                100 * (t - c.resume) / (60 * c.minutes - c.resume),
+                                30 * elapsed / (t - c.resume)];
                       });
                   },
                   &self->stop);
@@ -207,10 +223,12 @@
           dispatch_async(dispatch_get_main_queue(), ^{
             self->running = NO;
             self->live.enabled = YES;
-            self->loop.enabled = self->frames.count >= 181;
+            self->loop.enabled = !self->config.resume && self->frames.count >= 181;
             self->live.title = self->recording.count ? @"Replay saved" : @"Run Metal…";
             self->window.title = [NSString stringWithFormat:@"RF01   •   %@   •   %g m   •   %lu frames",
-                                                            self->stop.load() ? @"Stopped" : @"Complete",
+                                                            failure             ? @"Failed"
+                                                            : self->stop.load() ? @"Stopped"
+                                                                                : @"Complete",
                                                             3360. / c.width, self->frames.count];
             if (!failure && getenv("RF01_COMPLETE")) {
                 if (self->frames.count != 3 || self->progress.doubleValue != 60)
@@ -229,7 +247,7 @@
                 NSAlert *a = [NSAlert new];
                 a.messageText = failure;
                 [a runModal];
-                if (self->recording.count)
+                if (self->recording.count && !self->frames.count)
                     [self simulate:nil];
             }
           });
@@ -237,6 +255,15 @@
     });
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
+    if (getenv("RF01_RECORD_TEST")) {
+        try {
+            testRecording(@(getenv("RF01_RECORD_TEST")));
+            exit(0);
+        } catch (const std::exception &e) {
+            fprintf(stderr, "%s\n", e.what());
+            exit(37);
+        }
+    }
     frames = [NSMutableArray array];
     NSString *file = [NSBundle.mainBundle pathForResource:@"spin" ofType:@"bin"];
     NSData *data = file ? [NSData dataWithContentsOfFile:file] : nil;
@@ -274,9 +301,10 @@
     slider.frame = NSMakeRect(120, 18, 630, 22);
     slider.autoresizingMask = NSViewWidthSizable;
     [canvas addSubview:slider];
-    studio=[Studio new];
-    auto render=[NSButton buttonWithTitle:@"Render…" target:self action:@selector(openStudio:)];
-    render.frame=NSMakeRect(760,13,112,32);render.autoresizingMask=NSViewMinXMargin;
+    studio = [Studio new];
+    auto render = [NSButton buttonWithTitle:@"Render…" target:self action:@selector(openStudio:)];
+    render.frame = NSMakeRect(760, 13, 112, 32);
+    render.autoresizingMask = NSViewMinXMargin;
     [canvas addSubview:render];
     contrast = [NSButton checkboxWithTitle:@"Departure" target:self action:@selector(contrast:)];
     contrast.frame = NSMakeRect(885, 16, 112, 26);
@@ -359,8 +387,10 @@
         [self testPlayback:deck];
         return;
     }
-    if(getenv("RF_STUDIO_TEST")){[studio smokeTest];return;}
-    if([NSProcessInfo.processInfo.arguments containsObject:@"--hybrid"]){[studio showHybrid];return;}
+    if (getenv("RF_STUDIO_TEST")) {
+        [studio smokeTest];
+        return;
+    }
     if (deck) {
         views.selectedSegment = 5;
         [self selectView:nil];

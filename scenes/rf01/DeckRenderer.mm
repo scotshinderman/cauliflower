@@ -77,8 +77,9 @@ static NSBitmapImageRep *develop(const F *pixels, int w, int h, int spp, const D
 NSBitmapImageRep *DeckRenderer::render(NSData *volume, int n, DeckSettings o, std::function<bool()> cancelled,
                                        std::function<void(NSBitmapImageRep *, int)> preview) {
     const int w = o.width, h = w * 9 / 16, spp = o.samples, bounce = o.bounces, z = 300, plane = n * n;
+    constexpr float dz = 5.f, extent = 3360.f;
     if ((n != 96 && n != 192) || volume.length != plane * z * sizeof(float) || w < 16 || w % 16 || spp < 1 ||
-        bounce < 1 || o.down < (o.finite ? 0 : 5) || o.down > 90 || o.sunAlt < 1 || o.radius <= 0 ||
+        bounce < 1 || o.down < 5 || o.down > 90 || o.sunAlt < 1 || o.radius <= 0 ||
         o.asymmetry < 0 || o.asymmetry >= 1)
         throw std::runtime_error("Invalid volume or render settings");
     std::vector<float> a(plane * z);
@@ -104,7 +105,7 @@ NSBitmapImageRep *DeckRenderer::render(NSData *volume, int n, DeckSettings o, st
         low = 0;
         high = z - 1;
     }
-    float bottom = std::max(0, low * 5 - 5), top = std::min(1500, high * 5 + 10);
+    float bottom = std::max(0, low - 1) * dz, top = std::min(z, high + 2) * dz;
     auto desc = [MTLTextureDescriptor new];
     desc.textureType = MTLTextureType3D;
     desc.width = n;
@@ -130,11 +131,12 @@ NSBitmapImageRep *DeckRenderer::render(NSData *volume, int n, DeckSettings o, st
     c.right = F{cosf(yaw), -sinf(yaw), 0, 0};
     c.up = F{sinf(angle) * sinf(yaw), sinf(angle) * cosf(yaw), cosf(angle), 0};
     c.phase.x = o.asymmetry / (1 + o.asymmetry);
-    c.center = F{1680, 1680, o.centerHeight, 0};
+    c.phase.y = extent;
+    c.phase.z = z * dz;
+    c.center = F{extent/2, extent/2, 770, 0};
     c.box = F{bottom, top, std::max(peak * 1.001f, .001f), o.span};
     c.image = U{unsigned(w), unsigned(h), 0, 0};
     c.opts.x = bounce;
-    c.opts.y = o.finite;
 
     for (int start = -1; start < spp; start += start < 0 ? 1 : 4) {
         @autoreleasepool {

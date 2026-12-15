@@ -1,4 +1,5 @@
-#include "live.hpp"
+#include "Checkpoint.hpp"
+#include "DensityIO.hpp"
 #import "Compute.hpp"
 #include <cmath>
 #include <vector>
@@ -9,6 +10,7 @@
 // the Metal buffer layouts private to this translation unit.
 namespace {
 #include "integrate.hpp"
+#include "Recording.hpp"
 NSString *literal(float v) { return [NSString stringWithFormat:@"%.9ef", v]; }
 } // namespace
 #if RF_N == 96
@@ -18,6 +20,8 @@ NSString *literal(float v) { return [NSString stringWithFormat:@"%.9ef", v]; }
 #endif
 void LIVE_ENTRY(RunConfig c, FrameSink receive, Progress progress, std::atomic<bool> *stop) {
     NSString *path = [NSBundle.mainBundle pathForResource:@"live" ofType:@"metal"];
+    if ([NSBundle.mainBundle.executablePath.lastPathComponent isEqual:@"rf01_resample"])
+        path = [NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"all.metal"];
     MTLCompileOptions *opts = [MTLCompileOptions new];
     opts.preprocessorMacros = @{
         @"RF_N" : @(RF_N),
@@ -28,25 +32,23 @@ void LIVE_ENTRY(RunConfig c, FrameSink receive, Progress progress, std::atomic<b
     };
     Sim sim(path, opts);
     sim.inversion = c.inversion;
+    if (c.restart)
+        restore(sim, c);
+    if (c.disk)
+        beginRecording(c);
     integrate(
         sim, c.minutes * 60,
-        [&](const Snapshot &f) { // The solver is already synchronized for its diagnostic snapshot.
-            // Compress the diagnosed liquid, never the prognostic state.
-            auto raw = [NSMutableData dataWithLength:V * sizeof(float)];
-            auto dst = (float *)raw.mutableBytes;
-            auto levels = (const Level *)sim.levels.contents;
-            auto diag = (const float *)sim.b.contents;
-            for (int i = 0; i < V; i++)
-                dst[i] = levels[i / H].rho * diag[2 * i + 1];
-            NSError *error = nil;
-            auto packed = [raw compressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZFSE error:&error];
-            if (!packed)
-                throw std::runtime_error(error.localizedDescription.UTF8String);
-            return receive([NSData dataWithBytes:&f length:sizeof f], int(f.t), packed);
+        [&](const Snapshot &f) {
+            int t = int(f.t);
+            id volume = captureLive(sim, c, t);
+            bool plot = t == c.resume || t % 30 == 0 || t == c.end();
+            NSData *data = plot ? [NSData dataWithBytes:&f length:sizeof f] : nil;
+            return (!data && !volume) || receive(data, t, volume);
         },
         c.dt, c.cfl,
         [&](float t) {
             progress(t);
             return !stop->load();
-        });
+        },
+        c.resume, c.restart != nil, [&](int t) { return c.next(t); });
 }

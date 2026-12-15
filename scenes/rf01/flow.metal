@@ -83,14 +83,12 @@ kernel void radiation(device const float2 *b,constant Level *l,device float *hea
         prev=f;
     }
 }
-struct Flux {float4 v;float2 a;};
+// Scratch buffers in sim.hpp store five floats per face.
+struct Flux {packed_float3 v; packed_float2 a;};
+static_assert(sizeof(Flux)==20, "Flux layout");
 inline float sampleFace(device const float4 *m,device const float2 *a,constant Level *l,
                         int i,int axis,int offset,int field){
     int h=neighbor(i,axis,offset);
-#ifdef HYBRID
-    // Passive liquid shares all three transport stages and face fluxes.
-    if(field==5)return m[h].w/l[h/H].rho;
-#endif
     if(field>=3)return a[h][field-3];
     if(field==2 && axis==2 && (i/H+offset<0||i/H+offset>=Z-1))return 0.f;
     return m[h][field]/(field==2?l[h/H].upper:l[h/H].rho);
@@ -109,15 +107,13 @@ kernel void transport(device const float4 *m,device const float2 *a,constant Lev
                       device Flux *flux,constant int &axis,uint i [[thread_position_in_grid]]){
     float speed=m[i][axis];
     Flux f;
-    f.v=0;
+    float3 momentum;
     for(int j=0;j<3;j++){
         float u=.5f*(speed+m[neighbor(i,j,1)][axis]);
-        f.v[j]=flux9(m,a,l,i,axis,j,u);
+        momentum[j]=flux9(m,a,l,i,axis,j,u);
     }
+    f.v=momentum;
     f.a=float2(flux9(m,a,l,i,axis,3,speed),flux9(m,a,l,i,axis,4,speed));
-#ifdef HYBRID
-    f.v.w=flux9(m,a,l,i,axis,5,speed);
-#endif
     flux[i]=f;
 }
 kernel void advance(device const float4 *m,device const float2 *a,
@@ -126,12 +122,11 @@ kernel void advance(device const float4 *m,device const float2 *a,
                     device const float2 *b,device const float *heat,constant Level *l,
                     device float4 *outM,device float2 *outA,constant Step &s,uint i [[thread_position_in_grid]]){
     int k=i/H,x=neighbor(i,0,-1),y=neighbor(i,1,-1);
-    float4 dm=(fx[x].v-fx[i].v+fy[y].v-fy[i].v)/dx+((k?fz[i-H].v:float4(0))-fz[i].v)/dz;
-    float2 da=((fx[x].a-fx[i].a+fy[y].a-fy[i].a)/dx+((k?fz[i-H].a:float2(0))-fz[i].a)/dz)/l[k].rho;
+    float3 dm=(fx[x].v-fx[i].v+fy[y].v-fy[i].v)/dx+((k?float3(fz[i-H].v):float3(0))-fz[i].v)/dz;
+    float2 da=((fx[x].a-fx[i].a+fy[y].a-fy[i].a)/dx+((k?float2(fz[i-H].a):float2(0))-fz[i].a)/dz)/l[k].rho;
     if(!s.mode){
         int above=neighbor(i,2,1);
         dm.z+=.5f*l[k].upper*(b[i].x+b[above].x);
-#ifndef HYBRID
         da.x+=heat[i];
         da+=3.75e-6f*(k+.5f)*(a[above]-a[i]);
         if(!k){
@@ -139,9 +134,8 @@ kernel void advance(device const float4 *m,device const float2 *a,
             float2 wind=float2(7,-5.5f)+m[i].xy/l[k].rho;
             dm.xy-=.0011f*length(wind)*wind*l[k].rho/dz;
         }
-#endif
     }
-    outM[i]=mix(m[i]+s.dt*dm,m0[i],s.alpha);
+    outM[i]=mix(m[i]+s.dt*float4(dm,0),m0[i],s.alpha);
     if(k==Z-1)outM[i].z=0;
     outA[i]=mix(a[i]+s.dt*da,a0[i],s.alpha);
 }

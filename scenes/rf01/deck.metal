@@ -5,26 +5,25 @@ struct Camera {
     float4 box; // lower and upper z, extinction majorant, horizontal view size
     uint4 image; // width, height, first sample, path count
     uint4 opts;
-    float4 phase;  // reduced scattering asymmetry in x
+    float4 phase;  // reduced scattering asymmetry, horizontal extent, vertical extent
 };
 constexpr sampler linear3(coord::normalized,address::repeat,filter::linear);
-inline float3 uv(float3 p){return p/float3(3360,3360,1500);}
-inline float sigma(texture3d<float> extinction,float3 p){
-    if(p.z<=0 || p.z>=1500)return 0;
-    return extinction.sample(linear3,uv(p)).x;
+inline float3 uv(float3 p,constant Camera &c){return p/c.phase.yyz;}
+inline float sigma(texture3d<float> extinction,float3 p,constant Camera &c){
+    if(p.z<=0 || p.z>=c.phase.z)return 0;
+    return extinction.sample(linear3,uv(p,c)).x;
 }
 // Optical depth for next-event estimation. Integrate periodically in x,y.
 kernel void light(texture3d<float> extinction,texture3d<float,access::write> trans,
                   constant Camera &c,uint3 i [[thread_position_in_grid]]){
-    float3 p=(float3(i)+.5f)*float3(3360.f/extinction.get_width(),3360.f/extinction.get_height(),5);
+    float3 p=(float3(i)+.5f)*c.phase.yyz/float3(extinction.get_width(),extinction.get_height(),extinction.get_depth());
     float tau=0;
     if(p.z>=c.box.x-6 && p.z<c.box.y){
         float last=(c.box.y-p.z)/c.sun.z;
         for(float t=0;t<last && tau<20;t+=4){
             float step=min(4.f,last-t);
             float3 q=p+(t+.5f*step)*c.sun.xyz;
-            if(c.opts.y&&(any(q.xy<0)||any(q.xy>=3360)))break;
-            tau+=sigma(extinction,q)*step;
+            tau+=sigma(extinction,q,c)*step;
         }
     }
     trans.write(float4(exp(-tau)),i);
@@ -56,40 +55,22 @@ kernel void paths(texture3d<float> extinction,texture3d<float> trans,
         uint rng=idx*9781u+(c.image.z+a)*6271u+1u;
         float2 q=(float2(i)+float2(rand01(rng),rand01(rng))-.5f*float2(c.image.xy))*c.box.w/c.image.x;
         float3 d=c.forward.xyz,p=c.center.xyz+c.right.xyz*q.x-c.up.xyz*q.y;
-        // Intersect the orthographic line with the finite hybrid domain.
-        // Include the clear air above and below the cloud for level views.
-        if(c.opts.y){
-            float3 safe=select(d,float3(1e-7f),abs(d)<1e-7f);
-            float3 t0=-p/safe,t1=(float3(3360,3360,1500)-p)/safe;
-            float3 entry=min(t0,t1),leave=max(t0,t1);
-            float nearT=max(entry.x,max(entry.y,entry.z));
-            if(nearT>=min(leave.x,min(leave.y,leave.z))){
-                sum+=float3(.103,.23,.46);continue;
-            }
-            p+=d*nearT;
-        }else p+=d*((c.box.y-p.z)/d.z);
+        p+=d*((c.box.y-p.z)/d.z);
         float weight=1;
         uint b=0;
         for(uint trial=0;trial<2048;trial++){
             p-=d*(log(rand01(rng))/c.box.z);
-            bool outsideXY=any(p.xy<0)||any(p.xy>=3360);
-            if(c.opts.y && (outsideXY || p.z<0 || p.z>=1500)){
-                float3 clear=outsideXY?float3(.103,.23,.46):
-                    (p.z>=1500?float3(.085,.165,.31):float3(.035,.052,.067));
-                sum+=weight*clear;
-                break;
-            }
-            if(!c.opts.y && (p.z>c.box.y || p.z<c.box.x)){
+            if(p.z>c.box.y || p.z<c.box.x){
                 float3 outside=p.z>c.box.y?float3(.045,.09,.165):float3(.008,.022,.047);
                 sum+=weight*outside;
                 break;
             }
-            if(rand01(rng)*c.box.z>=sigma(extinction,p))continue;
-            float beam=trans.sample(linear3,uv(p)).x;
+            if(rand01(rng)*c.box.z>=sigma(extinction,p,c))continue;
+            float beam=trans.sample(linear3,uv(p,c)).x;
             sum+=weight*float3(5.2,4.92,4.35)*beam*hg(dot(d,c.sun.xyz),c.phase.x);
             if(++b>=c.opts.x)break;
             if(b>=10){
-                float survive=c.opts.y?.985f:.93f;
+                constexpr float survive=.93f;
                 if(rand01(rng)>survive)break;
                 weight/=survive;
             }

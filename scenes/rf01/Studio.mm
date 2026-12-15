@@ -1,4 +1,5 @@
 #include "Studio.hpp"
+#include "DensityIO.hpp"
 #include "Deck.hpp"
 #include "Movie.hpp"
 #include <atomic>
@@ -8,19 +9,13 @@
 static NSString *clockText(int t) {
     return [NSString stringWithFormat:@"%02d:%02d:%02d", t / 3600, t / 60 % 60, t % 60];
 }
-static NSString *caseName(int index) { return @[ @"A", @"B", @"C", @"passive" ][index - 2]; }
 static NSString *rootDir() { return NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent; }
-static NSString *hybridDir() {
-    return [rootDir().stringByDeletingLastPathComponent stringByAppendingPathComponent:@"hybrid"];
+static NSString *folder() {
+    return [rootDir() stringByAppendingPathComponent:@"volumes"];
 }
-static NSString *folder(int index) {
-    if (index == 0)
-        return [rootDir() stringByAppendingPathComponent:@"volumes"];
-    return [hybridDir() stringByAppendingPathComponent:caseName(index)];
-}
-static NSArray<NSNumber *> *available(int index) {
+static NSArray<NSNumber *> *available() {
     NSMutableArray *result = [NSMutableArray array];
-    NSString *dir = folder(index);
+    NSString *dir = folder();
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) {
         if (![name.pathExtension isEqual:@"lwc"])
             continue;
@@ -32,15 +27,16 @@ static NSArray<NSNumber *> *available(int index) {
     }
     return [result sortedArrayUsingSelector:@selector(compare:)];
 }
-static NSData *loadField(int index, int t, NSArray<NSData *> *live) {
+static NSData *loadField(int index, int t, NSDictionary *live) {
     NSData *raw = nil;
-    if (index == 1) {
-        if (t / 30 >= int(live.count))
-            throw std::runtime_error("Live frame unavailable");
-        raw = [live[t / 30] decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZFSE error:nil];
+    if (index == 1 || index == 2) {
+        id value = live[@(t)];
+        raw = [value isKindOfClass:NSString.class]
+                  ? readDensity(value)
+                  : [value decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZFSE error:nil];
     } else {
         raw = [NSData
-            dataWithContentsOfFile:[folder(index)
+            dataWithContentsOfFile:[folder()
                                        stringByAppendingPathComponent:[NSString
                                                                           stringWithFormat:@"%d.lwc", t]]];
     }
@@ -58,7 +54,10 @@ static NSData *loadField(int index, int t, NSArray<NSData *> *live) {
     NSSlider *timeBar;
     NSMutableArray<NSSlider *> *knobs;
     NSMutableArray<NSTextField *> *readouts;
-    NSMutableArray<NSData *> *archive;
+    NSMutableDictionary<NSNumber *, id> *archive;
+    NSDictionary<NSNumber *, NSString *> *opened;
+    NSButton *openRecording;
+    int openedWidth;
     NSArray<NSNumber *> *times;
     int liveWidth;
     BOOL exporting;
@@ -72,7 +71,7 @@ static NSData *loadField(int index, int t, NSArray<NSData *> *live) {
 - (instancetype)init {
     if ((self = [super initWithWindow:nil])) {
         queue = dispatch_queue_create("cloud.render", DISPATCH_QUEUE_SERIAL);
-        archive = [NSMutableArray array];
+        archive = [NSMutableDictionary dictionary];
         liveWidth = 192;
     }
     return self;
@@ -115,15 +114,10 @@ static NSData *loadField(int index, int t, NSArray<NSData *> *live) {
     };
     source = popup(
         @[
-            @"RF01   /   Inversion cooling", @"Live simulation", @"A   /   Procedural guides",
-            @"B   /   Quiet release", @"C   /   Shared updraft", @"C   /   Passive liquid"
-        ],
+            @"RF01   /   Inversion cooling", @"Live simulation", @"Disk recording" ],
         20, 607, 246, @selector(switchSource:));
-    // A discarded experiment should leave no empty choices in the renderer.
-    if (![NSFileManager.defaultManager fileExistsAtPath:hybridDir()])
-        while (source.numberOfItems > 2)
-            [source removeItemAtIndex:source.numberOfItems - 1];
-    caption = label(@"", 280, 608, 378);
+    openRecording = button(@"Open run…", @selector(openRun:), 270, 606, 120);
+    caption = label(@"", 400, 608, 387);
     defaults = button(@"Reset", @selector(reset:), 994, 607, 94);
     label(@"Camera & light", 808, 610, 154).font = [NSFont boldSystemFontOfSize:15];
     picture = [NSImageView new];
@@ -188,19 +182,81 @@ static NSData *loadField(int index, int t, NSArray<NSData *> *live) {
     [w center];
 }
 - (void)beginLive:(int)n {
-    archive = [NSMutableArray array];
+    archive = [NSMutableDictionary dictionary];
     liveWidth = n;
     if (self.isWindowLoaded && source.indexOfSelectedItem == 1 && !exporting)
         [self populate:0];
 }
-- (void)appendVolume:(NSData *)data {
-    [archive addObject:data];
+- (void)openRun:(id)sender {
+    auto panel = [NSOpenPanel openPanel];
+    panel.canChooseFiles = NO;
+    panel.canChooseDirectories = YES;
+    panel.message = @"Choose an RF01 run folder containing liquid density (.lwc or .vdb) files.";
+    if ([panel runModal] != NSModalResponseOK)
+        return;
+    [self loadRun:panel.URL.path];
+}
+- (void)loadRun:(NSString *)dir {
+    NSMutableDictionary *index = [NSMutableDictionary dictionary];
+    int n = 0;
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) {
+        int sec = name.intValue;
+        bool sparse = [name.pathExtension isEqual:@"vdb"];
+        bool numbered =
+            sparse && [name hasPrefix:@"rf."] &&
+            [name isEqual:[NSString stringWithFormat:@"rf.%04d.vdb", [name substringFromIndex:3].intValue]];
+        if (sec < 0 ||
+            (!numbered && ![name isEqual:[NSString stringWithFormat:sparse ? @"%d.vdb" : @"%d.lwc", sec]]))
+            continue;
+        auto path = [dir stringByAppendingPathComponent:name];
+        auto bytes = [[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil] fileSize];
+        int sizeN = bytes == 96 * 96 * 300 * 4 ? 96 : bytes == 192 * 192 * 300 * 4 ? 192 : 0;
+        if (sparse) {
+#ifdef RF01_VDB
+            try {
+                auto info = density::inspect(path.fileSystemRepresentation);
+                if (!info.liquid)
+                    continue;
+                if (numbered && info.seconds < 0)
+                    throw std::runtime_error("Missing RF01 simulation time.");
+                if (info.seconds >= 0)
+                    sec = info.seconds;
+                sizeN = info.width;
+            } catch (const std::exception &e) {
+                message.stringValue = @(e.what());
+                return;
+            }
+#else
+            message.stringValue = @"OpenVDB support is disabled in this build.";
+            return;
+#endif
+        }
+        if (!sizeN || (n && n != sizeN)) {
+            message.stringValue = @"Invalid or mixed volume sizes.";
+            return;
+        }
+        n = sizeN;
+        if (sparse || !index[@(sec)])
+            index[@(sec)] = path;
+    }
+    if (!n) {
+        message.stringValue = @"No liquid density (.lwc or .vdb) frames in this folder.";
+        return;
+    }
+    opened = index;
+    openedWidth = n;
+    [source selectItemAtIndex:2];
+    [self populate:0];
+    [self reset:nil];
+}
+- (void)appendVolume:(id)data at:(int)seconds {
+    archive[@(seconds)] = data;
     if (!self.isWindowLoaded || !self.window.isVisible || source.indexOfSelectedItem != 1 || exporting)
         return;
     int current = timeBar.intValue;
     int a = int(first.indexOfSelectedItem), b = int(last.indexOfSelectedItem);
     BOOL follow = current >= int(times.count) - 1;
-    [self populate:follow ? int(archive.count - 1) * 30 : current * 30];
+    [self populate:follow ? seconds : times[current].intValue];
     if (a >= 0)
         [first selectItemAtIndex:a];
     if (b >= 0 && b < int(archive.count) - 2)
@@ -210,13 +266,12 @@ static NSData *loadField(int index, int t, NSArray<NSData *> *live) {
 }
 - (void)populate:(int)t {
     int k = int(source.indexOfSelectedItem);
-    if (k == 1) {
-        NSMutableArray *ls = [NSMutableArray array];
-        for (int i = 0; i < int(archive.count); i++)
-            [ls addObject:@(i * 30)];
-        times = ls;
-    } else
-        times = available(k);
+    if (k == 1 || k == 2)
+        times = [(k == 1 ? archive : opened).allKeys sortedArrayUsingSelector:@selector(compare:)];
+    else
+        times = available();
+    if (!times)
+        times = @[];
     [first removeAllItems];
     [last removeAllItems];
     int best = 0;
@@ -237,18 +292,19 @@ static NSData *loadField(int index, int t, NSArray<NSData *> *live) {
     } else if (times.count)
         [last selectItemAtIndex:times.count - 1];
     caption.stringValue = [NSString stringWithFormat:@"%d² × 300    •    %lu volumes    •    %@",
-                                                     k == 1 ? liveWidth : 192, times.count,
-                                                     k >= 2   ? @"5 s spacing"
-                                                     : k == 1 ? @"30 s spacing"
-                                                              : @"30 s from 40–90 min"];
+                                                     k == 1   ? liveWidth
+                                                     : k == 2 ? openedWidth
+                                                              : 192,
+                                                     times.count,
+                                                     k ? @"recorded times" : @"30 s from 40–90 min"];
     if (!times.count) {
         generation++;
         picture.image = nil;
         latest = nil;
         save.enabled = NO;
         clockLabel.stringValue = @"—";
-        message.stringValue =
-            k == 1 ? @"Start Run Metal to capture live frames." : @"No saved volumes found beside the app.";
+        message.stringValue = k == 1 ? @"No liquid frames yet. Select Liquid density for disk runs."
+                                     : @"Use Open run… to load liquid density frames.";
     }
 }
 - (void)present:(int)t live:(BOOL)useLive {
@@ -269,21 +325,12 @@ static NSData *loadField(int index, int t, NSArray<NSData *> *live) {
 }
 - (void)switchSource:(id)sender {
     int k = int(source.indexOfSelectedItem);
-    bool sameCamera = k >= 2 && [caption.stringValue hasSuffix:@"5 s spacing"];
-    int target = sameCamera && times.count ? times[timeBar.intValue].intValue
-                 : k >= 2                  ? 120
-                 : k == 1                  ? int(archive.count) * 30
-                                           : 2700;
-    [self populate:target];
-    if (sameCamera)
-        [self request];
-    else
-        [self reset:nil];
+    [self populate:k == 1 ? 86400 : 2700];
+    [self reset:nil];
 }
 - (void)reset:(id)sender {
-    BOOL bank = source.indexOfSelectedItem >= 2;
-    double x[] = {bank ? 0. : 39., 0, bank ? 2480. : 2650., 11.34, -100.95, 0, 10, .85, 64};
-    knobs[0].minValue = bank ? 0 : 5;
+    double x[] = {39., 0, 2650., 11.34, -100.95, 0, 10, .85, 64};
+    knobs[0].minValue = 5;
     for (int i = 0; i < 9; i++)
         knobs[i].doubleValue = x[i];
     [width selectItemWithTitle:@"896"];
@@ -304,8 +351,6 @@ static NSData *loadField(int index, int t, NSArray<NSData *> *live) {
     o.bounces = knobs[8].intValue;
     o.width = width.titleOfSelectedItem.intValue;
     o.samples = quality.titleOfSelectedItem.intValue;
-    o.finite = source.indexOfSelectedItem >= 2;
-    o.centerHeight = o.finite ? 750 : 770;
     o.filter = filter.state == NSControlStateValueOn;
     return o;
 }
@@ -324,8 +369,9 @@ static NSData *loadField(int index, int t, NSArray<NSData *> *live) {
 }
 - (void)lock:(BOOL)locked {
     exporting = locked;
-    for (NSControl *c in
-         @[ source, timeBar, width, quality, rate, first, last, defaults, filter, exportButton ])
+    for (NSControl *c in @[
+             openRecording, source, timeBar, width, quality, rate, first, last, defaults, filter, exportButton
+         ])
         c.enabled = !locked;
     for (NSControl *c in knobs)
         c.enabled = !locked;
@@ -358,9 +404,12 @@ static NSData *loadField(int index, int t, NSArray<NSData *> *live) {
 - (void)start:(int)i end:(int)end destination:(NSURL *)url {
     unsigned ticket = ++generation;
     auto opts = [self settings];
-    int k = int(source.indexOfSelectedItem), n = k == 1 ? liveWidth : 192,
+    int k = int(source.indexOfSelectedItem),
+        n = k == 1   ? liveWidth
+            : k == 2 ? openedWidth
+                     : 192,
         fps = rate.titleOfSelectedItem.intValue;
-    NSArray *fields = k == 1 ? [archive copy] : nil;
+    NSDictionary *fields = k == 1 ? [archive copy] : k == 2 ? opened : nil;
     NSArray<NSNumber *> *stamp = [times copy];
     if (url)
         [self lock:YES];
@@ -467,28 +516,18 @@ static NSData *loadField(int index, int t, NSArray<NSData *> *live) {
                         [self start:a end:b destination:panel.URL];
                   }];
 }
-- (void)showHybrid {
-    if (!source)
-        [self loadWindow];
-    [self showWindow:nil];
-    if (source.numberOfItems <= 4) {
-        [self present:2400 live:NO];
-        return;
-    }
-    [source selectItemAtIndex:4];
-    [self switchSource:nil];
-    timeBar.intValue = int(times.count) - 1;
-    [self request];
-}
 - (void)smokeTest {
     if (!source)
         [self loadWindow];
     [self showWindow:nil];
-    [source selectItemAtIndex:getenv("RF01_TEST") ? 1 : (getenv("RF_STUDIO_DECK") || source.numberOfItems <= 4) ? 0 : 4];
-    [self switchSource:nil];
+    if (getenv("RF01_OPEN_RUN")) {
+        [self loadRun:@(getenv("RF01_OPEN_RUN"))];
+    } else {
+        [source selectItemAtIndex:getenv("RF01_TEST") ? 1 : 0];
+        [self switchSource:nil];
+    }
     if (times.count < 2) {
-        NSLog(@"missing volumes %@ %ld %@", folder(int(source.indexOfSelectedItem)),
-              source.indexOfSelectedItem, times);
+        NSLog(@"missing volumes %ld %@", source.indexOfSelectedItem, times);
         exit(3);
     }
     [width selectItemAtIndex:0];

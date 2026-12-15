@@ -7,4 +7,4 @@ struct Volume {
 };
 Volume loadVolume(const char *path);
 
-void render(const Volume &volume,const char *output,int view=0,float crownHeight=0,bool scattering=false);
+void render(const Volume &volume,const char *output);

@@ -7,8 +7,7 @@ struct DeckSettings {
     int width = 896, samples = 128, bounces = 64;
     float down = 39, heading = 0, span = 2650, sunAz = -100.954f, sunAlt = 11.342f;
     float ev = 0, radius = 10, asymmetry = .85f;
-    bool filter = true, finite = false;
-    float centerHeight = 770;
+    bool filter = true;
 };
 struct DeckGPU;
 class DeckRenderer {

@@ -49,13 +49,13 @@ struct Engine {
         [enc setBytes:&param length:4 atIndex:j];
         [enc dispatchThreads:MTLSizeMake(n, 1, 1) threadsPerThreadgroup:MTLSizeMake(width, 1, 1)];
     }
-    void project() {
+    void project(Buf flux) {
         for (int j = 0; j < 4; j++) {
             if (j == 2)
                 run(@"thomas", H, {spec, c, levels});
-            run(@"horizontal", V / 3, {spec, m, p}, j, N / 3);
+            run(@"horizontal", V / 3, {spec, flux, p}, j, N / 3);
         }
-        run(@"correct", V, {m, p, levels});
+        run(@"correct", V, {flux, p, levels});
     }
     void test() {
         for (int i = 0; i < V; i++)
@@ -64,7 +64,7 @@ struct Engine {
                                        3 * cos(.23 * (i / H + .5));
         begin();
         run(@"known", V, {m, p, levels});
-        project();
+        project(m);
         run(@"measure", V, {m, p});
         finish();
         double err = 0, div = 0;

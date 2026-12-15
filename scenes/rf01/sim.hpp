@@ -8,7 +8,9 @@ struct Sim : Engine {
     bool inversion = false;
     Buf a = buf(2 * V), b = buf(2 * V), heat = buf(), path = buf(H), slice = buf(2 * N * Z),
         stats = buf(V / 8);
-    Buf fx = buf(V * 8), fy = buf(V * 8), fz = buf(V * 8), m1 = buf(4 * V), m2 = buf(4 * V), a1 = buf(2 * V),
+    // Three momentum and two scalar fluxes per face (Metal Flux).
+    Buf fx = buf(V * 5), fy = buf(V * 5), fz = buf(V * 5);
+    Buf m1 = buf(4 * V), m2 = buf(4 * V), a1 = buf(2 * V),
         a2 = buf(2 * V);
     Buf params[3] = {buf(4), buf(4), buf(4)};
     void init(int mode) {
@@ -23,21 +25,18 @@ struct Sim : Engine {
     }
     // SSPRK3. Keep the initial state intact for all three convex blends.
     // Project each stage before using its mass fluxes for transport.
-    void step(float dt, int row = N / 2, int mode = 0) {
+    void step(float dt, int mode = 0) {
         begin();
         Buf u = m, q = a;
         for (int r = 0; r < 3; r++) {
-            *(Step *)params[r].contents = {dt, r == 0 ? 0.f : r == 1 ? .75f : 1.f / 3, row, mode};
+            *(Step *)params[r].contents = {dt, r == 0 ? 0.f : r == 1 ? .75f : 1.f / 3, N / 2, mode};
             diagnose(q);
             run(@"transport", V, {u, q, levels, fx}, 0);
             run(@"transport", V, {u, q, levels, fy}, 1);
             run(@"transport", V, {u, q, levels, fz}, 2);
             Buf next = r == 1 ? m2 : m1, nq = r == 1 ? a2 : a1;
             run(@"advance", V, {u, q, m, a, fx, fy, fz, b, heat, levels, next, nq, params[r]});
-            auto save = m;
-            m = next;
-            project();
-            m = save;
+            project(next);
             u = next;
             q = nq;
         }
@@ -61,7 +60,7 @@ struct Sim : Engine {
     // Manufactured advection, energy balance and inversion-height checks.
     void verify() {
         init(1);
-        step(1, N / 2, 1);
+        step(1, 1);
         check();
         double err = 0, err2 = 0;
         for (int i = 0; i < V; i++) {
