@@ -30,8 +30,8 @@ float worley(float3 p) {
     for (int k = -1; k <= 1; k++) {
         for (int j = -1; j <= 1; j++) {
             for (int i = -1; i <= 1; i++) {
-                int3 cell = ii + int3(i, j, k);
-                float3 o = float3(pcg3(uint3(cell))) * 2.3283064e-10f;
+                uint3 cell = uint3( ii + int3(i, j, k) );
+                float3 o = float3(pcg3(cell)) * 2.3e-10f;
                 float3 r = float3(i, j, k) + o - fp;
                 m = min(m, dot(r, r));
             }
@@ -60,7 +60,7 @@ float sdf(float3 p, int oct, constant CloudUniforms& u) {
 float sigma(float3 p, int oct, constant CloudUniforms& u) {
     
     float v = -sdf(p, oct, u) * 10.0f;    
-    v = worley(p);
+    //v = worley(p);
     v = clamp(v, 0., 1.);
     return u.dens * smoothstep(0.0f, 1.0f,v);
 }
