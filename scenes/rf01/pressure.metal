@@ -6,6 +6,8 @@ using namespace metal;
 constant int N=RF_N,H=RF_N*RF_N,Z=300,B=RF_N/3;
 constant float dx=3360.f/RF_N,dz=5.f;
 struct Level {float rho,upper,pi,p;};
+// axis 0 and 1 are periodic horizontal directions; axis 2 is the vertical
+// direction, clamped at the top and bottom.
 inline int neighbor(int i,int a,int d){
     if(a==2)return clamp(i/H+d,0,Z-1)*H+i%H;
     int s=a==0?1:N;

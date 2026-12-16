@@ -7,6 +7,7 @@ struct Camera {
     uint4 opts;
     float4 phase;  // reduced scattering asymmetry, horizontal extent, vertical extent
 };
+// Normalize deck coordinates to the density texture while repeating horizontally.
 constexpr sampler linear3(coord::normalized,address::repeat,filter::linear);
 inline float3 uv(float3 p,constant Camera &c){return p/c.phase.yyz;}
 inline float sigma(texture3d<float> extinction,float3 p,constant Camera &c){

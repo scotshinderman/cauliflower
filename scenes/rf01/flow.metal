@@ -4,9 +4,14 @@
 #define RF_NOISE .1f
 #define RF_F0 70.f
 #endif
-// State: theta_l minus 289 K and total water minus 9 g/kg. Face momentum
-// uses the same reference mass flux as the pressure projection.
+// State: theta_l minus 289 K and total water minus 9 g/kg.  The first three
+// momentum components and the two scalar components share the Flux layout.
 struct Step {float dt,alpha; int row,mode;};
+constant int MOMENTUM_X = 0;
+constant int MOMENTUM_Y = 1;
+constant int MOMENTUM_Z = 2;
+constant int THETA_L = 3;
+constant int TOTAL_WATER = 4;
 inline float liquid(float2 a,Level l){
     float dry=(289+a.x)*l.pi,qt=.009f+.001f*a.y,t=dry;
     for(int j=0;j<4;j++){
@@ -86,19 +91,25 @@ kernel void radiation(device const float2 *b,constant Level *l,device float *hea
 // Scratch buffers in sim.hpp store five floats per face.
 struct Flux {packed_float3 v; packed_float2 a;};
 static_assert(sizeof(Flux)==20, "Flux layout");
-inline float sampleFace(device const float4 *m,device const float2 *a,constant Level *l,
-                        int i,int axis,int offset,int field){
+// Convert a momentum or scalar field from its staggered cell location to the
+// face requested by WENO-9.  Vertical normal faces use the lid convention.
+inline float faceValue(device const float4 *m,device const float2 *a,constant Level *l,
+                       int i,int axis,int offset,int field){
     int h=neighbor(i,axis,offset);
-    if(field>=3)return a[h][field-3];
-    if(field==2 && axis==2 && (i/H+offset<0||i/H+offset>=Z-1))return 0.f;
-    return m[h][field]/(field==2?l[h/H].upper:l[h/H].rho);
+    if(field==THETA_L)return a[h].x;
+    if(field==TOTAL_WATER)return a[h].y;
+    if(field==MOMENTUM_Z && axis==2 &&
+       (i/H+offset<0 || i/H+offset>=Z-1))return 0.f;
+    return m[h][field]/(field==MOMENTUM_Z?l[h/H].upper:l[h/H].rho);
 }
-inline float flux9(device const float4 *m,device const float2 *a,constant Level *l,
+// Collect nine upwind samples and reconstruct their face average.  The
+// physical face flux is the reconstructed value times the face mass velocity.
+inline float upwindFlux9(device const float4 *m,device const float2 *a,constant Level *l,
                    int i,int axis,int field,float speed){
     int dir=speed>=0?1:-1,start=dir==1?0:1;
     float q[9];
     #pragma unroll
-    for(int j=0;j<9;j++)q[j]=sampleFace(m,a,l,i,axis,start+dir*(j-4),field);
+    for(int j=0;j<9;j++)q[j]=faceValue(m,a,l,i,axis,start+dir*(j-4),field);
     return speed*face9(q[0],q[1],q[2],q[3],q[4],q[5],q[6],q[7],q[8]);
 }
 // Momentum control volumes are offset half a cell. Average adjacent mass
@@ -110,10 +121,11 @@ kernel void transport(device const float4 *m,device const float2 *a,constant Lev
     float3 momentum;
     for(int j=0;j<3;j++){
         float u=.5f*(speed+m[neighbor(i,j,1)][axis]);
-        momentum[j]=flux9(m,a,l,i,axis,j,u);
+        momentum[j]=upwindFlux9(m,a,l,i,axis,j,u);
     }
     f.v=momentum;
-    f.a=float2(flux9(m,a,l,i,axis,3,speed),flux9(m,a,l,i,axis,4,speed));
+    f.a=float2(upwindFlux9(m,a,l,i,axis,THETA_L,speed),
+               upwindFlux9(m,a,l,i,axis,TOTAL_WATER,speed));
     flux[i]=f;
 }
 kernel void advance(device const float4 *m,device const float2 *a,
