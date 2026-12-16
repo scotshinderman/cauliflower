@@ -12,8 +12,21 @@
   },
   "files": [
     { "path": "Congestus_Cloud.metal", "target-membership": [ "MyTool/compile-sources" ] },
-    { "path": "Congestus_Cloud_Test.m", "target-membership": [ "MyTool/compile-sources" ] },
+    { "path": "shaderParams.h" },
+    { "path": "Congestus_Cloud_Test.mm", "target-membership": [ "MyTool/compile-sources" ] },
     {
+      "kind": "group",
+      "name": "Frameworks",
+      "children": [
+        { "path": "<DEVELOPER>/Platforms/AppleTVOS.platform/Developer/SDKs/AppleTVOS27.3.sdk/System/Library/Frameworks/QuartzCore.framework", "target-membership": [ { "build-phase": "MyTool/frameworks", "platforms": [ "ios", "macos", "tvos", "watchos", "xros" ] } ] },
+        { "path": "<DEVELOPER>/Platforms/AppleTVOS.platform/Developer/SDKs/AppleTVOS27.3.sdk/System/Library/Frameworks/CoreGraphics.framework", "target-membership": [ { "build-phase": "MyTool/frameworks", "platforms": [ "ios", "macos", "tvos", "watchos", "xros" ] } ] },
+        { "path": "<DEVELOPER>/Platforms/AppleTVOS.platform/Developer/SDKs/AppleTVOS27.3.sdk/System/Library/Frameworks/CoreMedia.framework", "target-membership": [ { "build-phase": "MyTool/frameworks", "platforms": [ "ios", "macos", "tvos", "watchos", "xros" ] } ] },
+        { "path": "<DEVELOPER>/Platforms/AppleTVOS.platform/Developer/SDKs/AppleTVOS27.3.sdk/System/Library/Frameworks/MetalKit.framework", "target-membership": [ { "build-phase": "MyTool/frameworks", "platforms": [ "ios", "macos", "tvos", "xros" ] } ] },
+        { "path": "<SDK>/System/Library/Frameworks/AppKit.framework", "target-membership": [ { "build-phase": "MyTool/frameworks", "platforms": [ "macos" ] } ] },
+        { "path": "<DEVELOPER>/Platforms/AppleTVOS.platform/Developer/SDKs/AppleTVOS27.3.sdk/System/Library/Frameworks/Foundation.framework", "target-membership": [ { "build-phase": "MyTool/frameworks", "platforms": [ "ios", "macos", "tvos", "watchos", "xros" ] } ] },
+        { "path": "<DEVELOPER>/Platforms/AppleTVOS.platform/Developer/SDKs/AppleTVOS27.3.sdk/System/Library/Frameworks/Metal.framework", "target-membership": [ { "build-phase": "MyTool/frameworks", "platforms": [ "ios", "macos", "tvos", "xros" ] } ] },
+      ],
+    }, {
       "kind": "group",
       "name": "Products",
       "children": [

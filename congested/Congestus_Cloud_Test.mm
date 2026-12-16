@@ -2,14 +2,7 @@
 #import <Metal/Metal.h>
 #import <MetalKit/MetalKit.h>
 #import <simd/simd.h>
-
-typedef struct {
-    vector_float2 res;
-    float dens;
-    float bump;
-    vector_float4 cam;
-    vector_float4 sun;
-} CloudUniforms;
+#import "shaderParams.h"
 
 @interface CloudRenderer : NSObject <MTKViewDelegate>
 - (nullable instancetype)initWithDevice:(id<MTLDevice>)device
@@ -89,7 +82,7 @@ typedef struct {
     CFTimeInterval t = CACurrentMediaTime();
     t = fmod(t, 15.0);
     
-    CloudUniforms uniforms = {
+    const CloudUniforms uniforms = {
         .res = { (float)drawable.texture.width, (float)drawable.texture.height },
         .dens = 14.0f,
         .bump = 0.34f,

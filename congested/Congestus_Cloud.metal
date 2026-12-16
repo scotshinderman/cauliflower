@@ -1,13 +1,7 @@
 #include <metal_stdlib>
+#include "shaderParams.h"
 using namespace metal;
 
-struct P {
-    float2 res;
-    float dens;
-    float bump;
-    float4 cam;
-    float4 sun;
-};
 
 constant float3x3 ROT = float3x3(
     float3(0.0f, 0.8f, 0.6f),
@@ -47,7 +41,7 @@ float worley(float3 p) {
 }
 
 // Signed-distance-like field: sphere + hierarchical hemispherical bumps.
-float sdf(float3 p, int oct, constant P& u) {
+float sdf(float3 p, int oct, constant CloudUniforms& u) {
     float d = length(p) - 0.85f;
     float3 q = p * 1.6f;
     float a = u.bump;
@@ -63,12 +57,15 @@ float sdf(float3 p, int oct, constant P& u) {
     return max(d, -p.y - 0.6f);
 }
 
-float sigma(float3 p, int oct, constant P& u) {
-    return smoothstep(0.0f, 1.0f,
-                      clamp(-sdf(p, oct, u) * 10.0f, 0.0f, 1.0f)) * u.dens;
+float sigma(float3 p, int oct, constant CloudUniforms& u) {
+    
+    float v = -sdf(p, oct, u) * 10.0f;    
+    v = worley(p);
+    v = clamp(v, 0., 1.);
+    return u.dens * smoothstep(0.0f, 1.0f,v);
 }
 
-float tauAlong(float3 p, float3 dir, int oct, constant P& u) {
+float tauAlong(float3 p, float3 dir, int oct, constant CloudUniforms& u) {
     float tau = 0.0f;
     float t = 0.0f;
     float h = 0.06f;
@@ -101,7 +98,7 @@ float3 skyCol(float3 rd, float3 sun) {
 
 kernel void congestus(
     texture2d<float, access::write> outTexture [[texture(0)]],
-    constant P& u [[buffer(0)]],
+    constant CloudUniforms& u [[buffer(0)]],
     uint2 gid [[thread_position_in_grid]])
 {
     if (gid.x >= uint(u.res.x) || gid.y >= uint(u.res.y)) {
@@ -113,7 +110,8 @@ kernel void congestus(
 
     float yaw = u.cam.x;
     float pitch = u.cam.y;
-    float3 ro = u.cam.z *
+    float dist = u.cam.z;
+    float3 ro = dist *
         float3(cos(pitch) * sin(yaw),
                sin(pitch),
                cos(pitch) * cos(yaw));
