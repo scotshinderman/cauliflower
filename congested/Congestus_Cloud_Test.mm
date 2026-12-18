@@ -80,14 +80,15 @@
     }
     
     CFTimeInterval t = CACurrentMediaTime();
-    t = fmod(t, 15.0);
+    t = fmod(t, 60.0);
     
     const CloudUniforms uniforms = {
         .res = { (float)drawable.texture.width, (float)drawable.texture.height },
         .dens = 14.0f,
         .bump = 0.34f,
         .cam = { 0.6f, 0.08f, 3.4f, 0.0f },
-        .sun = { 0.7544f, 0.6428f, -0.2736f, 5.0f }
+        .sun = { 0.7544f, 0.6428f, -0.2736f, 5.0f },
+        .time = (float) t
     };
 
     id<MTLComputeCommandEncoder> encoder = [commandBuffer computeCommandEncoder];
