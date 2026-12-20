@@ -16,6 +16,9 @@ add_test(NAME cahokia_core_checks COMMAND cahokia_tests)
 set(study_resources Billowy.json Lighting.metal Motion.metal assembly.txt)
 set_source_files_properties(${study_resources} PROPERTIES MACOSX_PACKAGE_LOCATION Resources HEADER_FILE_ONLY ON)
 add_executable(Cahokia MACOSX_BUNDLE Viewer.mm Canvas.mm Graph.mm ${study_resources})
+set_source_files_properties(
+  Viewer.mm Canvas.mm Graph.mm BasicWindow.mm Network.mm HeroWindow.mm SeedRun.mm
+  PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 target_link_libraries(Cahokia PRIVATE "-framework Cocoa" "-framework QuartzCore")
 set_target_properties(Cahokia PROPERTIES MACOSX_BUNDLE_GUI_IDENTIFIER "local.cauliflower.Cahokia")
 

@@ -1,3 +1,6 @@
+#include <metal_stdlib>
+using namespace metal;
+
 // Position is in the original assembly frame. Two buoyant pulses have a rising
 // core, radial outflow at the cap, and a slower descending ring around the edge.
 // This prescribed velocity is for animation and does not solve fluid equations.
