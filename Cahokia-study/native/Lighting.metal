@@ -29,6 +29,7 @@ float sunDepth(texture3d<float> density,float3 p,float3 span,float3 sun,float st
     return tau;
 }
 float4 march(texture3d<float> density,float3 o,float3 d,float3 sun,constant Settings &s,float screenY,bool orbit) {
+    bool studio=s.corner.w==4;
     float3 span=s.span.xyz;
     float2 hit=interval(o,d,span);
     float T=1; float3 L=0;
@@ -51,14 +52,35 @@ float4 march(texture3d<float> density,float3 o,float3 d,float3 sun,constant Sett
         float direct=0,weight=1,g=.877f,extinctionScale=1;
         for(int k=0;k<4;++k) {
             direct+=weight*phase(dot(d,sun),g)*exp(-extinctionScale*tau);
+            if(s.corner.w==1)break;
             weight*=.8f; extinctionScale*=.28f; g*=.42f;
         }
+        // Match the WDAS example's sky at full visibility, preserving
+        // the viewer's fractional occlusion response.
+        if(studio)diffuseFill*=float3(.03,.07,.23)/float3(.111,.116,.23);
+        if(s.corner.w==1 || s.corner.w==2)diffuseFill=float3(0);
         float tauSeg=sigma*ds;
         float alpha=tauSeg<.001f ? tauSeg*(1-.5f*tauSeg) : 1-exp(-tauSeg);
-        L+=T*alpha*(float3(2.69,2.50,1.93)*direct+diffuseFill);
+        float3 irradiance=studio?float3(2.6,2.5,2.3):float3(2.69,2.50,1.93);
+        L+=T*alpha*(irradiance*direct+diffuseFill);
         T*=exp(-sigma*ds);
     }
+    if(studio)return float4(L+T*float3(.03,.07,.23),1-T);
+    if(s.corner.w>0)return float4(L,1-T);
     float air=.03+.55*pow(1-altitude,2.f); return float4(mix(L+T*sky,sky,air),1-T);
+}
+float3 studioSun(){return normalize(float3(-.2717,.7660,.5826));}
+void studioRay(float2 xy,float3 span,thread float3& o,thread float3& d){
+    // WDAS perspective camera in the original VDB coordinate system.
+    float3 eye=float3(648.064,-82.473,-63.856);
+    float3 f=normalize(float3(6.021,100.043,-43.679)-eye);
+    float3 right=normalize(cross(f,float3(.273,.962,-.009)));
+    float3 up=cross(right,f);
+    d=normalize(f+tan(.5f*(54.43f*M_PI_F/180.f))*((2*xy.x-1)*right+(1-2*xy.y)*(180.f/333)*up));
+    // Viewer axes are -Z,Y,X. Match sigma_t=4 by scaling world lengths.
+    float3 delta=eye-float3(-24.5,175.5,-103)*.416666667f;
+    o=float3(-delta.z,delta.y,delta.x)*(4.f/1.62f)+.5f*span;
+    d=float3(-d.z,d.y,d.x);
 }
 kernel void render(texture3d<float> density [[texture(0)]],device float4 *pixels [[buffer(0)]],
                    constant Settings &s [[buffer(1)]],constant uint2 &size [[buffer(2)]],
@@ -67,6 +89,12 @@ kernel void render(texture3d<float> density [[texture(0)]],device float4 *pixels
     id.x+=xOffset;
     if(any(id>=size)) return;
     float2 xy=(float2(id)+.5f)/float2(size);
+    if(s.corner.w==4){
+        float3 o,d;
+        studioRay(xy,s.span.xyz,o,d);
+        pixels[id.x+size.x*id.y]=march(density,o,d,studioSun(),s,1-xy.y,false);
+        return;
+    }
     float3 o=float3(xy.x,1-xy.y,1.01)*s.span.xyz;
     if(s.steps.z>=0){
         float v=density.sample(linearVolume,float3(xy.x,1-xy.y,s.steps.z)).r;

@@ -1,4 +1,5 @@
 #include <filesystem>
+#include <fstream>
 #include "NetworkVolume.hpp"
 #include <openvdb/openvdb.h>
 #include <openvdb/tools/Interpolation.h>
@@ -6,7 +7,7 @@
 #include <sstream>
 
 namespace network {
-Result render(const std::string& path,bool disney,cloud::Renderer& gpu){
+Result render(const std::string& path,bool disney,cloud::Renderer& gpu,const std::string& exportDir){
     openvdb::initialize();
     openvdb::io::File file(path);
     file.open();
@@ -54,10 +55,20 @@ Result render(const std::string& path,bool disney,cloud::Renderer& gpu){
         }
     });
     src.reset();
+    if(!exportDir.empty()){
+        // Mitsuba VOL v3. Share exactly the viewer's float grid and voxel centers.
+        std::ofstream f(exportDir+"/density.vol",std::ios::binary);
+        int header[]={1,g.nx,g.ny,g.nz,1};
+        float bounds[]={0,0,0,float(g.nx*g.spacing),float(g.ny*g.spacing),float(g.nz*g.spacing)};
+        f.write("VOL\3",4).write((char*)header,sizeof header).write((char*)bounds,sizeof bounds);
+        f.write((char*)volume.density.data(),g.count()*sizeof(float));
+        f.close();
+        if(!f)throw std::runtime_error("Failed to export density");
+    }
     gpu.upload(std::move(volume));
     result.shaded=gpu.draw({1200});
     result.slice=gpu.draw({800,-1,.5f});
-    gpu.reset();
+    if(exportDir.empty())gpu.reset();
     return result;
 }
 }

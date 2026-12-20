@@ -82,3 +82,8 @@ foreach(helper IN ITEMS seed_noise shape_run mountain_run billowy_run billowy_he
     VERBATIM)
 endforeach()
 add_custom_command(TARGET Cahokia POST_BUILD COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:Cahokia>")
+
+# Export the Disney viewer grid and linear transport passes for Mitsuba.
+add_executable(disney_transport DisneyTransport.mm)
+target_compile_definitions(disney_transport PRIVATE CAHOKIA_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(disney_transport PRIVATE cahokia_basic)

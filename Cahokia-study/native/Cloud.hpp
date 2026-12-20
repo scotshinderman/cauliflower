@@ -58,6 +58,7 @@ struct View {
     float yaw=0,pitch=0,panX=0,panY=0,zoom=1;
     bool draft=false;
     std::function<bool()> cancelled={};
+    int transport=0; // 0 viewer, 1 single sun, 2 four sun terms, 3 sun + fill before atmosphere, 4 WDAS scene
 };
 class Renderer {
     struct Impl;
@@ -66,6 +67,7 @@ public:
     explicit Renderer(const std::string& shaderDirectory);
     void upload(Volume volume);
     Image draw(View);
+    Image studioPath(const std::string&,unsigned,std::function<void(unsigned,const Image&)>);
     size_t allocatedBytes() const;
     void reset();
 };

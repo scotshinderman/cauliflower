@@ -250,3 +250,34 @@ a="$study/Billowy/flow"
 ```
 
 The surface and validation input files use float32 XYZ arrays. The first array contains positions. Each of seven groups contains the individual term, unfiltered running displacement and actual VOP output at that octave setting. Native vector files store seven pairs of XYZ vectors per point in term, running total order.
+
+## Disney transport comparison
+
+These commands use the repository root, a separate Xcode build and a Python environment with Mitsuba 3.9.1, NumPy and Pillow. Use the half-resolution Disney VDB and the supplied Mitsuba EXR in ~/Downloads/wdas_cloud. The exported float volume uses about 919 MiB.
+
+```sh
+cd ~/dev/cauliflower
+b=/var/tmp/cahokia-disney-xcode
+cmake -S . -B "$b" -DCAHOKIA=ON -G Xcode
+cmake --build "$b" --config Release --target Cahokia cahokia_tests disney_transport -j4
+bin="$b/Cahokia-study/native/Release"
+"$bin/cahokia_tests"
+cd Cahokia-study/native
+out="$HOME/Downloads/Cahokia-study/Disney-transport"
+mkdir -p "$out/cpu"
+"$bin/disney_transport" "$HOME/Downloads/wdas_cloud/wdas_cloud_half.vdb" "$out"
+"$bin/disney_transport" --studio "$out"
+uv venv --python 3.12 /var/tmp/cahokia-mi-env
+py=/var/tmp/cahokia-mi-env/bin/python
+uv pip install --python "$py" mitsuba==3.9.1 numpy pillow
+ln -sf ../density.vol "$out/cpu/density.vol"
+"$py" disney_transport.py "$out" 200 8 4 2
+RR_DEPTH=64 FIRST_SEED=321 "$py" disney_transport.py "$out/cpu" 200 96 8 -1 > "$out/cpu/log"
+"$py" disney_report.py "$out" > "$out/metrics.txt"
+```
+
+The positional render arguments are output folder, image width, samples per pixel, batch size and path depth. Depth 2 isolates single scattering and −1 allows unrestricted depth with Russian roulette. The last command compares unexposed, linear Rec. 709 luminance. Both engines sample the same 800 × 500 × 602 float grid with the viewer’s orthographic projection, unit albedo, HG g = 0.877, extinction scale 1.62 and directional sunlight. The Metal image is integrated over 4 × 4 pixel blocks to match the 200 × 125 Mitsuba film. The sun-only images isolate transport. The matched pair adds the same Metal sky fill, transmittance, backdrop, haze and exposure to both. The overview applies the same Gaussian filter to both linear images. Finite Monte Carlo sampling leaves rare bright outliers. All metrics use unfiltered samples.
+
+The separate studio.png pair uses the WDAS perspective camera, RGB sun, sky and extinction scale 4, with both images displayed at unit exposure. Metal retains the viewer grid, scales its sky probes to the scene sky and omits the diffuse ground disk. Disney’s supplied Mitsuba EXR uses the original higher-resolution asset. This pair illustrates the combined differences. Use the same-grid pair for measuring the scattering approximation.
+
+Cloud data and reference image © 2017 Disney Enterprises, Inc., [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). The comparisons use resampled density and new Metal and Mitsuba renders.

@@ -130,7 +130,7 @@ struct Renderer::Impl {
             throw std::runtime_error("Invalid view or no volume loaded");
         if(view.frame<0){ target=nil; field=nil; }
         Texture density=view.frame<0?rest:deform(view.frame);
-        unsigned height=view.width*(view.frame<0?5:6.25)/8;
+        unsigned height=view.transport==4?view.width*180/333:view.width*(view.frame<0?5:6.25)/8;
         simd_uint2 size={view.width,height};
         size_t bytes=sizeof(simd_float4)*size.x*size.y;
         if(pixels.length<bytes) pixels=[device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
@@ -138,7 +138,7 @@ struct Renderer::Impl {
         float step=grid.spacing;
         // Layout matches Settings in Lighting.metal. Half-voxel primary steps
         // and full-voxel sun steps preserve the study's integration rule.
-        simd_float4 settings[6]={{grid.corner[0],grid.corner[1],grid.corner[2],0},
+        simd_float4 settings[6]={{grid.corner[0],grid.corner[1],grid.corner[2],float(view.transport)},
             {step*grid.nx,step*density.height,step*grid.nz,0},{step*.5f,step,view.slice,0}};
         // The front/reset view preserves the original camera arithmetic.
         // Pan is in screen units. Camera rotation never rotates the sun.
@@ -179,4 +179,71 @@ size_t Renderer::allocatedBytes() const {
 }
 void Renderer::reset(){ impl->reset(); }
 Image Renderer::draw(View v){ return impl->draw(v); }
+// Compile the offline kernels separately so the live preview stays small.
+Image Renderer::studioPath(const std::string& dir,unsigned samples,
+                          std::function<void(unsigned,const Image&)> progress){
+    auto& r=*impl;
+    auto tex=r.rest;
+    if(!tex||!samples)throw std::runtime_error("Missing grid or samples");
+    auto source=read(dir+"/Lighting.metal")+"\n"+read(dir+"/Scatter.metal");
+    NSError* err=nil;
+    auto lib=[r.device newLibraryWithSource:[NSString stringWithUTF8String:source.c_str()] options:nil error:&err];
+    check(lib!=nil,err);
+    auto build=r.pipeline(lib,@"brickMax");
+    auto start=r.pipeline(lib,@"startWalk");
+    auto advance=r.pipeline(lib,@"advanceWalk");
+    auto major=r.texture((tex.width+7)/8,(tex.height+7)/8,(tex.depth+7)/8);
+    auto dispatch=[&](Pipeline pipe,MTLSize size,MTLSize group,auto bind){
+        @autoreleasepool{
+            auto cmd=[r.queue commandBuffer];
+            auto enc=[cmd computeCommandEncoder];
+            [enc setComputePipelineState:pipe];
+            bind(enc);
+            [enc dispatchThreads:size threadsPerThreadgroup:group];
+            submit(cmd,enc);
+        }
+    };
+    dispatch(build,extent(major),MTLSizeMake(4,4,4),[&](auto enc){
+        [enc setTexture:tex atIndex:0];[enc setTexture:major atIndex:1];
+    });
+    constexpr unsigned width=333,height=180,N=width*height,batch=8;
+    auto buffer=[&](size_t bytes){
+        auto b=[r.device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+        check(b!=nil);return b;
+    };
+    auto a=buffer(N*batch*80),b=buffer(N*batch*80);
+    auto results=buffer(N*batch*16),count=buffer(4);
+    struct Config{
+        simd_float4 span;
+        unsigned width,height,first,count,iterations,single,ground,pad;
+    } c={{float(tex.width),float(tex.height),float(tex.depth),float(r.grid.spacing*1.62)},width,height,0,0,0,0,1,0};
+    Image image{width,height,{}};
+    image.pixels.resize(N);
+    std::vector<simd_double4> sum(N,simd_double4{});
+    for(unsigned j=0;j<samples;j+=batch){
+        c.first=j;c.count=N*std::min(batch,samples-j);
+        dispatch(start,MTLSizeMake(c.count,1,1),MTLSizeMake(128,1,1),[&](auto enc){
+            [enc setBuffer:a offset:0 atIndex:0];[enc setBytes:&c length:sizeof(c) atIndex:1];
+        });
+        unsigned live=c.count;
+        while(live){
+            c.iterations=live>10000?256:live>512?1024:8192;
+            *(unsigned*)count.contents=0;
+            dispatch(advance,MTLSizeMake(live,1,1),MTLSizeMake(128,1,1),[&](auto enc){
+                [enc setTexture:tex atIndex:0];[enc setTexture:major atIndex:1];
+                [enc setBuffer:a offset:0 atIndex:0];[enc setBuffer:b offset:0 atIndex:1];
+                [enc setBuffer:count offset:0 atIndex:2];[enc setBuffer:results offset:0 atIndex:3];
+                [enc setBytes:&c length:sizeof(c) atIndex:4];
+            });
+            live=*(unsigned*)count.contents;
+            auto tmp=a;a=b;b=tmp;
+        }
+        auto data=(simd_float4*)results.contents;
+        for(unsigned i=0;i<c.count;i++)for(int k=0;k<4;k++)sum[i%N][k]+=data[i][k];
+        unsigned done=j+c.count/N;
+        for(unsigned i=0;i<N;i++)for(int k=0;k<4;k++)image.pixels[i][k]=sum[i][k]/done;
+        progress(done,image);
+    }
+    return image;
+}
 }
