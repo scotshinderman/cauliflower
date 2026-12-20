@@ -20,7 +20,20 @@ struct Engine {
         return [gpu.device newBufferWithLength:4ull * count options:MTLResourceStorageModeShared];
     }
     Buf levels = buf(4 * Z), m = buf(4 * V), p = buf(), spec = buf(2 * V), c = buf();
-    Engine(NSString *source, MTLCompileOptions *opts = nil) : gpu(source, opts) {
+    const bool bomex;
+    Engine(NSString *source, MTLCompileOptions *opts = nil, bool bm = false) : gpu(source, opts), bomex(bm) {
+        if (bm) {
+            // Hydrostatic reference anchored at the BOMEX surface.
+            constexpr double ps = 101500., rd = 287., cp = 1015.;
+            double pi0 = pow(ps / 1e5, rd / cp), tv = 300.4 * (1 + .608 * .02245) / pi0;
+            auto exner = [&](double h){return pi0 - 9.81*h/(cp*tv);};
+            auto rho = [&](double h){return 1e5*pow(exner(h),cp/rd-1)/(rd*tv);};
+            for(int k=0;k<Z;k++){
+                double z=10*k+5, pi=exner(z);
+                ((Level *)levels.contents)[k]={float(rho(z)),float(rho(z+5)),float(pi),float(1e5*pow(pi,cp/rd))};
+            }
+            return;
+        }
         auto rho = [](double h) {
             return 101780. / (287 * 289 * 1.00549 * pow(1.0178, 287. / 1015)) *
                    pow(1 - 9.81 * h / (1015 * 289 * 1.00549 * pow(1.0178, 287. / 1015)), 1015. / 287 - 1);

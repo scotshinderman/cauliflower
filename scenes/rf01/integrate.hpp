@@ -7,6 +7,7 @@ void snapshot(Sim &s, float time, int row, Snapshot &f) {
     *(Step *)s.params[0].contents = {0, 0, row, 0};
     s.begin();
     s.diagnose(s.a);
+    if (s.bomex) s.run(@"radiation", H, {s.b, s.levels, s.heat, s.path, s.a});
     s.run(@"diagnostics", V, {s.m, s.a, s.levels, s.b, s.slice, s.stats, s.params[0]});
     s.finish();
     s.check();

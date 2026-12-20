@@ -5,6 +5,8 @@
 #include "DensityVDB.hpp"
 #endif
 inline NSData *readDensity(NSString *path) {
+    if ([path.pathExtension isEqual:@"lzfse"])
+        return [[NSData dataWithContentsOfFile:path] decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZFSE error:nil];
     if (![path.pathExtension isEqual:@"vdb"])
         return [NSData dataWithContentsOfFile:path];
 #ifdef RF01_VDB

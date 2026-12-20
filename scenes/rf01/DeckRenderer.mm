@@ -77,9 +77,9 @@ static NSBitmapImageRep *develop(const F *pixels, int w, int h, int spp, const D
 NSBitmapImageRep *DeckRenderer::render(NSData *volume, int n, DeckSettings o, std::function<bool()> cancelled,
                                        std::function<void(NSBitmapImageRep *, int)> preview) {
     const int w = o.width, h = w * 9 / 16, spp = o.samples, bounce = o.bounces, z = 300, plane = n * n;
-    constexpr float dz = 5.f, extent = 3360.f;
+    const float dz = o.bomex ? 10.f : 5.f, extent = o.compact ? 3200.f : o.bomex ? 6400.f : 3360.f;
     if ((n != 96 && n != 192) || volume.length != plane * z * sizeof(float) || w < 16 || w % 16 || spp < 1 ||
-        bounce < 1 || o.down < 5 || o.down > 90 || o.sunAlt < 1 || o.radius <= 0 ||
+        bounce < 1 || o.down < (o.bomex ? -85 : 5) || o.down > 90 || o.sunAlt < 1 || o.radius <= 0 ||
         o.asymmetry < 0 || o.asymmetry >= 1)
         throw std::runtime_error("Invalid volume or render settings");
     std::vector<float> a(plane * z);
@@ -137,6 +137,13 @@ NSBitmapImageRep *DeckRenderer::render(NSData *volume, int n, DeckSettings o, st
     c.box = F{bottom, top, std::max(peak * 1.001f, .001f), o.span};
     c.image = U{unsigned(w), unsigned(h), 0, 0};
     c.opts.x = bounce;
+    if (o.bomex) {
+        c.opts.y = 1;
+        c.center = F{o.eyeX,o.eyeY,o.eyeZ,0};
+        // Keep nearby clouds in a single view of the periodic volume.
+        c.phase.w = o.compact ? 2500.f : 9000.f;
+        if (!peak) c.box.z = 0;
+    }
 
     for (int start = -1; start < spp; start += start < 0 ? 1 : 4) {
         @autoreleasepool {

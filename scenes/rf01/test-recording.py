@@ -13,6 +13,10 @@ with tempfile.TemporaryDirectory(prefix="rf01-record-") as work:
     subprocess.run([app], check=True, env=dict(os.environ, RF01_RECORD_TEST=work))
     whole = root / "whole"
     info = json.loads((whole / "run.json").read_text())
+    bm = bool(os.getenv("BOMEX_TEST"))
+    assert info["case"] == ("BOMEX" if bm else "RF01")
+    assert info["dz_m"] == (10 if bm else 5)
+    assert abs(info["dx_m"] * width - (6400 if bm else 3360)) < 1e-6
     assert info["width"] == width and info["first_capture_s"] == 13
     def files(folder):
         return sorted(p.name for p in folder.iterdir() if p.suffix not in {".json", ".rf01"})

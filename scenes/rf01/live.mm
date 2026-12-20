@@ -30,7 +30,12 @@ void LIVE_ENTRY(RunConfig c, FrameSink receive, Progress progress, std::atomic<b
         @"RF_NOISE" : literal(2 * c.amplitude),
         @"RF_F0" : literal(c.top)
     };
-    Sim sim(path, opts);
+    if (c.bomex) {
+        NSMutableDictionary *macros = [opts.preprocessorMacros mutableCopy];
+        macros[@"BOMEX"] = @1;
+        opts.preprocessorMacros = macros;
+    }
+    Sim sim(path, opts, c.bomex);
     sim.inversion = c.inversion;
     if (c.restart)
         restore(sim, c);

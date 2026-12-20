@@ -57,13 +57,13 @@ static void panel(const Frame<W> &f, int mode, NSRect rect, bool anomaly, bool r
     NSGraphicsContext.currentContext.imageInterpolation = NSImageInterpolationHigh;
     [pic drawInRect:rect];
 }
-template <int W> static void draw(const Frame<W> &f, NSSize size, bool anomaly) {
+template <int W> static void draw(const Frame<W> &f, NSSize size, bool anomaly, bool bm=false, bool compact=false) {
     [rgb(0x0b111b) setFill];
     NSRectFill(NSMakeRect(0, 0, size.width, size.height));
     double d = std::min((size.width - 84) / 2, size.height - 178), left = (size.width - 2 * d - 28) / 2,
            right = left + d + 28;
-    double y = (size.height - d) / 2 - 4, top = y + d, h = d * 1500 / 3360;
-    label(W == 96 ? @"RF01    /    35 m" : @"RF01    /    17.5 m", left, top + 37, 17, 0x72d9d2);
+    double y = (size.height - d) / 2 - 4, top = y + d, h = d * (bm ? 3000. / 6400 : 1500. / 3360);
+    label(compact ? @"BOMEX   /   16.7 m" : bm ? (W==96 ? @"BOMEX   /   66.7 m" : @"BOMEX   /   33.3 m") : W == 96 ? @"RF01    /    35 m" : @"RF01    /    17.5 m", left, top + 37, 17, 0x72d9d2);
     int t = round(f.t);
     label([NSString stringWithFormat:@"%02d:%02d:%02d     •     Mean %.1f g/m²     •     Peak |w| %.2f m/s",
                                      t / 3600, t / 60 % 60, t % 60, f.mean, f.peak],
@@ -77,10 +77,10 @@ template <int W> static void draw(const Frame<W> &f, NSSize size, bool anomaly) 
     label(@"Cloud liquid   /   same section", right, y + h + 5, 14);
     label(@"−2   ↓     0     ↑   +2 m/s", right + d - 153, top + 13, 12, 0xb2c8d7);
     label(@"0 – 0.6 g/kg", right + d - 81, y + h + 6, 12, 0xb2c8d7);
-    label(anomaly ? @"−30 to +30 g/m²    •    3.36 km square" : @"0 to 120 g/m²    •    3.36 km square", left,
+    label(compact ? (anomaly ? @"−30 to +30 g/m²    •    3.2 km square" : @"0 to 120 g/m²    •    3.2 km square") : bm ? (anomaly ? @"−30 to +30 g/m²    •    6.4 km square" : @"0 to 120 g/m²    •    6.4 km square") : anomaly ? @"−30 to +30 g/m²    •    3.36 km square" : @"0 to 120 g/m²    •    3.36 km square", left,
           y - 26, 13, 0xb2c8d7);
-    label(@"3.36 km across   ×   1.50 km high", right, y - 26, 13, 0xb2c8d7);
-    label(@"Slice 1,697.5 m", left + d - 108, y - 26, 13, 0xffce65);
+    label(compact ? @"3.2 km across   ×   3 km high   •   vertical ×0.5" : bm ? @"6.4 km across   ×   3 km high" : @"3.36 km across   ×   1.50 km high", right, y - 26, 13, 0xb2c8d7);
+    label(compact ? @"Slice 1,617 m" : bm ? @"Slice 3,233 m" : @"Slice 1,697.5 m", left + d - 108, y - 26, 13, 0xffce65);
 }
 
 // The 101 reference frames are paired by display index only. The screen
@@ -192,7 +192,7 @@ static void compareFrames(const Frame<G> &lo, const Fine &hi, NSSize size, int m
 // Match the drawing rectangles in triple, compareFrames and draw.
 - (int)maps:(NSRect *)r {
     auto size = self.bounds.size;
-    int mode = self.detail ? self.mode : 2;
+    int mode = self.detail && !self.bomex ? self.mode : 2;
     if (mode == 1 || mode == 5)
         return 0;
     bool trio = mode == 4, solo = mode == 2 || mode == 3;
@@ -243,12 +243,12 @@ static void compareFrames(const Frame<G> &lo, const Fine &hi, NSSize size, int m
         return;
     }
     auto renderFrame = [&](auto &first) {
-        if (self.detail) {
+        if (self.detail && !self.bomex) {
             auto &fine = ((const Fine *)self.detail.bytes)[self.index];
             compareFrames(first, fine, self.bounds.size, self.mode, self.anomaly, self.liveWidth,
                           self.referenceDir);
         } else
-            draw(first, self.bounds.size, self.anomaly);
+            draw(first, self.bounds.size, self.anomaly, self.bomex, self.compact);
     };
     if (self.snapshotData.length == sizeof(Frame<96>))
         renderFrame(*(const Frame<96> *)self.snapshotData.bytes);
@@ -281,7 +281,7 @@ static void compareFrames(const Frame<G> &lo, const Fine &hi, NSSize size, int m
             [rgb(0x0b111b) setFill];
             [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x + 5, dy, 127, 19) xRadius:4
                                              yRadius:4] fill];
-            label([NSString stringWithFormat:@"Guide    %.1f m", 3360 * self.guide], x + 12, dy + 2, 12,
+            label([NSString stringWithFormat:@"Guide    %.1f m", (self.compact ? 3200 : self.bomex ? 6400 : 3360) * self.guide], x + 12, dy + 2, 12,
                   0xffce65);
         }
     }

@@ -2,7 +2,7 @@
 void restore(Sim &s, const RunConfig &c) {
     std::ifstream in(c.restart.fileSystemRepresentation, std::ios::binary);
     auto h = rfio::readHeader(in);
-    if (h.width != N || h.time != c.resume || h.inversion != c.inversion || h.dt != c.dt || h.cfl != c.cfl ||
+    if ((h.version == 2) != c.bomex || h.width != N || h.time != c.resume || h.inversion != c.inversion || h.dt != c.dt || h.cfl != c.cfl ||
         h.noise != c.amplitude || h.heat != c.sensible || h.latent != c.latent || h.top != c.top)
         throw std::runtime_error("Checkpoint settings changed after selection.");
     rfio::block(in, s.levels.contents, sizeof(Level) * Z);
@@ -73,8 +73,9 @@ void beginRecording(const RunConfig &c) {
         @"density_file" : c.sparse ? @"vdb" : @"lwc",
         @"width" : @(N),
         @"height" : @(Z),
-        @"dx_m" : @(3360. / N),
-        @"dz_m" : @5,
+        @"case" : c.bomex ? @"BOMEX" : @"RF01",
+        @"dx_m" : @(c.dx()),
+        @"dz_m" : @(c.bomex ? 10 : 5),
         @"format" : c.sparse ? @"OpenVDB float32, one file per capture"
                              : @"Raw float32 little endian, x fastest, then y, then z",
         @"fields" : fields,
@@ -97,9 +98,9 @@ void beginRecording(const RunConfig &c) {
         @"dt" : @(c.dt),
         @"cfl" : @(c.cfl),
         @"noise" : @(c.amplitude),
-        @"sensible" : @(c.sensible),
-        @"latent" : @(c.latent),
-        @"top" : @(c.top),
+        @"sensible" : c.bomex ? [NSNull null] : @(c.sensible),
+        @"latent" : c.bomex ? [NSNull null] : @(c.latent),
+        @"top" : c.bomex ? [NSNull null] : @(c.top),
         @"inversion" : @(c.inversion)
     };
     writeData([NSJSONSerialization dataWithJSONObject:info options:NSJSONWritingPrettyPrinted error:nil],
@@ -158,7 +159,7 @@ id captureLive(Sim &s, const RunConfig &c, int t) {
             int index = (t - firstSample(c)) / c.interval;
             auto name = [c.directory
                 stringByAppendingPathComponent:[NSString stringWithFormat:@"rf.%04d.vdb", index]];
-            density::Frame frame(N, t, index);
+            density::Frame frame(N, t, index, c.bomex);
             for (int field : {Liquid, ThetaL, Qt, Ql})
                 if (c.fields & field)
                     @autoreleasepool {

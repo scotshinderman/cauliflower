@@ -30,13 +30,13 @@ inline void block(std::istream &in, void *p, size_t n) {
         throw std::runtime_error("Checkpoint checksum failed.");
 }
 inline Header header(const RunConfig &c, int t) {
-    return {0x31304652, 1,         c.width, t,     c.inversion, c.first,    c.interval, c.checkpoint,
+    return {0x31304652, c.bomex ? 2u : 1u,         c.width, t,     c.inversion, c.first,    c.interval, c.checkpoint,
             c.fields,   c.minutes, c.dt,    c.cfl, c.amplitude, c.sensible, c.latent,   c.top};
 }
 inline Header readHeader(std::istream &in) {
     Header h;
     block(in, &h, sizeof h);
-    if (h.magic != 0x31304652 || h.version != 1 || (h.width != 96 && h.width != 192) || h.minutes < 1 ||
+    if (h.magic != 0x31304652 || (h.version != 1 && h.version != 2) || (h.width != 96 && h.width != 192) || h.minutes < 1 ||
         h.minutes > 1440 || h.time < 0 || h.time > h.minutes * 60 || h.first < 0 || h.first > h.time ||
         h.interval < 1 || h.interval > 86400 || h.checkpoint < 1 || h.checkpoint > 86400 || h.fields < 0 ||
         h.fields > 127 || (h.inversion != 0 && h.inversion != 1) ||
@@ -52,6 +52,7 @@ inline RunConfig inspect(NSString *path) {
     if (file.tellg() != std::streamoff(sizeof(Header) + 4 * 32 + 300 * 16 + 24LL * h.width * h.width * 300))
         throw std::runtime_error("Incomplete checkpoint or incorrect file length.");
     RunConfig c;
+    c.bomex = h.version == 2;
     c.width = h.width;
     c.inversion = h.inversion;
     c.dt = h.dt;

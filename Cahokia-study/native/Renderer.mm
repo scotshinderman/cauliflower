@@ -1,0 +1,151 @@
+#import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
+#include <simd/simd.h>
+#include "Cloud.hpp"
+#include <fstream>
+#include <stdexcept>
+
+namespace cloud {
+namespace {
+using Pipeline=id<MTLComputePipelineState>;
+using Texture=id<MTLTexture>;
+std::string read(const std::string& name) {
+    std::ifstream source(name);
+    if(!source) throw std::runtime_error("Missing Metal source "+name);
+    return {std::istreambuf_iterator<char>(source),{}};
+}
+void check(bool ok, NSError* error=nil) {
+    if(!ok) throw std::runtime_error(error?error.localizedDescription.UTF8String:"Metal resource unavailable");
+}
+void submit(id<MTLCommandBuffer> cmd,id<MTLComputeCommandEncoder> enc) {
+    [enc endEncoding];
+    [cmd commit];
+    [cmd waitUntilCompleted];
+    check(cmd.status==MTLCommandBufferStatusCompleted,cmd.error);
+}
+MTLSize extent(Texture tex) { return MTLSizeMake(tex.width,tex.height,tex.depth); }
+}
+
+// Owned by a single serial worker. Pipelines survive recipe edits. Only a
+// resolution change requires new textures. Motion always reads the rest grid.
+struct Renderer::Impl {
+    id<MTLDevice> device;
+    id<MTLCommandQueue> queue;
+    id<MTLBuffer> pixels;
+    Pipeline light,extended,flow,warp;
+    Texture rest,target,field;
+    Grid grid;
+
+    explicit Impl(const std::string& dir) {
+        device=MTLCreateSystemDefaultDevice();
+        check(device!=nil);
+        queue=[device newCommandQueue];
+        check(queue!=nil);
+        auto text=read(dir+"/Lighting.metal")+"\n"+read(dir+"/Motion.metal");
+        NSError *error=nil;
+        auto lib=[device newLibraryWithSource:[NSString stringWithUTF8String:text.c_str()] options:nil error:&error];
+        check(lib!=nil,error);
+        light=pipeline(lib,@"render");
+        auto sky=[device newLibraryWithSource:[@"#define EXTRA_SKY 1\n" stringByAppendingString:[NSString stringWithUTF8String:text.c_str()]] options:nil error:&error];
+        check(sky!=nil,error);
+        extended=pipeline(sky,@"render");
+        flow=pipeline(lib,@"flow");
+        warp=pipeline(lib,@"warp");
+    }
+    Pipeline pipeline(id<MTLLibrary> lib,NSString* name) {
+        NSError *error=nil;
+        auto fn=[lib newFunctionWithName:name];
+        check(fn!=nil);
+        auto result=[device newComputePipelineStateWithFunction:fn error:&error];
+        check(result!=nil,error);
+        return result;
+    }
+    Texture texture(unsigned w,unsigned h,unsigned d,MTLPixelFormat format=MTLPixelFormatR32Float) {
+        auto desc=[MTLTextureDescriptor new];
+        desc.textureType=MTLTextureType3D;
+        desc.pixelFormat=format;
+        desc.width=w; desc.height=h; desc.depth=d;
+        desc.storageMode=MTLStorageModeShared;
+        desc.usage=MTLTextureUsageShaderRead|MTLTextureUsageShaderWrite;
+        auto result=[device newTextureWithDescriptor:desc];
+        check(result!=nil);
+        return result;
+    }
+    void reset(){ rest=nil; target=nil; field=nil; pixels=nil; }
+    void upload(const Volume& v){
+        auto g=v.grid;
+        if(g.count()!=v.density.size()) throw std::runtime_error("Grid length mismatch");
+        if(!rest || grid.nx!=g.nx || grid.ny!=g.ny || grid.nz!=g.nz){
+            reset();
+            rest=texture(g.nx,g.ny,g.nz);
+        }
+        grid=g;
+        [rest replaceRegion:MTLRegionMake3D(0,0,0,g.nx,g.ny,g.nz) mipmapLevel:0 slice:0
+                  withBytes:v.density.data() bytesPerRow:4*g.nx bytesPerImage:4*g.nx*g.ny];
+    }
+    Texture deform(int frame){
+        if(!target || !field){
+            // Keep the image scale fixed and add sixty world units overhead.
+            int height=grid.ny+int(std::round(60/grid.spacing));
+            target=texture(grid.nx,height,grid.nz);
+            field=texture((grid.nx+3)/4+1,(height+3)/4+1,(grid.nz+3)/4+1,MTLPixelFormatRGBA16Float);
+        }
+        auto cmd=[queue commandBuffer];
+        auto enc=[cmd computeCommandEncoder];
+        check(enc!=nil);
+        simd_float2 params={frame/144.f,float(grid.spacing)};
+        [enc setComputePipelineState:flow];
+        [enc setTexture:field atIndex:0];
+        [enc setBytes:&params length:sizeof(params) atIndex:0];
+        [enc dispatchThreads:extent(field) threadsPerThreadgroup:MTLSizeMake(8,4,4)];
+        [enc setComputePipelineState:warp];
+        [enc setTexture:rest atIndex:0];
+        [enc setTexture:field atIndex:1];
+        [enc setTexture:target atIndex:2];
+        [enc dispatchThreads:extent(target) threadsPerThreadgroup:MTLSizeMake(8,4,4)];
+        submit(cmd,enc);
+        return target;
+    }
+    Image draw(View view){
+        if(!rest || !view.width || view.width>4096 || view.frame>144)
+            throw std::runtime_error("Invalid view or no volume loaded");
+        if(view.frame<0){ target=nil; field=nil; }
+        Texture density=view.frame<0?rest:deform(view.frame);
+        unsigned height=view.width*(view.frame<0?5:6.25)/8;
+        simd_uint2 size={view.width,height};
+        size_t bytes=sizeof(simd_float4)*size.x*size.y;
+        if(pixels.length<bytes) pixels=[device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+        check(pixels!=nil);
+        float step=grid.spacing;
+        // Layout matches Settings in Lighting.metal. Half-voxel primary steps
+        // and full-voxel sun steps preserve the study's integration rule.
+        simd_float4 settings[3]={{grid.corner[0],grid.corner[1],grid.corner[2],0},
+            {step*grid.nx,step*density.height,step*grid.nz,0},{step*.5f,step,view.slice,0}};
+        // Short submissions keep the desktop responsive on integrated GPUs.
+        for(unsigned x=0;x<size.x;x+=32) @autoreleasepool {
+            auto cmd=[queue commandBuffer];
+            auto enc=[cmd computeCommandEncoder];
+            check(enc!=nil);
+            [enc setComputePipelineState:(view.frame<0?light:extended)];
+            [enc setTexture:density atIndex:0];
+            [enc setBuffer:pixels offset:0 atIndex:0];
+            [enc setBytes:settings length:sizeof(settings) atIndex:1];
+            [enc setBytes:&size length:sizeof(size) atIndex:2];
+            [enc setBytes:&x length:sizeof(x) atIndex:3];
+            [enc dispatchThreads:MTLSizeMake(32,size.y,1) threadsPerThreadgroup:MTLSizeMake(8,8,1)];
+            submit(cmd,enc);
+        }
+        Image image{size.x,size.y,{}};
+        image.pixels.resize(size.x*size.y);
+        memcpy(image.pixels.data(),pixels.contents,bytes);
+        return image;
+    }
+};
+Renderer::Renderer(const std::string& dir):impl(std::make_shared<Impl>(dir)){}
+void Renderer::upload(Volume v){ impl->upload(v); }
+size_t Renderer::allocatedBytes() const {
+    return impl->rest.allocatedSize+impl->target.allocatedSize+impl->field.allocatedSize+impl->pixels.allocatedSize;
+}
+void Renderer::reset(){ impl->reset(); }
+Image Renderer::draw(View v){ return impl->draw(v); }
+}

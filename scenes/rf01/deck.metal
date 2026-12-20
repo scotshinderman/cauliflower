@@ -48,6 +48,13 @@ inline float3 turn(float3 d,thread uint &s,float g){
 }
 // Backward random walk. Skip null collisions and sample the sun at every
 // real collision. Escape rays terminate on skylight or a dark ocean boundary.
+// Low perspective view with an ocean and a clear-sky boundary.
+// Airlight attenuates distant silhouettes on the primary ray only.
+inline float3 horizon(float mu){
+    float3 haze=float3(.38,.53,.72);
+    if(mu<0) return mix(haze,float3(.025,.068,.1),1-exp(35*mu));
+    return mix(haze,float3(.034,.135,.36),1-exp(-5*mu));
+}
 kernel void paths(texture3d<float> extinction,texture3d<float> trans,
                   device float4 *pixels,constant Camera &c,uint2 i [[thread_position_in_grid]]){
     uint idx=i.x+c.image.x*i.y;
@@ -56,19 +63,46 @@ kernel void paths(texture3d<float> extinction,texture3d<float> trans,
         uint rng=idx*9781u+(c.image.z+a)*6271u+1u;
         float2 q=(float2(i)+float2(rand01(rng),rand01(rng))-.5f*float2(c.image.xy))*c.box.w/c.image.x;
         float3 d=c.forward.xyz,p=c.center.xyz+c.right.xyz*q.x-c.up.xyz*q.y;
-        p+=d*((c.box.y-p.z)/d.z);
+        float3 sky=0;
+        float range=0;
+        if(c.opts.y){
+            d=normalize(3000*d+c.right.xyz*q.x-c.up.xyz*q.y);
+            sky=horizon(d.z);
+            p=c.center.xyz;
+            if(c.box.z==0 || (p.z<c.box.x && d.z<=0) || (p.z>c.box.y && d.z>=0)){
+                sum+=sky;
+                continue;
+            }
+            if(p.z<c.box.x || p.z>c.box.y){
+                range=((p.z<c.box.x?c.box.x:c.box.y)-p.z)/d.z;
+                if(range>c.phase.w){sum+=sky;continue;}
+                p+=d*range;
+            }
+        }else p+=d*((c.box.y-p.z)/d.z);
         float weight=1;
         uint b=0;
         for(uint trial=0;trial<2048;trial++){
-            p-=d*(log(rand01(rng))/c.box.z);
+            float step=-log(rand01(rng))/c.box.z;
+            p+=d*step;
+            if(c.opts.y && !b){
+                range+=step;
+                if(range>c.phase.w || p.z>c.box.y || p.z<c.box.x){sum+=sky;break;}
+            }
             if(p.z>c.box.y || p.z<c.box.x){
                 float3 outside=p.z>c.box.y?float3(.045,.09,.165):float3(.008,.022,.047);
+                if(c.opts.y)outside=horizon(d.z);
                 sum+=weight*outside;
                 break;
             }
             if(rand01(rng)*c.box.z>=sigma(extinction,p,c))continue;
+            if(c.opts.y && !b){
+                weight=exp(-range/14500.f);
+                if(c.phase.w<3000)weight*=1-smoothstep(c.phase.w-300,c.phase.w,range);
+                sum+=(1-weight)*sky;
+            }
             float beam=trans.sample(linear3,uv(p,c)).x;
-            sum+=weight*float3(5.2,4.92,4.35)*beam*hg(dot(d,c.sun.xyz),c.phase.x);
+            float3 sunColor=c.opts.y?float3(10.2,9.8,9.1):float3(5.2,4.92,4.35);
+            sum+=weight*sunColor*beam*hg(dot(d,c.sun.xyz),c.phase.x);
             if(++b>=c.opts.x)break;
             if(b>=10){
                 constexpr float survive=.93f;

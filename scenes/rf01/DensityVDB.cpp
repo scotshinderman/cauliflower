@@ -8,6 +8,7 @@ namespace fs = std::filesystem;
 namespace vdb = openvdb;
 struct Frame::Impl {
     int n, seconds, index;
+    bool bomex;
     vdb::GridPtrVec grids;
     void add(vdb::GridBase::Ptr grid, const char *name, const char *units) {
         grid->setName(name);
@@ -18,15 +19,16 @@ struct Frame::Impl {
             grid->insertMeta("rf01_seconds", vdb::Int32Metadata(seconds));
         if (index >= 0)
             grid->insertMeta("rf01_frame", vdb::Int32Metadata(index));
-        double d = 3360. / n;
+        grid->insertMeta("atmosphere", vdb::StringMetadata(bomex ? "BOMEX" : "RF01"));
+        double d = (bomex ? 6400. : 3360.) / n, dz = bomex ? 10. : 5.;
         auto transform = vdb::math::Transform::createLinearTransform();
-        transform->postScale(vdb::Vec3d(d, d, 5));
-        transform->postTranslate(vdb::Vec3d(.5 * d, .5 * d, 2.5));
+        transform->postScale(vdb::Vec3d(d, d, dz));
+        transform->postTranslate(vdb::Vec3d(.5 * d, .5 * d, .5 * dz));
         grid->setTransform(transform);
         grids.push_back(grid);
     }
 };
-Frame::Frame(int n, int seconds, int index) : impl(new Impl{n, seconds, index, {}}) { vdb::initialize(); }
+Frame::Frame(int n, int seconds, int index, bool bomex) : impl(new Impl{n, seconds, index, bomex, {}}) { vdb::initialize(); }
 Frame::~Frame() = default;
 void Frame::scalar(const char *name, const char *units, const float *values) {
     int n = impl->n;
@@ -111,7 +113,8 @@ Info inspect(const char *path) {
     bool liquid = false;
     for (auto &g : *grids)
         liquid |= g->getName() == "density";
-    return {n, time ? time->value() : -1, frame ? frame->value() : -1, liquid};
+    auto label = grid->getMetadata<vdb::StringMetadata>("atmosphere");
+    return {n, time ? time->value() : -1, frame ? frame->value() : -1, liquid, label && label->value()=="BOMEX"};
 }
 int width(const char *path) { return inspect(path).width; }
 std::vector<float> readVelocity(const char *path, int axis) {

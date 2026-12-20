@@ -1,0 +1,4360 @@
+[
+  {
+    "name": "cloudshapegenerate1",
+    "inputs": [],
+    "at": [
+      0,
+      2
+    ],
+    "parameters": [
+      [
+        "group",
+        "( \"\" )"
+      ],
+      [
+        "randomization",
+        "( \"ptnum\" )"
+      ],
+      [
+        "randattrib",
+        "( cloudid )"
+      ],
+      [
+        "cloudtype",
+        "( \"cu\" )"
+      ],
+      [
+        "cbspecies",
+        "( \"cal\" )"
+      ],
+      [
+        "cuspecies",
+        "( \"med\" )"
+      ],
+      [
+        "cuspecies_labelparm",
+        "( \"\" )"
+      ],
+      [
+        "cuspecies_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "shapeoffset",
+        "( 30 )"
+      ],
+      [
+        "pointsep",
+        "( 0.1 )"
+      ],
+      [
+        "pointsep_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "pointsep_var",
+        "( 0.025 )"
+      ],
+      [
+        "pointsep_seed",
+        "( 0 )"
+      ],
+      [
+        "sepparm5",
+        "( )"
+      ],
+      [
+        "sepparm4",
+        "( )"
+      ],
+      [
+        "size",
+        "( 10 )"
+      ],
+      [
+        "size_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "sizescale",
+        "( 1 )"
+      ],
+      [
+        "size_var",
+        "( 0.25 )"
+      ],
+      [
+        "size_seed",
+        "( 0 )"
+      ],
+      [
+        "sepparm",
+        "( )"
+      ],
+      [
+        "length",
+        "( 2 )"
+      ],
+      [
+        "length_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "length_var",
+        "( 0.5 )"
+      ],
+      [
+        "length_seed",
+        "( 0 )"
+      ],
+      [
+        "sepparm13",
+        "( )"
+      ],
+      [
+        "width",
+        "( 0.25 )"
+      ],
+      [
+        "width_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "width_var",
+        "( 0.05 )"
+      ],
+      [
+        "width_seed",
+        "( 0 )"
+      ],
+      [
+        "sepparm14",
+        "( )"
+      ],
+      [
+        "doshapedistort",
+        "( \"on\" )"
+      ],
+      [
+        "shapedistort",
+        "( 1 )"
+      ],
+      [
+        "shapedistort_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "shapedistort_var",
+        "( 0.5 )"
+      ],
+      [
+        "shapedistort_seed",
+        "( 0 )"
+      ],
+      [
+        "sepparm22",
+        "( )"
+      ],
+      [
+        "doflatten",
+        "( \"on\" )"
+      ],
+      [
+        "flatten",
+        "( 0 )"
+      ],
+      [
+        "flatten_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "flatten_var",
+        "( 0.25 )"
+      ],
+      [
+        "flatten_seed",
+        "( 0 )"
+      ],
+      [
+        "sepparm23",
+        "( )"
+      ],
+      [
+        "sepparm3",
+        "( )"
+      ],
+      [
+        "dir",
+        "( 0 1 0 )"
+      ],
+      [
+        "dir_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "dir_var",
+        "( 35 )"
+      ],
+      [
+        "dir_seed",
+        "( 0 )"
+      ],
+      [
+        "sepparm2",
+        "( )"
+      ],
+      [
+        "rot",
+        "( 0 )"
+      ],
+      [
+        "rot_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "rot_var",
+        "( 25 )"
+      ],
+      [
+        "rot_seed",
+        "( 0 )"
+      ],
+      [
+        "sepparm21",
+        "( )"
+      ],
+      [
+        "sepparm6",
+        "( )"
+      ],
+      [
+        "donoisescale",
+        "( \"on\" )"
+      ],
+      [
+        "scalemin",
+        "( 1 )"
+      ],
+      [
+        "scalemax",
+        "( 2 )"
+      ],
+      [
+        "seed",
+        "( 1 )"
+      ],
+      [
+        "scattersecshapes",
+        "( \"on\" )"
+      ],
+      [
+        "secniter",
+        "( 3 )"
+      ],
+      [
+        "secniter_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "secniter_var",
+        "( 1 )"
+      ],
+      [
+        "secniter_seed",
+        "( 0 )"
+      ],
+      [
+        "sepparm19",
+        "( )"
+      ],
+      [
+        "secdisp",
+        "( 1 )"
+      ],
+      [
+        "secdisp_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "secdisp_var",
+        "( 0.25 )"
+      ],
+      [
+        "secdisp_seed",
+        "( 0 )"
+      ],
+      [
+        "sepparm15",
+        "( )"
+      ],
+      [
+        "secspread",
+        "( 0 )"
+      ],
+      [
+        "secspread_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "secspread_var",
+        "( 0.1 )"
+      ],
+      [
+        "secspread_seed",
+        "( 0 )"
+      ],
+      [
+        "sepparm20",
+        "( )"
+      ],
+      [
+        "dosecnoisescale",
+        "( \"on\" )"
+      ],
+      [
+        "secscalemin",
+        "( 0.75 )"
+      ],
+      [
+        "secscalemax",
+        "( 1.25 )"
+      ],
+      [
+        "secoffset",
+        "( 1 )"
+      ],
+      [
+        "dobend",
+        "( \"off\" )"
+      ],
+      [
+        "bend",
+        "( 45 )"
+      ],
+      [
+        "bend_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "bend_var",
+        "( 25 )"
+      ],
+      [
+        "bend_seed",
+        "( 0 )"
+      ],
+      [
+        "sepparm16",
+        "( )"
+      ],
+      [
+        "bendcapturedist",
+        "( 0 )"
+      ],
+      [
+        "bendcapturedist_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "bendcapturedist_var",
+        "( 0.25 )"
+      ],
+      [
+        "bendcapturedist_seed",
+        "( 0 )"
+      ],
+      [
+        "sepparm17",
+        "( )"
+      ],
+      [
+        "bendrot",
+        "( 0 )"
+      ],
+      [
+        "bendrot_mode",
+        "( \"uniform\" )"
+      ],
+      [
+        "bendrot_var",
+        "( 25 )"
+      ],
+      [
+        "bendrot_seed",
+        "( 0 )"
+      ],
+      [
+        "sepparm18",
+        "( )"
+      ],
+      [
+        "dofuse",
+        "( \"on\" )"
+      ],
+      [
+        "fusedist",
+        "( 0.1 )"
+      ],
+      [
+        "doremovebelow",
+        "( \"on\" )"
+      ],
+      [
+        "removebelowscale",
+        "( 0.001 )"
+      ],
+      [
+        "removeislands",
+        "( \"off\" )"
+      ],
+      [
+        "doattribcopy",
+        "( \"off\" )"
+      ],
+      [
+        "copyattribs",
+        "( * )"
+      ],
+      [
+        "createrandattrib",
+        "( \"on\" )"
+      ]
+    ]
+  },
+  {
+    "name": "mountain1",
+    "inputs": [
+      "cloudshapegenerate1"
+    ],
+    "at": [
+      0,
+      3
+    ],
+    "parameters": [
+      [
+        "group",
+        "( \"\" )"
+      ],
+      [
+        "doblend",
+        "( \"off\" )"
+      ],
+      [
+        "blendweight",
+        "( 1 )"
+      ],
+      [
+        "blendmode",
+        "( \"value\" )"
+      ],
+      [
+        "blendattrib",
+        "( mask )"
+      ],
+      [
+        "attribtype",
+        "( \"vec\" )"
+      ],
+      [
+        "attribs",
+        "( P )"
+      ],
+      [
+        "componentscope",
+        "( 109 )"
+      ],
+      [
+        "class",
+        "( \"point\" )"
+      ],
+      [
+        "displace",
+        "( \"off\" )"
+      ],
+      [
+        "displaceattrib",
+        "( N )"
+      ],
+      [
+        "operation",
+        "( \"add\" )"
+      ],
+      [
+        "noiserange",
+        "( \"zcentered\" )"
+      ],
+      [
+        "amplitude",
+        "( 0.25 )"
+      ],
+      [
+        "amplitudev",
+        "( 3 )"
+      ],
+      [
+        "amplitudetype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "amplitudescalev",
+        "( 1 1 1 )"
+      ],
+      [
+        "rangemin",
+        "( 0 )"
+      ],
+      [
+        "rangeminv",
+        "( 0 )"
+      ],
+      [
+        "rangemintype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "rangeminscalev",
+        "( 0 0 0 )"
+      ],
+      [
+        "rangemax",
+        "( 1 )"
+      ],
+      [
+        "rangemaxv",
+        "( 1 )"
+      ],
+      [
+        "rangemaxtype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "rangemaxscalev",
+        "( 1 1 1 )"
+      ],
+      [
+        "midvalue",
+        "( 0 )"
+      ],
+      [
+        "midvaluev",
+        "( 0 )"
+      ],
+      [
+        "midvaluetype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "midvaluescalev",
+        "( 1 1 1 )"
+      ],
+      [
+        "rangevalue",
+        "( 1 )"
+      ],
+      [
+        "rangevaluev",
+        "( 1 )"
+      ],
+      [
+        "rangevaluetype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "rangevaluescalev",
+        "( 1 1 1 )"
+      ],
+      [
+        "outputraw",
+        "( \"off\" )"
+      ],
+      [
+        "enableremap",
+        "( \"off\" )"
+      ],
+      [
+        "remapramp",
+        "( 2 )"
+      ],
+      [
+        "dobias",
+        "( \"off\" )"
+      ],
+      [
+        "bias",
+        "( 0.5 )"
+      ],
+      [
+        "dogain",
+        "( \"off\" )"
+      ],
+      [
+        "gain",
+        "( 0.5 )"
+      ],
+      [
+        "dogamma",
+        "( \"off\" )"
+      ],
+      [
+        "gamma",
+        "( 2.2 )"
+      ],
+      [
+        "docontrast",
+        "( \"off\" )"
+      ],
+      [
+        "contrast",
+        "( 0 )"
+      ],
+      [
+        "basis",
+        "( \"simplex\" )"
+      ],
+      [
+        "locationattrib",
+        "( P )"
+      ],
+      [
+        "elementsize",
+        "( 7 )"
+      ],
+      [
+        "elementsizetype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "elementscale",
+        "( 1 1 1 )"
+      ],
+      [
+        "offset",
+        "( 0 )"
+      ],
+      [
+        "offsettype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "offsetv",
+        "( 0 0 0 )"
+      ],
+      [
+        "usenoiseexpression",
+        "( \"off\" )"
+      ],
+      [
+        "noiseexpression",
+        "( \"// Parameters to modify:"
+      ],
+      [
+        "vex_cwdpath",
+        "( . )"
+      ],
+      [
+        "animated",
+        "( \"off\" )"
+      ],
+      [
+        "pulseduration",
+        "( 1 )"
+      ],
+      [
+        "fractal",
+        "( \"hmfT\" )"
+      ],
+      [
+        "oct",
+        "( 8 )"
+      ],
+      [
+        "lac",
+        "( 2.01234 )"
+      ],
+      [
+        "rough",
+        "( 0.4 )"
+      ],
+      [
+        "disp",
+        "( 0 )"
+      ],
+      [
+        "dispesize",
+        "( 1 )"
+      ],
+      [
+        "gflow",
+        "( 0 )"
+      ],
+      [
+        "flowrot",
+        "( 0 )"
+      ],
+      [
+        "accuml",
+        "( \"off\" )"
+      ],
+      [
+        "accumg",
+        "( \"off\" )"
+      ],
+      [
+        "distort",
+        "( 1 )"
+      ],
+      [
+        "stretch",
+        "( 1 1 1 )"
+      ],
+      [
+        "dodroop",
+        "( \"off\" )"
+      ],
+      [
+        "droop",
+        "( 1 )"
+      ],
+      [
+        "droopdir",
+        "( 1 0 0 )"
+      ],
+      [
+        "doworleydetails",
+        "( \"off\" )"
+      ],
+      [
+        "worleyblend",
+        "( 1 )"
+      ],
+      [
+        "worleyerosion",
+        "( 0.5 )"
+      ],
+      [
+        "worleyelementsizescale",
+        "( 2 )"
+      ],
+      [
+        "doclampmin",
+        "( \"off\" )"
+      ],
+      [
+        "clampminvalue",
+        "( 0 )"
+      ],
+      [
+        "doclampmax",
+        "( \"off\" )"
+      ],
+      [
+        "clampmaxvalue",
+        "( 1 )"
+      ],
+      [
+        "normalize",
+        "( \"off\" )"
+      ],
+      [
+        "updatenmls",
+        "( \"on\" )"
+      ],
+      [
+        "remapramp1pos",
+        "( 0 )"
+      ],
+      [
+        "remapramp1value",
+        "( 0 )"
+      ],
+      [
+        "remapramp1interp",
+        "( \"linear\" )"
+      ],
+      [
+        "remapramp2pos",
+        "( 1 )"
+      ],
+      [
+        "remapramp2value",
+        "( 1 )"
+      ],
+      [
+        "remapramp2interp",
+        "( \"linear\" )"
+      ]
+    ]
+  },
+  {
+    "name": "vdbfromparticles1",
+    "inputs": [
+      "mountain1"
+    ],
+    "at": [
+      0,
+      4
+    ],
+    "parameters": [
+      [
+        "voxelsize",
+        "( 0.05 )"
+      ],
+      [
+        "group",
+        "( \"\" )"
+      ],
+      [
+        "builddistance",
+        "( \"off\" )"
+      ],
+      [
+        "distancename",
+        "( surface )"
+      ],
+      [
+        "buildfog",
+        "( \"on\" )"
+      ],
+      [
+        "fogname",
+        "( density )"
+      ],
+      [
+        "buildmask",
+        "( \"off\" )"
+      ],
+      [
+        "maskname",
+        "( mask )"
+      ],
+      [
+        "radiusscale",
+        "( 1 )"
+      ],
+      [
+        "minvoxelradius",
+        "( 1.5 )"
+      ],
+      [
+        "prune",
+        "( \"off\" )"
+      ],
+      [
+        "maskwidth",
+        "( 0.25 )"
+      ],
+      [
+        "useworldspaceunits",
+        "( \"off\" )"
+      ],
+      [
+        "bandwidthvoxels",
+        "( 3 )"
+      ],
+      [
+        "bandwidth",
+        "( 1 )"
+      ],
+      [
+        "writeintoref",
+        "( \"off\" )"
+      ],
+      [
+        "footprint",
+        "( \"sphere\" )"
+      ],
+      [
+        "velscale",
+        "( 1 )"
+      ],
+      [
+        "velspace",
+        "( 1 )"
+      ],
+      [
+        "numattrib",
+        "( 0 )"
+      ]
+    ]
+  },
+  {
+    "name": "cloudclip5",
+    "inputs": [
+      "vdbfromparticles1"
+    ],
+    "at": [
+      0,
+      5
+    ],
+    "parameters": [
+      [
+        "usemask",
+        "( \"on\" )"
+      ],
+      [
+        "invertmask",
+        "( \"off\" )"
+      ],
+      [
+        "negate",
+        "( \"off\" )"
+      ],
+      [
+        "origin",
+        "( 0 0.4 0 )"
+      ],
+      [
+        "dir",
+        "( 0 1 0 )"
+      ],
+      [
+        "dist",
+        "( 0 )"
+      ],
+      [
+        "donoise",
+        "( \"off\" )"
+      ],
+      [
+        "basis",
+        "( \"simplex\" )"
+      ],
+      [
+        "amp",
+        "( 1 )"
+      ],
+      [
+        "elementsize",
+        "( 1 )"
+      ],
+      [
+        "elementsizetype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "elementscale",
+        "( 1 1 1 )"
+      ],
+      [
+        "offset",
+        "( 0 )"
+      ],
+      [
+        "offsettype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "offsetv",
+        "( 0 0 0 )"
+      ],
+      [
+        "restposbias",
+        "( 1 )"
+      ],
+      [
+        "doworleydetails",
+        "( \"off\" )"
+      ],
+      [
+        "worleyblend",
+        "( 1 )"
+      ],
+      [
+        "worleyerosion",
+        "( 0.5 )"
+      ],
+      [
+        "worleyelementsizescale",
+        "( 2 )"
+      ],
+      [
+        "dobias",
+        "( \"off\" )"
+      ],
+      [
+        "bias",
+        "( 0.5 )"
+      ],
+      [
+        "dogain",
+        "( \"off\" )"
+      ],
+      [
+        "gain",
+        "( 0.5 )"
+      ],
+      [
+        "dogamma",
+        "( \"on\" )"
+      ],
+      [
+        "gamma",
+        "( 2.2 )"
+      ],
+      [
+        "docontrast",
+        "( \"off\" )"
+      ],
+      [
+        "contrast",
+        "( 0 )"
+      ],
+      [
+        "invert",
+        "( \"off\" )"
+      ],
+      [
+        "oct",
+        "( 6 )"
+      ],
+      [
+        "lac",
+        "( 2.01234 )"
+      ],
+      [
+        "rough",
+        "( 0.5 )"
+      ],
+      [
+        "distort",
+        "( 1 )"
+      ],
+      [
+        "stretch",
+        "( 1 1 1 )"
+      ],
+      [
+        "dodroop",
+        "( \"off\" )"
+      ],
+      [
+        "droop",
+        "( 0 )"
+      ],
+      [
+        "droopdir",
+        "( 1 0 0 )"
+      ],
+      [
+        "dofold",
+        "( \"off\" )"
+      ],
+      [
+        "doedgedensity",
+        "( \"off\" )"
+      ],
+      [
+        "edgethickness",
+        "( 0.1 )"
+      ],
+      [
+        "edgedensityusecontrol",
+        "( \"off\" )"
+      ],
+      [
+        "edgedensityramp",
+        "( 2 )"
+      ],
+      [
+        "createclipmask",
+        "( \"off\" )"
+      ],
+      [
+        "clipmaskrange",
+        "( 0 1 )"
+      ],
+      [
+        "clipmaskvis",
+        "( \"VIEW_visualization\" )"
+      ],
+      [
+        "clipmaskusecontrol",
+        "( \"off\" )"
+      ],
+      [
+        "clipmaskramp",
+        "( 2 )"
+      ],
+      [
+        "maxpad",
+        "( 0 0 0 )"
+      ],
+      [
+        "minpad",
+        "( 0 0 0 )"
+      ],
+      [
+        "density_volumename",
+        "( density )"
+      ],
+      [
+        "mask_volumename",
+        "( mask )"
+      ],
+      [
+        "clipmaskname",
+        "( mask )"
+      ],
+      [
+        "edgedensityramp1pos",
+        "( 0 )"
+      ],
+      [
+        "edgedensityramp1value",
+        "( 0 )"
+      ],
+      [
+        "edgedensityramp1interp",
+        "( \"linear\" )"
+      ],
+      [
+        "edgedensityramp2pos",
+        "( 1 )"
+      ],
+      [
+        "edgedensityramp2value",
+        "( 1 )"
+      ],
+      [
+        "edgedensityramp2interp",
+        "( \"linear\" )"
+      ],
+      [
+        "clipmaskramp1pos",
+        "( 0 )"
+      ],
+      [
+        "clipmaskramp1value",
+        "( 0 )"
+      ],
+      [
+        "clipmaskramp1interp",
+        "( \"linear\" )"
+      ],
+      [
+        "clipmaskramp2pos",
+        "( 1 )"
+      ],
+      [
+        "clipmaskramp2value",
+        "( 1 )"
+      ],
+      [
+        "clipmaskramp2interp",
+        "( \"linear\" )"
+      ]
+    ]
+  },
+  {
+    "name": "cloudadjustdensityprofile1",
+    "inputs": [
+      "cloudclip5"
+    ],
+    "at": [
+      0,
+      6
+    ],
+    "parameters": [
+      [
+        "volvis",
+        "( \"on\" )"
+      ],
+      [
+        "plane",
+        "( \"xy\" )"
+      ],
+      [
+        "planeoffset",
+        "( 0 )"
+      ],
+      [
+        "guiderange",
+        "( 0 1 )"
+      ],
+      [
+        "density_guiderange_computerange",
+        "( 0 )"
+      ],
+      [
+        "edge_thickness",
+        "( 0.5 )"
+      ],
+      [
+        "doedge_density",
+        "( \"on\" )"
+      ],
+      [
+        "edge_density",
+        "( 1 )"
+      ],
+      [
+        "edge_falloff",
+        "( 0.5 )"
+      ],
+      [
+        "dointernal_density",
+        "( \"on\" )"
+      ],
+      [
+        "internal_density",
+        "( 0.5 )"
+      ],
+      [
+        "density_volumename",
+        "( density )"
+      ]
+    ]
+  },
+  {
+    "name": "cloudbillowynoise2",
+    "inputs": [
+      "cloudadjustdensityprofile1"
+    ],
+    "at": [
+      0,
+      7
+    ],
+    "parameters": [
+      [
+        "usealphamask",
+        "( \"off\" )"
+      ],
+      [
+        "maskweight",
+        "( 1 )"
+      ],
+      [
+        "invertmask",
+        "( \"off\" )"
+      ],
+      [
+        "doiter",
+        "( \"on\" )"
+      ],
+      [
+        "niters",
+        "( 4 )"
+      ],
+      [
+        "enablevis",
+        "( \"on\" )"
+      ],
+      [
+        "shading",
+        "( \"occlusion\" )"
+      ],
+      [
+        "densityscale",
+        "( 10 )"
+      ],
+      [
+        "ambientshadows",
+        "( 1 )"
+      ],
+      [
+        "ambientexposed",
+        "( 0.15 0.2 0.25 )"
+      ],
+      [
+        "ambientoccluded",
+        "( 0.9 1 1.1 )"
+      ],
+      [
+        "basis",
+        "( \"simplex\" )"
+      ],
+      [
+        "amplitude",
+        "( 1 )"
+      ],
+      [
+        "elementsize",
+        "( 1.82801 )"
+      ],
+      [
+        "offset",
+        "( 0 )"
+      ],
+      [
+        "doworleydetails",
+        "( \"off\" )"
+      ],
+      [
+        "worleyblend",
+        "( 1 )"
+      ],
+      [
+        "worleyerosion",
+        "( 0.5 )"
+      ],
+      [
+        "worleyelementsizescale",
+        "( 1 )"
+      ],
+      [
+        "dobias",
+        "( \"off\" )"
+      ],
+      [
+        "bias",
+        "( 0.5 )"
+      ],
+      [
+        "dogain",
+        "( \"on\" )"
+      ],
+      [
+        "gain",
+        "( 0.25 )"
+      ],
+      [
+        "dogamma",
+        "( \"on\" )"
+      ],
+      [
+        "gamma",
+        "( 2.2 )"
+      ],
+      [
+        "doconstrast",
+        "( \"off\" )"
+      ],
+      [
+        "constrast",
+        "( 0 )"
+      ],
+      [
+        "valueoffset",
+        "( 0.25 )"
+      ],
+      [
+        "clampvalue",
+        "( \"off\" )"
+      ],
+      [
+        "invert",
+        "( \"off\" )"
+      ],
+      [
+        "oct",
+        "( 8 )"
+      ],
+      [
+        "lac",
+        "( 2.01234 )"
+      ],
+      [
+        "rough",
+        "( 0.65 )"
+      ],
+      [
+        "distort",
+        "( 1 )"
+      ],
+      [
+        "stretch",
+        "( 1 1 1 )"
+      ],
+      [
+        "dodroop",
+        "( \"off\" )"
+      ],
+      [
+        "droop",
+        "( 0 )"
+      ],
+      [
+        "droopdir",
+        "( 1 0 0 )"
+      ],
+      [
+        "dofold",
+        "( \"off\" )"
+      ],
+      [
+        "advectnoise",
+        "( \"on\" )"
+      ],
+      [
+        "advect_ampscale",
+        "( 7 )"
+      ],
+      [
+        "advect_elementsizecale",
+        "( 2 )"
+      ],
+      [
+        "advect_offset",
+        "( 0 )"
+      ],
+      [
+        "advect_oct",
+        "( 6 )"
+      ],
+      [
+        "advect_rough",
+        "( 0.1 )"
+      ],
+      [
+        "nnoises",
+        "( 2 )"
+      ],
+      [
+        "restposbias",
+        "( 1 )"
+      ],
+      [
+        "doupvectorfalloff",
+        "( \"off\" )"
+      ],
+      [
+        "upvectorbias",
+        "( 1 )"
+      ],
+      [
+        "upvector",
+        "( 0 1 0 )"
+      ],
+      [
+        "deepenvalleys",
+        "( \"on\" )"
+      ],
+      [
+        "expanddistscale",
+        "( 1.1 )"
+      ],
+      [
+        "doresscale",
+        "( \"off\" )"
+      ],
+      [
+        "resscale",
+        "( 1 )"
+      ],
+      [
+        "resamplesdf",
+        "( \"on\" )"
+      ],
+      [
+        "sdfscale",
+        "( 2 )"
+      ],
+      [
+        "fogisovalue",
+        "( 0.5 )"
+      ],
+      [
+        "amplitude_mode",
+        "( \"on\" )"
+      ],
+      [
+        "amplitude_atten",
+        "( 0.432801 )"
+      ],
+      [
+        "elementsize_mode",
+        "( \"on\" )"
+      ],
+      [
+        "elementsize_atten",
+        "( 0.432801 )"
+      ],
+      [
+        "nnoises_mode",
+        "( \"on\" )"
+      ],
+      [
+        "nnoises_atten",
+        "( 1 )"
+      ],
+      [
+        "worleyblend_mode",
+        "( \"off\" )"
+      ],
+      [
+        "worleyblend_atten",
+        "( 0.75 )"
+      ],
+      [
+        "worleyerosion_mode",
+        "( \"off\" )"
+      ],
+      [
+        "worleyerosion_atten",
+        "( 0.75 )"
+      ],
+      [
+        "bias_mode",
+        "( \"on\" )"
+      ],
+      [
+        "bias_atten",
+        "( 1 )"
+      ],
+      [
+        "gain_mode",
+        "( \"on\" )"
+      ],
+      [
+        "gain_atten",
+        "( 1 )"
+      ],
+      [
+        "gamma_mode",
+        "( \"on\" )"
+      ],
+      [
+        "gamma_atten",
+        "( 0.35 )"
+      ],
+      [
+        "contrast_mode",
+        "( \"on\" )"
+      ],
+      [
+        "contrast_atten",
+        "( 1 )"
+      ],
+      [
+        "oct_mode",
+        "( \"on\" )"
+      ],
+      [
+        "oct_atten",
+        "( 1 )"
+      ],
+      [
+        "rough_mode",
+        "( \"on\" )"
+      ],
+      [
+        "rough_atten",
+        "( 1 )"
+      ],
+      [
+        "distort_mode",
+        "( \"on\" )"
+      ],
+      [
+        "distort_atten",
+        "( 1 )"
+      ],
+      [
+        "droop_mode",
+        "( \"on\" )"
+      ],
+      [
+        "droop_atten",
+        "( 1 )"
+      ],
+      [
+        "stretch_mode",
+        "( \"on\" )"
+      ],
+      [
+        "stretch_atten",
+        "( 1 1 1 )"
+      ],
+      [
+        "restposbias_mode",
+        "( \"on\" )"
+      ],
+      [
+        "restposbias_atten",
+        "( 1 )"
+      ],
+      [
+        "upvectorbias_mode",
+        "( \"on\" )"
+      ],
+      [
+        "upvectorbias_atten",
+        "( 0.35 )"
+      ],
+      [
+        "resscale_mode",
+        "( \"on\" )"
+      ],
+      [
+        "resscale_atten",
+        "( 0.9 )"
+      ],
+      [
+        "density_volumename",
+        "( density )"
+      ],
+      [
+        "mask_volumename",
+        "( mask )"
+      ]
+    ]
+  },
+  {
+    "name": "cloudbillowynoise3",
+    "inputs": [
+      "cloudbillowynoise2"
+    ],
+    "at": [
+      0,
+      8
+    ],
+    "parameters": [
+      [
+        "usealphamask",
+        "( \"off\" )"
+      ],
+      [
+        "maskweight",
+        "( 1 )"
+      ],
+      [
+        "invertmask",
+        "( \"off\" )"
+      ],
+      [
+        "doiter",
+        "( \"off\" )"
+      ],
+      [
+        "niters",
+        "( 3 )"
+      ],
+      [
+        "enablevis",
+        "( \"off\" )"
+      ],
+      [
+        "shading",
+        "( \"occlusion\" )"
+      ],
+      [
+        "densityscale",
+        "( 10 )"
+      ],
+      [
+        "ambientshadows",
+        "( 1 )"
+      ],
+      [
+        "ambientexposed",
+        "( 0.15 0.2 0.25 )"
+      ],
+      [
+        "ambientoccluded",
+        "( 0.9 1 1.1 )"
+      ],
+      [
+        "basis",
+        "( \"simplex\" )"
+      ],
+      [
+        "amplitude",
+        "( 0.5 )"
+      ],
+      [
+        "elementsize",
+        "( 0.5 )"
+      ],
+      [
+        "offset",
+        "( 100 )"
+      ],
+      [
+        "doworleydetails",
+        "( \"on\" )"
+      ],
+      [
+        "worleyblend",
+        "( 1 )"
+      ],
+      [
+        "worleyerosion",
+        "( 0.5 )"
+      ],
+      [
+        "worleyelementsizescale",
+        "( 2 )"
+      ],
+      [
+        "dobias",
+        "( \"off\" )"
+      ],
+      [
+        "bias",
+        "( 0.5 )"
+      ],
+      [
+        "dogain",
+        "( \"off\" )"
+      ],
+      [
+        "gain",
+        "( 0.5 )"
+      ],
+      [
+        "dogamma",
+        "( \"off\" )"
+      ],
+      [
+        "gamma",
+        "( 2.2 )"
+      ],
+      [
+        "doconstrast",
+        "( \"off\" )"
+      ],
+      [
+        "constrast",
+        "( 1 )"
+      ],
+      [
+        "valueoffset",
+        "( 0.4 )"
+      ],
+      [
+        "clampvalue",
+        "( \"on\" )"
+      ],
+      [
+        "invert",
+        "( \"off\" )"
+      ],
+      [
+        "oct",
+        "( 8 )"
+      ],
+      [
+        "lac",
+        "( 2.01234 )"
+      ],
+      [
+        "rough",
+        "( 0.5 )"
+      ],
+      [
+        "distort",
+        "( 1 )"
+      ],
+      [
+        "stretch",
+        "( 1 1 1 )"
+      ],
+      [
+        "dodroop",
+        "( \"off\" )"
+      ],
+      [
+        "droop",
+        "( 0 )"
+      ],
+      [
+        "droopdir",
+        "( 1 0 0 )"
+      ],
+      [
+        "dofold",
+        "( \"off\" )"
+      ],
+      [
+        "advectnoise",
+        "( \"off\" )"
+      ],
+      [
+        "advect_ampscale",
+        "( 1 )"
+      ],
+      [
+        "advect_elementsizecale",
+        "( 1 )"
+      ],
+      [
+        "advect_offset",
+        "( 0 )"
+      ],
+      [
+        "advect_oct",
+        "( 6 )"
+      ],
+      [
+        "advect_rough",
+        "( 0.5 )"
+      ],
+      [
+        "nnoises",
+        "( 1 )"
+      ],
+      [
+        "restposbias",
+        "( 1 )"
+      ],
+      [
+        "doupvectorfalloff",
+        "( \"off\" )"
+      ],
+      [
+        "upvectorbias",
+        "( 1 )"
+      ],
+      [
+        "upvector",
+        "( 0 1 0 )"
+      ],
+      [
+        "deepenvalleys",
+        "( \"off\" )"
+      ],
+      [
+        "expanddistscale",
+        "( 1.1 )"
+      ],
+      [
+        "doresscale",
+        "( \"off\" )"
+      ],
+      [
+        "resscale",
+        "( 1 )"
+      ],
+      [
+        "resamplesdf",
+        "( \"off\" )"
+      ],
+      [
+        "sdfscale",
+        "( 2 )"
+      ],
+      [
+        "fogisovalue",
+        "( 0.5 )"
+      ],
+      [
+        "amplitude_mode",
+        "( \"on\" )"
+      ],
+      [
+        "amplitude_atten",
+        "( 0.35 )"
+      ],
+      [
+        "elementsize_mode",
+        "( \"on\" )"
+      ],
+      [
+        "elementsize_atten",
+        "( 0.35 )"
+      ],
+      [
+        "nnoises_mode",
+        "( \"on\" )"
+      ],
+      [
+        "nnoises_atten",
+        "( 1 )"
+      ],
+      [
+        "worleyblend_mode",
+        "( \"off\" )"
+      ],
+      [
+        "worleyblend_atten",
+        "( 0.75 )"
+      ],
+      [
+        "worleyerosion_mode",
+        "( \"off\" )"
+      ],
+      [
+        "worleyerosion_atten",
+        "( 0.75 )"
+      ],
+      [
+        "bias_mode",
+        "( \"on\" )"
+      ],
+      [
+        "bias_atten",
+        "( 1 )"
+      ],
+      [
+        "gain_mode",
+        "( \"on\" )"
+      ],
+      [
+        "gain_atten",
+        "( 1 )"
+      ],
+      [
+        "gamma_mode",
+        "( \"on\" )"
+      ],
+      [
+        "gamma_atten",
+        "( 0.35 )"
+      ],
+      [
+        "contrast_mode",
+        "( \"on\" )"
+      ],
+      [
+        "contrast_atten",
+        "( 1 )"
+      ],
+      [
+        "oct_mode",
+        "( \"on\" )"
+      ],
+      [
+        "oct_atten",
+        "( 1 )"
+      ],
+      [
+        "rough_mode",
+        "( \"on\" )"
+      ],
+      [
+        "rough_atten",
+        "( 1 )"
+      ],
+      [
+        "distort_mode",
+        "( \"on\" )"
+      ],
+      [
+        "distort_atten",
+        "( 1 )"
+      ],
+      [
+        "droop_mode",
+        "( \"on\" )"
+      ],
+      [
+        "droop_atten",
+        "( 1 )"
+      ],
+      [
+        "stretch_mode",
+        "( \"on\" )"
+      ],
+      [
+        "stretch_atten",
+        "( 1 1 1 )"
+      ],
+      [
+        "restposbias_mode",
+        "( \"on\" )"
+      ],
+      [
+        "restposbias_atten",
+        "( 1 )"
+      ],
+      [
+        "upvectorbias_mode",
+        "( \"on\" )"
+      ],
+      [
+        "upvectorbias_atten",
+        "( 0.35 )"
+      ],
+      [
+        "resscale_mode",
+        "( \"on\" )"
+      ],
+      [
+        "resscale_atten",
+        "( 0.9 )"
+      ],
+      [
+        "density_volumename",
+        "( density )"
+      ],
+      [
+        "mask_volumename",
+        "( mask )"
+      ]
+    ]
+  },
+  {
+    "name": "cloudadjustdensityprofile3",
+    "inputs": [
+      "cloudbillowynoise3"
+    ],
+    "at": [
+      0,
+      9
+    ],
+    "parameters": [
+      [
+        "volvis",
+        "( \"on\" )"
+      ],
+      [
+        "plane",
+        "( \"xy\" )"
+      ],
+      [
+        "planeoffset",
+        "( 0 )"
+      ],
+      [
+        "guiderange",
+        "( 0 1 )"
+      ],
+      [
+        "density_guiderange_computerange",
+        "( 0 )"
+      ],
+      [
+        "edge_thickness",
+        "( 1 )"
+      ],
+      [
+        "doedge_density",
+        "( \"off\" )"
+      ],
+      [
+        "edge_density",
+        "( 1 )"
+      ],
+      [
+        "edge_falloff",
+        "( 0.5 )"
+      ],
+      [
+        "dointernal_density",
+        "( \"on\" )"
+      ],
+      [
+        "internal_density",
+        "( 0.5 )"
+      ],
+      [
+        "density_volumename",
+        "( density )"
+      ]
+    ]
+  },
+  {
+    "name": "cloudclip1",
+    "inputs": [
+      "cloudadjustdensityprofile3"
+    ],
+    "at": [
+      0,
+      10
+    ],
+    "parameters": [
+      [
+        "usemask",
+        "( \"on\" )"
+      ],
+      [
+        "invertmask",
+        "( \"off\" )"
+      ],
+      [
+        "negate",
+        "( \"off\" )"
+      ],
+      [
+        "origin",
+        "( 0 0 0 )"
+      ],
+      [
+        "dir",
+        "( 0 1 0 )"
+      ],
+      [
+        "dist",
+        "( 0 )"
+      ],
+      [
+        "donoise",
+        "( \"on\" )"
+      ],
+      [
+        "basis",
+        "( \"simplex\" )"
+      ],
+      [
+        "amp",
+        "( 1 )"
+      ],
+      [
+        "elementsize",
+        "( 3 )"
+      ],
+      [
+        "elementsizetype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "elementscale",
+        "( 1 1 1 )"
+      ],
+      [
+        "offset",
+        "( 0 )"
+      ],
+      [
+        "offsettype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "offsetv",
+        "( 0 0 0 )"
+      ],
+      [
+        "restposbias",
+        "( 1 )"
+      ],
+      [
+        "doworleydetails",
+        "( \"off\" )"
+      ],
+      [
+        "worleyblend",
+        "( 0.393 )"
+      ],
+      [
+        "worleyerosion",
+        "( 0.5 )"
+      ],
+      [
+        "worleyelementsizescale",
+        "( 1 )"
+      ],
+      [
+        "dobias",
+        "( \"off\" )"
+      ],
+      [
+        "bias",
+        "( 0.5 )"
+      ],
+      [
+        "dogain",
+        "( \"off\" )"
+      ],
+      [
+        "gain",
+        "( 0.5 )"
+      ],
+      [
+        "dogamma",
+        "( \"off\" )"
+      ],
+      [
+        "gamma",
+        "( 2.2 )"
+      ],
+      [
+        "docontrast",
+        "( \"on\" )"
+      ],
+      [
+        "contrast",
+        "( 1 )"
+      ],
+      [
+        "invert",
+        "( \"on\" )"
+      ],
+      [
+        "oct",
+        "( 8 )"
+      ],
+      [
+        "lac",
+        "( 2.01234 )"
+      ],
+      [
+        "rough",
+        "( 0.55 )"
+      ],
+      [
+        "distort",
+        "( 1 )"
+      ],
+      [
+        "stretch",
+        "( 1 1 1 )"
+      ],
+      [
+        "dodroop",
+        "( \"on\" )"
+      ],
+      [
+        "droop",
+        "( 8 )"
+      ],
+      [
+        "droopdir",
+        "( 1 0 0 )"
+      ],
+      [
+        "dofold",
+        "( \"off\" )"
+      ],
+      [
+        "doedgedensity",
+        "( \"off\" )"
+      ],
+      [
+        "edgethickness",
+        "( 1 )"
+      ],
+      [
+        "edgedensityusecontrol",
+        "( \"off\" )"
+      ],
+      [
+        "edgedensityramp",
+        "( 2 )"
+      ],
+      [
+        "createclipmask",
+        "( \"on\" )"
+      ],
+      [
+        "clipmaskrange",
+        "( 0 1 )"
+      ],
+      [
+        "clipmaskvis",
+        "( \"VIEW_visualization\" )"
+      ],
+      [
+        "clipmaskusecontrol",
+        "( \"off\" )"
+      ],
+      [
+        "clipmaskramp",
+        "( 2 )"
+      ],
+      [
+        "maxpad",
+        "( 0 0 0 )"
+      ],
+      [
+        "minpad",
+        "( 0 0 0 )"
+      ],
+      [
+        "density_volumename",
+        "( density )"
+      ],
+      [
+        "mask_volumename",
+        "( mask )"
+      ],
+      [
+        "clipmaskname",
+        "( mask )"
+      ],
+      [
+        "edgedensityramp1pos",
+        "( 0 )"
+      ],
+      [
+        "edgedensityramp1value",
+        "( 0 )"
+      ],
+      [
+        "edgedensityramp1interp",
+        "( \"linear\" )"
+      ],
+      [
+        "edgedensityramp2pos",
+        "( 1 )"
+      ],
+      [
+        "edgedensityramp2value",
+        "( 1 )"
+      ],
+      [
+        "edgedensityramp2interp",
+        "( \"linear\" )"
+      ],
+      [
+        "clipmaskramp1pos",
+        "( 0 )"
+      ],
+      [
+        "clipmaskramp1value",
+        "( 0 )"
+      ],
+      [
+        "clipmaskramp1interp",
+        "( \"linear\" )"
+      ],
+      [
+        "clipmaskramp2pos",
+        "( 1 )"
+      ],
+      [
+        "clipmaskramp2value",
+        "( 1 )"
+      ],
+      [
+        "clipmaskramp2interp",
+        "( \"linear\" )"
+      ]
+    ]
+  },
+  {
+    "name": "cloudclip2",
+    "inputs": [
+      "cloudclip1"
+    ],
+    "at": [
+      1,
+      10
+    ],
+    "parameters": [
+      [
+        "usemask",
+        "( \"off\" )"
+      ],
+      [
+        "invertmask",
+        "( \"off\" )"
+      ],
+      [
+        "negate",
+        "( \"on\" )"
+      ],
+      [
+        "origin",
+        "( 0 0 0 )"
+      ],
+      [
+        "dir",
+        "( 0 1 0 )"
+      ],
+      [
+        "dist",
+        "( 1 )"
+      ],
+      [
+        "donoise",
+        "( \"on\" )"
+      ],
+      [
+        "basis",
+        "( \"simplex\" )"
+      ],
+      [
+        "amp",
+        "( 3 )"
+      ],
+      [
+        "elementsize",
+        "( 5 )"
+      ],
+      [
+        "elementsizetype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "elementscale",
+        "( 1 1 1 )"
+      ],
+      [
+        "offset",
+        "( 15 )"
+      ],
+      [
+        "offsettype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "offsetv",
+        "( 0 0 0 )"
+      ],
+      [
+        "restposbias",
+        "( 1 )"
+      ],
+      [
+        "doworleydetails",
+        "( \"off\" )"
+      ],
+      [
+        "worleyblend",
+        "( 0.393 )"
+      ],
+      [
+        "worleyerosion",
+        "( 0.5 )"
+      ],
+      [
+        "worleyelementsizescale",
+        "( 1 )"
+      ],
+      [
+        "dobias",
+        "( \"off\" )"
+      ],
+      [
+        "bias",
+        "( 0.5 )"
+      ],
+      [
+        "dogain",
+        "( \"off\" )"
+      ],
+      [
+        "gain",
+        "( 0.5 )"
+      ],
+      [
+        "dogamma",
+        "( \"on\" )"
+      ],
+      [
+        "gamma",
+        "( 2.2 )"
+      ],
+      [
+        "docontrast",
+        "( \"off\" )"
+      ],
+      [
+        "contrast",
+        "( 0 )"
+      ],
+      [
+        "invert",
+        "( \"off\" )"
+      ],
+      [
+        "oct",
+        "( 8 )"
+      ],
+      [
+        "lac",
+        "( 2.01234 )"
+      ],
+      [
+        "rough",
+        "( 0.6 )"
+      ],
+      [
+        "distort",
+        "( 1 )"
+      ],
+      [
+        "stretch",
+        "( 1 1 1 )"
+      ],
+      [
+        "dodroop",
+        "( \"off\" )"
+      ],
+      [
+        "droop",
+        "( 5 )"
+      ],
+      [
+        "droopdir",
+        "( 1 0 0 )"
+      ],
+      [
+        "dofold",
+        "( \"off\" )"
+      ],
+      [
+        "doedgedensity",
+        "( \"off\" )"
+      ],
+      [
+        "edgethickness",
+        "( 1 )"
+      ],
+      [
+        "edgedensityusecontrol",
+        "( \"off\" )"
+      ],
+      [
+        "edgedensityramp",
+        "( 2 )"
+      ],
+      [
+        "createclipmask",
+        "( \"on\" )"
+      ],
+      [
+        "clipmaskrange",
+        "( 0 1 )"
+      ],
+      [
+        "clipmaskvis",
+        "( \"VIEW_visualization\" )"
+      ],
+      [
+        "clipmaskusecontrol",
+        "( \"on\" )"
+      ],
+      [
+        "clipmaskramp",
+        "( 2 )"
+      ],
+      [
+        "maxpad",
+        "( 10 0 10 )"
+      ],
+      [
+        "minpad",
+        "( 10 5 10 )"
+      ],
+      [
+        "density_volumename",
+        "( density )"
+      ],
+      [
+        "mask_volumename",
+        "( mask )"
+      ],
+      [
+        "clipmaskname",
+        "( mask )"
+      ],
+      [
+        "edgedensityramp1pos",
+        "( 0 )"
+      ],
+      [
+        "edgedensityramp1value",
+        "( 0 )"
+      ],
+      [
+        "edgedensityramp1interp",
+        "( \"linear\" )"
+      ],
+      [
+        "edgedensityramp2pos",
+        "( 1 )"
+      ],
+      [
+        "edgedensityramp2value",
+        "( 1 )"
+      ],
+      [
+        "edgedensityramp2interp",
+        "( \"linear\" )"
+      ],
+      [
+        "clipmaskramp1pos",
+        "( 0 )"
+      ],
+      [
+        "clipmaskramp1value",
+        "( 0 )"
+      ],
+      [
+        "clipmaskramp1interp",
+        "( \"linear\" )"
+      ],
+      [
+        "clipmaskramp2pos",
+        "( 1 )"
+      ],
+      [
+        "clipmaskramp2value",
+        "( 1 )"
+      ],
+      [
+        "clipmaskramp2interp",
+        "( \"linear\" )"
+      ]
+    ]
+  },
+  {
+    "name": "vdbactivate4",
+    "inputs": [
+      "cloudclip2"
+    ],
+    "at": [
+      1,
+      9
+    ],
+    "parameters": [
+      [
+        "group",
+        "( @name=density )"
+      ],
+      [
+        "operation",
+        "( \"union\" )"
+      ],
+      [
+        "setvalue",
+        "( \"off\" )"
+      ],
+      [
+        "value",
+        "( 1 )"
+      ],
+      [
+        "regiontype",
+        "( 2 2 2 2 2 2 )"
+      ],
+      [
+        "center",
+        "( 0 0 0 )"
+      ],
+      [
+        "size",
+        "( 0 0 0 )"
+      ],
+      [
+        "min",
+        "( 0 0 0 )"
+      ],
+      [
+        "max",
+        "( 0 0 0 )"
+      ],
+      [
+        "expand",
+        "( 1 )"
+      ],
+      [
+        "expanddist",
+        "( 7 )"
+      ],
+      [
+        "expansionpattern",
+        "( face )"
+      ],
+      [
+        "boundgroup",
+        "( \"\" )"
+      ],
+      [
+        "usevdb",
+        "( \"off\" )"
+      ],
+      [
+        "usehull",
+        "( \"off\" )"
+      ],
+      [
+        "boundptgroup",
+        "( \"\" )"
+      ],
+      [
+        "voxeloffset",
+        "( 0 )"
+      ],
+      [
+        "worldoffset",
+        "( 0 )"
+      ],
+      [
+        "bgtolerance",
+        "( 0 )"
+      ],
+      [
+        "prune",
+        "( \"on\" )"
+      ],
+      [
+        "tolerance",
+        "( 0 )"
+      ]
+    ]
+  },
+  {
+    "name": "volumenoisefog1",
+    "inputs": [
+      "vdbactivate4"
+    ],
+    "at": [
+      1,
+      8
+    ],
+    "parameters": [
+      [
+        "usealphamask",
+        "( \"on\" )"
+      ],
+      [
+        "maskweight",
+        "( 1 )"
+      ],
+      [
+        "invertmask",
+        "( \"off\" )"
+      ],
+      [
+        "maskvolumename",
+        "( mask )"
+      ],
+      [
+        "vol",
+        "( density )"
+      ],
+      [
+        "volvis",
+        "( \"VIEW_visualization\" )"
+      ],
+      [
+        "operation",
+        "( \"mult\" )"
+      ],
+      [
+        "rangemethod",
+        "( \"minmax\" )"
+      ],
+      [
+        "amplitude",
+        "( 2 )"
+      ],
+      [
+        "minvalue",
+        "( -1 )"
+      ],
+      [
+        "maxvalue",
+        "( 5 )"
+      ],
+      [
+        "midvalue",
+        "( 0 )"
+      ],
+      [
+        "rangevalue",
+        "( 1 )"
+      ],
+      [
+        "outputraw",
+        "( \"on\" )"
+      ],
+      [
+        "enableremap",
+        "( \"off\" )"
+      ],
+      [
+        "remapramp",
+        "( 2 )"
+      ],
+      [
+        "dobias",
+        "( \"off\" )"
+      ],
+      [
+        "bias",
+        "( 0.5 )"
+      ],
+      [
+        "dogain",
+        "( \"off\" )"
+      ],
+      [
+        "gain",
+        "( 0.5 )"
+      ],
+      [
+        "dogamma",
+        "( \"off\" )"
+      ],
+      [
+        "gamma",
+        "( 2.2 )"
+      ],
+      [
+        "docontrast",
+        "( \"off\" )"
+      ],
+      [
+        "contrast",
+        "( 0 )"
+      ],
+      [
+        "donoiseclampmin",
+        "( \"off\" )"
+      ],
+      [
+        "noiseclampminvalue",
+        "( 0 )"
+      ],
+      [
+        "donoiseclampmax",
+        "( \"off\" )"
+      ],
+      [
+        "noiseclampmaxvalue",
+        "( 1 )"
+      ],
+      [
+        "doblend",
+        "( \"off\" )"
+      ],
+      [
+        "blendweight",
+        "( 1 )"
+      ],
+      [
+        "blendmode",
+        "( \"value\" )"
+      ],
+      [
+        "blendvol",
+        "( mask )"
+      ],
+      [
+        "cc_fold",
+        "( \"on\" )"
+      ],
+      [
+        "cc_inv",
+        "( \"on\" )"
+      ],
+      [
+        "basis",
+        "( \"simplex\" )"
+      ],
+      [
+        "elementsize",
+        "( 2 )"
+      ],
+      [
+        "elementsizetype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "elementscale",
+        "( 1 1 1 )"
+      ],
+      [
+        "pwelementscale",
+        "( 0.75 )"
+      ],
+      [
+        "offset",
+        "( 0 )"
+      ],
+      [
+        "offsettype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "offsetv",
+        "( 0 0 0 )"
+      ],
+      [
+        "shiftoffset",
+        "( \"off\" )"
+      ],
+      [
+        "usenoiseexpression",
+        "( \"off\" )"
+      ],
+      [
+        "noiseexpression",
+        "( \"// Parameters to modify:"
+      ],
+      [
+        "vex_cwdpath",
+        "( . )"
+      ],
+      [
+        "animated",
+        "( \"off\" )"
+      ],
+      [
+        "pulseduration",
+        "( 1 )"
+      ],
+      [
+        "fractal",
+        "( \"fBm\" )"
+      ],
+      [
+        "oct",
+        "( 8 )"
+      ],
+      [
+        "lac",
+        "( 2.01234 )"
+      ],
+      [
+        "rough",
+        "( 0.5 )"
+      ],
+      [
+        "disp",
+        "( 0 )"
+      ],
+      [
+        "dispesize",
+        "( 1 )"
+      ],
+      [
+        "gflow",
+        "( 0 )"
+      ],
+      [
+        "flowrot",
+        "( 0 )"
+      ],
+      [
+        "accuml",
+        "( \"off\" )"
+      ],
+      [
+        "accumg",
+        "( \"off\" )"
+      ],
+      [
+        "distort",
+        "( 1 )"
+      ],
+      [
+        "stretch",
+        "( 1 1 1 )"
+      ],
+      [
+        "dodroop",
+        "( \"off\" )"
+      ],
+      [
+        "droop",
+        "( 0 )"
+      ],
+      [
+        "droopdir",
+        "( 1 0 0 )"
+      ],
+      [
+        "dofold",
+        "( \"off\" )"
+      ],
+      [
+        "doworleydetails",
+        "( \"off\" )"
+      ],
+      [
+        "worleyblend",
+        "( 1 )"
+      ],
+      [
+        "worleyerosion",
+        "( 0.5 )"
+      ],
+      [
+        "worleyelementsizescale",
+        "( 2 )"
+      ],
+      [
+        "doclampmin",
+        "( \"off\" )"
+      ],
+      [
+        "clampminvalue",
+        "( 0 )"
+      ],
+      [
+        "doclampmax",
+        "( \"off\" )"
+      ],
+      [
+        "clampmaxvalue",
+        "( 1 )"
+      ],
+      [
+        "remapramp1pos",
+        "( 0 )"
+      ],
+      [
+        "remapramp1value",
+        "( 0 )"
+      ],
+      [
+        "remapramp1interp",
+        "( \"linear\" )"
+      ],
+      [
+        "remapramp2pos",
+        "( 1 )"
+      ],
+      [
+        "remapramp2value",
+        "( 1 )"
+      ],
+      [
+        "remapramp2interp",
+        "( \"linear\" )"
+      ]
+    ]
+  },
+  {
+    "name": "cloudwispynoise1",
+    "inputs": [
+      "volumenoisefog1",
+      "vdbfrompolygons2",
+      "cloudclip2"
+    ],
+    "at": [
+      1,
+      7
+    ],
+    "parameters": [
+      [
+        "usemask",
+        "( \"on\" )"
+      ],
+      [
+        "maskweight",
+        "( 1 )"
+      ],
+      [
+        "invertmask",
+        "( \"off\" )"
+      ],
+      [
+        "doiter",
+        "( \"on\" )"
+      ],
+      [
+        "niters",
+        "( 1 )"
+      ],
+      [
+        "continoussource",
+        "( \"on\" )"
+      ],
+      [
+        "substeps",
+        "( 6 )"
+      ],
+      [
+        "enablevis",
+        "( \"off\" )"
+      ],
+      [
+        "shading",
+        "( \"occlusion\" )"
+      ],
+      [
+        "densityscale",
+        "( 10 )"
+      ],
+      [
+        "ambientshadows",
+        "( 1 )"
+      ],
+      [
+        "ambientexposed",
+        "( 0.15 0.2 0.25 )"
+      ],
+      [
+        "ambientoccluded",
+        "( 0.9 1 1.1 )"
+      ],
+      [
+        "noisetype",
+        "( aaflow )"
+      ],
+      [
+        "amplitude",
+        "( 25 )"
+      ],
+      [
+        "amplitudetype",
+        "( 1 )"
+      ],
+      [
+        "componentscope",
+        "( 111 )"
+      ],
+      [
+        "amplitudescale",
+        "( 1 0.35 1 )"
+      ],
+      [
+        "elementsize",
+        "( 2 )"
+      ],
+      [
+        "elementsizetype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "elementscale",
+        "( 1 1 1 )"
+      ],
+      [
+        "offset",
+        "( 0 )"
+      ],
+      [
+        "offsettype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "offsetv",
+        "( 0 0 0 )"
+      ],
+      [
+        "oct",
+        "( 8 )"
+      ],
+      [
+        "rough",
+        "( 0.5 )"
+      ],
+      [
+        "h",
+        "( 0.0001 )"
+      ],
+      [
+        "animated",
+        "( \"off\" )"
+      ],
+      [
+        "pulseduration",
+        "( 0.1 )"
+      ],
+      [
+        "advectnoise",
+        "( \"off\" )"
+      ],
+      [
+        "advect_noisetype",
+        "( snoise )"
+      ],
+      [
+        "advect_amplitude",
+        "( 1 )"
+      ],
+      [
+        "advect_amplitudetype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "advect_amplitudescale",
+        "( 1 1 1 )"
+      ],
+      [
+        "advect_elementsize",
+        "( 2 )"
+      ],
+      [
+        "advect_elementsizetype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "advect_elementscale",
+        "( 1 1 1 )"
+      ],
+      [
+        "advect_offset",
+        "( 0 )"
+      ],
+      [
+        "advect_offsettype",
+        "( \"BUTTONS_decompose_transforms\" )"
+      ],
+      [
+        "advect_offsetv",
+        "( 0 0 0 )"
+      ],
+      [
+        "advect_oct",
+        "( 6 )"
+      ],
+      [
+        "advect_rough",
+        "( 0.5 )"
+      ],
+      [
+        "addwind",
+        "( \"on\" )"
+      ],
+      [
+        "windstrength",
+        "( 0.35 )"
+      ],
+      [
+        "winddir",
+        "( 1 0 0 )"
+      ],
+      [
+        "wind_dosurfdistscale",
+        "( \"on\" )"
+      ],
+      [
+        "wind_surfdistmin",
+        "( 0 )"
+      ],
+      [
+        "wind_surfdistmax",
+        "( 1 )"
+      ],
+      [
+        "wind_usesurfdistcontrolramp",
+        "( \"off\" )"
+      ],
+      [
+        "wind_surfdistcontrolramp",
+        "( 2 )"
+      ],
+      [
+        "reflectvel",
+        "( \"off\" )"
+      ],
+      [
+        "reflectdistmin",
+        "( 0 )"
+      ],
+      [
+        "reflectdistmax",
+        "( 1 )"
+      ],
+      [
+        "usereflectdistcontrolramp",
+        "( \"off\" )"
+      ],
+      [
+        "reflectdistcontrolramp",
+        "( 2 )"
+      ],
+      [
+        "dosurfdistscale",
+        "( \"off\" )"
+      ],
+      [
+        "surfdistmin",
+        "( -0.1 )"
+      ],
+      [
+        "surfdistmax",
+        "( 0 )"
+      ],
+      [
+        "usesurfdistcontrolramp",
+        "( \"off\" )"
+      ],
+      [
+        "surfdistcontrolramp",
+        "( 2 )"
+      ],
+      [
+        "doboundscale",
+        "( \"off\" )"
+      ],
+      [
+        "boundidx",
+        "( \"1\" )"
+      ],
+      [
+        "boundmin",
+        "( 0 )"
+      ],
+      [
+        "boundmax",
+        "( 1 )"
+      ],
+      [
+        "useboundcontrolramp",
+        "( \"off\" )"
+      ],
+      [
+        "boundcontrolramp",
+        "( 2 )"
+      ],
+      [
+        "dodensityscale",
+        "( \"off\" )"
+      ],
+      [
+        "densityscalemin",
+        "( 0 )"
+      ],
+      [
+        "densityscalemax",
+        "( 1 )"
+      ],
+      [
+        "usedensityscalecontrolramp",
+        "( \"off\" )"
+      ],
+      [
+        "densityscaleramp",
+        "( 2 )"
+      ],
+      [
+        "density_volumename",
+        "( density )"
+      ],
+      [
+        "surf_volumename",
+        "( surface )"
+      ],
+      [
+        "mask_volumename",
+        "( mask )"
+      ],
+      [
+        "wind_surfdistcontrolramp1pos",
+        "( 0 )"
+      ],
+      [
+        "wind_surfdistcontrolramp1value",
+        "( 0 )"
+      ],
+      [
+        "wind_surfdistcontrolramp1interp",
+        "( \"linear\" )"
+      ],
+      [
+        "wind_surfdistcontrolramp2pos",
+        "( 1 )"
+      ],
+      [
+        "wind_surfdistcontrolramp2value",
+        "( 1 )"
+      ],
+      [
+        "wind_surfdistcontrolramp2interp",
+        "( \"linear\" )"
+      ],
+      [
+        "reflectdistcontrolramp1pos",
+        "( 0 )"
+      ],
+      [
+        "reflectdistcontrolramp1value",
+        "( 1 )"
+      ],
+      [
+        "reflectdistcontrolramp1interp",
+        "( \"linear\" )"
+      ],
+      [
+        "reflectdistcontrolramp2pos",
+        "( 1 )"
+      ],
+      [
+        "reflectdistcontrolramp2value",
+        "( 0 )"
+      ],
+      [
+        "reflectdistcontrolramp2interp",
+        "( \"linear\" )"
+      ],
+      [
+        "surfdistcontrolramp1pos",
+        "( 0 )"
+      ],
+      [
+        "surfdistcontrolramp1value",
+        "( 0 )"
+      ],
+      [
+        "surfdistcontrolramp1interp",
+        "( \"linear\" )"
+      ],
+      [
+        "surfdistcontrolramp2pos",
+        "( 1 )"
+      ],
+      [
+        "surfdistcontrolramp2value",
+        "( 1 )"
+      ],
+      [
+        "surfdistcontrolramp2interp",
+        "( \"linear\" )"
+      ],
+      [
+        "boundcontrolramp1pos",
+        "( 0 )"
+      ],
+      [
+        "boundcontrolramp1value",
+        "( 0 )"
+      ],
+      [
+        "boundcontrolramp1interp",
+        "( \"linear\" )"
+      ],
+      [
+        "boundcontrolramp2pos",
+        "( 1 )"
+      ],
+      [
+        "boundcontrolramp2value",
+        "( 1 )"
+      ],
+      [
+        "boundcontrolramp2interp",
+        "( \"linear\" )"
+      ],
+      [
+        "densityscaleramp1pos",
+        "( 0 )"
+      ],
+      [
+        "densityscaleramp1value",
+        "( 0 )"
+      ],
+      [
+        "densityscaleramp1interp",
+        "( \"linear\" )"
+      ],
+      [
+        "densityscaleramp2pos",
+        "( 1 )"
+      ],
+      [
+        "densityscaleramp2value",
+        "( 1 )"
+      ],
+      [
+        "densityscaleramp2interp",
+        "( \"linear\" )"
+      ]
+    ]
+  },
+  {
+    "name": "volumewrangle2",
+    "inputs": [
+      "cloudwispynoise1"
+    ],
+    "at": [
+      1,
+      6
+    ],
+    "parameters": [
+      [
+        "group",
+        "( \"\" )"
+      ],
+      [
+        "bindeach",
+        "( \"off\" )"
+      ],
+      [
+        "snippet",
+        "( \"f@density *= 2;\" )"
+      ],
+      [
+        "exportlist",
+        "( * )"
+      ],
+      [
+        "vex_strict",
+        "( \"off\" )"
+      ],
+      [
+        "autobind",
+        "( \"on\" )"
+      ],
+      [
+        "bindings",
+        "( 0 )"
+      ],
+      [
+        "vex_geometrygenerator",
+        "( \"off\" )"
+      ],
+      [
+        "vdb_signedflood",
+        "( \"on\" )"
+      ],
+      [
+        "vex_cwdpath",
+        "( . )"
+      ],
+      [
+        "vex_outputmask",
+        "( * )"
+      ],
+      [
+        "vex_precision",
+        "( auto )"
+      ]
+    ]
+  },
+  {
+    "name": "vdbcombine4",
+    "inputs": [
+      "volumewrangle2",
+      "cloudclip2"
+    ],
+    "at": [
+      1,
+      5
+    ],
+    "parameters": [
+      [
+        "agroup",
+        "( @name=density )"
+      ],
+      [
+        "bgroup",
+        "( @name=density )"
+      ],
+      [
+        "collation",
+        "( pairs )"
+      ],
+      [
+        "operation",
+        "( \"maximum\" )"
+      ],
+      [
+        "amult",
+        "( 1 )"
+      ],
+      [
+        "bmult",
+        "( 1 )"
+      ],
+      [
+        "resample",
+        "( \"btoa\" )"
+      ],
+      [
+        "resampleinterp",
+        "( \"linear\" )"
+      ],
+      [
+        "deactivate",
+        "( \"off\" )"
+      ],
+      [
+        "bgtolerance",
+        "( 0 )"
+      ],
+      [
+        "prunedegenerate",
+        "( \"off\" )"
+      ],
+      [
+        "prune",
+        "( \"on\" )"
+      ],
+      [
+        "tolerance",
+        "( 0 )"
+      ],
+      [
+        "flood",
+        "( \"off\" )"
+      ]
+    ]
+  },
+  {
+    "name": "volumeslice4",
+    "inputs": [
+      "vdbcombine4"
+    ],
+    "at": [
+      1,
+      4
+    ],
+    "parameters": [
+      [
+        "group",
+        "( @name=density )"
+      ],
+      [
+        "method",
+        "( \"mesh\" )"
+      ],
+      [
+        "plane",
+        "( \"xy\" )"
+      ],
+      [
+        "planeoffset",
+        "( 0 )"
+      ],
+      [
+        "attrib",
+        "( density )"
+      ],
+      [
+        "createvarmap",
+        "( \"off\" )"
+      ],
+      [
+        "lvar",
+        "( \"\" )"
+      ],
+      [
+        "visualize",
+        "( \"on\" )"
+      ],
+      [
+        "vismode",
+        "( \"false\" )"
+      ],
+      [
+        "visrange",
+        "( 0 1 )"
+      ],
+      [
+        "cdramp",
+        "( 2 )"
+      ],
+      [
+        "keep",
+        "( \"off\" )"
+      ],
+      [
+        "cdramp1pos",
+        "( 0 )"
+      ],
+      [
+        "cdramp1c",
+        "( 0 0 0 )"
+      ],
+      [
+        "cdramp1interp",
+        "( \"linear\" )"
+      ],
+      [
+        "cdramp2pos",
+        "( 1 )"
+      ],
+      [
+        "cdramp2c",
+        "( 1 1 1 )"
+      ],
+      [
+        "cdramp2interp",
+        "( \"linear\" )"
+      ]
+    ]
+  },
+  {
+    "name": "HERO_CLOUD",
+    "inputs": [
+      "convertvdb2"
+    ],
+    "at": [
+      1,
+      2
+    ],
+    "parameters": [
+      [
+        "copyinput",
+        "( \"on\" )"
+      ],
+      [
+        "cacheinput",
+        "( \"off\" )"
+      ]
+    ]
+  },
+  {
+    "name": "cloud_multiscatter",
+    "inputs": [],
+    "at": [
+      1,
+      1
+    ],
+    "parameters": [
+      [
+        "pinnedprims",
+        "( \"\" )"
+      ],
+      [
+        "resolvercontextassetpath",
+        "( \"\" )"
+      ],
+      [
+        "resolvercontextstringcount",
+        "( 0 )"
+      ],
+      [
+        "variantselectioncount",
+        "( 0 )"
+      ],
+      [
+        "insertionpointdescriptor",
+        "( \"\" )"
+      ],
+      [
+        "rendergallerysource",
+        "( $HIP/galleries/pyro.ati.hero_cloud.1.1.lopnet1/rendergallery.db )"
+      ]
+    ]
+  },
+  {
+    "name": "cloud_occlusion",
+    "inputs": [],
+    "at": [
+      1,
+      0
+    ],
+    "parameters": [
+      [
+        "pinnedprims",
+        "( \"\" )"
+      ],
+      [
+        "resolvercontextassetpath",
+        "( \"\" )"
+      ],
+      [
+        "resolvercontextstringcount",
+        "( 0 )"
+      ],
+      [
+        "variantselectioncount",
+        "( 0 )"
+      ],
+      [
+        "insertionpointdescriptor",
+        "( \"\" )"
+      ],
+      [
+        "rendergallerysource",
+        "( $HIP/galleries/pyro.ati.hero_cloud.1.1.lopnet1/rendergallery.db )"
+      ]
+    ]
+  },
+  {
+    "name": "blast1",
+    "inputs": [
+      "cloudclip1"
+    ],
+    "at": [
+      2,
+      10
+    ],
+    "parameters": [
+      [
+        "group",
+        "( @name=density )"
+      ],
+      [
+        "grouptype",
+        "( \"prims\" )"
+      ],
+      [
+        "computenorms",
+        "( \"off\" )"
+      ],
+      [
+        "negate",
+        "( \"on\" )"
+      ],
+      [
+        "fillhole",
+        "( \"off\" )"
+      ],
+      [
+        "removegrp",
+        "( \"off\" )"
+      ]
+    ]
+  },
+  {
+    "name": "convertvdb6",
+    "inputs": [
+      "blast1"
+    ],
+    "at": [
+      2,
+      9
+    ],
+    "parameters": [
+      [
+        "group",
+        "( \"\" )"
+      ],
+      [
+        "conversion",
+        "( \"poly\" )"
+      ],
+      [
+        "vdbclass",
+        "( \"none\" )"
+      ],
+      [
+        "vdbtype",
+        "( none )"
+      ],
+      [
+        "vdbprecision",
+        "( none )"
+      ],
+      [
+        "splitdisjointvolumes",
+        "( \"off\" )"
+      ],
+      [
+        "isovalue",
+        "( 0.001 )"
+      ],
+      [
+        "fogisovalue",
+        "( 0.5 )"
+      ],
+      [
+        "adaptivity",
+        "( 0 )"
+      ],
+      [
+        "computenormals",
+        "( \"off\" )"
+      ],
+      [
+        "internaladaptivity",
+        "( 0 )"
+      ],
+      [
+        "transferattributes",
+        "( \"off\" )"
+      ],
+      [
+        "sharpenfeatures",
+        "( \"off\" )"
+      ],
+      [
+        "edgetolerance",
+        "( 0.5 )"
+      ],
+      [
+        "surfacegroup",
+        "( surface_polygons )"
+      ],
+      [
+        "interiorgroup",
+        "( interior_polygons )"
+      ],
+      [
+        "seamlinegroup",
+        "( seam_polygons )"
+      ],
+      [
+        "seampoints",
+        "( seam_points )"
+      ],
+      [
+        "surfacemask",
+        "( \"on\" )"
+      ],
+      [
+        "surfacemaskname",
+        "( \"\" )"
+      ],
+      [
+        "surfacemaskoffset",
+        "( 0 )"
+      ],
+      [
+        "invertmask",
+        "( \"off\" )"
+      ],
+      [
+        "adaptivityfield",
+        "( \"off\" )"
+      ],
+      [
+        "adaptivityfieldname",
+        "( \"\" )"
+      ],
+      [
+        "prune",
+        "( \"on\" )"
+      ],
+      [
+        "tolerance",
+        "( 0 )"
+      ],
+      [
+        "flood",
+        "( \"on\" )"
+      ],
+      [
+        "activateinsidesdf",
+        "( \"on\" )"
+      ]
+    ]
+  },
+  {
+    "name": "vdbfrompolygons2",
+    "inputs": [
+      "convertvdb6",
+      "blast1"
+    ],
+    "at": [
+      2,
+      8
+    ],
+    "parameters": [
+      [
+        "voxelsize",
+        "( 0.1 )"
+      ],
+      [
+        "group",
+        "( \"\" )"
+      ],
+      [
+        "builddistance",
+        "( \"on\" )"
+      ],
+      [
+        "distancename",
+        "( surface )"
+      ],
+      [
+        "buildfog",
+        "( \"off\" )"
+      ],
+      [
+        "fogname",
+        "( density )"
+      ],
+      [
+        "useworldspaceunits",
+        "( \"off\" )"
+      ],
+      [
+        "exteriorbandvoxels",
+        "( 120 )"
+      ],
+      [
+        "interiorbandvoxels",
+        "( 3 )"
+      ],
+      [
+        "exteriorband",
+        "( 1 )"
+      ],
+      [
+        "interiorband",
+        "( 1 )"
+      ],
+      [
+        "fillinterior",
+        "( \"on\" )"
+      ],
+      [
+        "unsigneddist",
+        "( \"off\" )"
+      ],
+      [
+        "preserveholes",
+        "( \"off\" )"
+      ],
+      [
+        "numattrib",
+        "( 0 )"
+      ]
+    ]
+  },
+  {
+    "name": "blast2",
+    "inputs": [
+      "vdbcombine4"
+    ],
+    "at": [
+      2,
+      5
+    ],
+    "parameters": [
+      [
+        "group",
+        "( @name=density )"
+      ],
+      [
+        "grouptype",
+        "( \"prims\" )"
+      ],
+      [
+        "computenorms",
+        "( \"off\" )"
+      ],
+      [
+        "negate",
+        "( \"on\" )"
+      ],
+      [
+        "fillhole",
+        "( \"off\" )"
+      ],
+      [
+        "removegrp",
+        "( \"off\" )"
+      ]
+    ]
+  },
+  {
+    "name": "convertvdb1",
+    "inputs": [
+      "blast2"
+    ],
+    "at": [
+      2,
+      4
+    ],
+    "parameters": [
+      [
+        "group",
+        "( \"\" )"
+      ],
+      [
+        "conversion",
+        "( \"volume\" )"
+      ],
+      [
+        "vdbclass",
+        "( \"none\" )"
+      ],
+      [
+        "vdbtype",
+        "( none )"
+      ],
+      [
+        "vdbprecision",
+        "( none )"
+      ],
+      [
+        "splitdisjointvolumes",
+        "( \"off\" )"
+      ],
+      [
+        "isovalue",
+        "( 0 )"
+      ],
+      [
+        "fogisovalue",
+        "( 0.5 )"
+      ],
+      [
+        "adaptivity",
+        "( 0 )"
+      ],
+      [
+        "computenormals",
+        "( \"off\" )"
+      ],
+      [
+        "internaladaptivity",
+        "( 0 )"
+      ],
+      [
+        "transferattributes",
+        "( \"off\" )"
+      ],
+      [
+        "sharpenfeatures",
+        "( \"off\" )"
+      ],
+      [
+        "edgetolerance",
+        "( 0.5 )"
+      ],
+      [
+        "surfacegroup",
+        "( surface_polygons )"
+      ],
+      [
+        "interiorgroup",
+        "( interior_polygons )"
+      ],
+      [
+        "seamlinegroup",
+        "( seam_polygons )"
+      ],
+      [
+        "seampoints",
+        "( seam_points )"
+      ],
+      [
+        "surfacemask",
+        "( \"on\" )"
+      ],
+      [
+        "surfacemaskname",
+        "( \"\" )"
+      ],
+      [
+        "surfacemaskoffset",
+        "( 0 )"
+      ],
+      [
+        "invertmask",
+        "( \"off\" )"
+      ],
+      [
+        "adaptivityfield",
+        "( \"off\" )"
+      ],
+      [
+        "adaptivityfieldname",
+        "( \"\" )"
+      ],
+      [
+        "prune",
+        "( \"on\" )"
+      ],
+      [
+        "tolerance",
+        "( 0 )"
+      ],
+      [
+        "flood",
+        "( \"on\" )"
+      ],
+      [
+        "activateinsidesdf",
+        "( \"on\" )"
+      ]
+    ]
+  },
+  {
+    "name": "volumeblur",
+    "inputs": [
+      "convertvdb1"
+    ],
+    "at": [
+      2,
+      3
+    ],
+    "parameters": [
+      [
+        "group",
+        "( \"\" )"
+      ],
+      [
+        "usevoxelradius",
+        "( \"off\" )"
+      ],
+      [
+        "radius",
+        "( 1 )"
+      ],
+      [
+        "voxelradius",
+        "( 1 1 1 )"
+      ],
+      [
+        "useopencl",
+        "( \"off\" )"
+      ],
+      [
+        "reduction",
+        "( \"average\" )"
+      ],
+      [
+        "passes",
+        "( 4 )"
+      ],
+      [
+        "bordertype",
+        "( \"none\" )"
+      ],
+      [
+        "borderval",
+        "( 0 )"
+      ],
+      [
+        "enableblending",
+        "( \"on\" )"
+      ],
+      [
+        "blurblend",
+        "( [ blurblend 1 ] )"
+      ],
+      [
+        "originalblend",
+        "( [ originalblend 0 ] )"
+      ],
+      [
+        "sharpenstrength",
+        "( 1 )"
+      ]
+    ]
+  },
+  {
+    "name": "convertvdb2",
+    "inputs": [
+      "volumeblur"
+    ],
+    "at": [
+      2,
+      2
+    ],
+    "parameters": [
+      [
+        "group",
+        "( \"\" )"
+      ],
+      [
+        "conversion",
+        "( \"vdb\" )"
+      ],
+      [
+        "vdbclass",
+        "( \"none\" )"
+      ],
+      [
+        "vdbtype",
+        "( none )"
+      ],
+      [
+        "vdbprecision",
+        "( none )"
+      ],
+      [
+        "splitdisjointvolumes",
+        "( \"off\" )"
+      ],
+      [
+        "isovalue",
+        "( 0 )"
+      ],
+      [
+        "fogisovalue",
+        "( 0.5 )"
+      ],
+      [
+        "adaptivity",
+        "( 0 )"
+      ],
+      [
+        "computenormals",
+        "( \"off\" )"
+      ],
+      [
+        "internaladaptivity",
+        "( 0 )"
+      ],
+      [
+        "transferattributes",
+        "( \"off\" )"
+      ],
+      [
+        "sharpenfeatures",
+        "( \"off\" )"
+      ],
+      [
+        "edgetolerance",
+        "( 0.5 )"
+      ],
+      [
+        "surfacegroup",
+        "( surface_polygons )"
+      ],
+      [
+        "interiorgroup",
+        "( interior_polygons )"
+      ],
+      [
+        "seamlinegroup",
+        "( seam_polygons )"
+      ],
+      [
+        "seampoints",
+        "( seam_points )"
+      ],
+      [
+        "surfacemask",
+        "( \"on\" )"
+      ],
+      [
+        "surfacemaskname",
+        "( \"\" )"
+      ],
+      [
+        "surfacemaskoffset",
+        "( 0 )"
+      ],
+      [
+        "invertmask",
+        "( \"off\" )"
+      ],
+      [
+        "adaptivityfield",
+        "( \"off\" )"
+      ],
+      [
+        "adaptivityfieldname",
+        "( \"\" )"
+      ],
+      [
+        "prune",
+        "( \"on\" )"
+      ],
+      [
+        "tolerance",
+        "( 0 )"
+      ],
+      [
+        "flood",
+        "( \"on\" )"
+      ],
+      [
+        "activateinsidesdf",
+        "( \"on\" )"
+      ]
+    ]
+  },
+  {
+    "name": "volumeambientocclusion1",
+    "inputs": [
+      "convertvdb2"
+    ],
+    "at": [
+      2,
+      1
+    ],
+    "parameters": [
+      [
+        "group",
+        "( \"\" )"
+      ],
+      [
+        "occlusionname",
+        "( occlusion )"
+      ],
+      [
+        "resolutionratio",
+        "( 0.5 )"
+      ],
+      [
+        "expand",
+        "( 1 )"
+      ],
+      [
+        "densityscale",
+        "( 0.015 )"
+      ],
+      [
+        "transmissioncutoff",
+        "( 0.005 )"
+      ]
+    ]
+  },
+  {
+    "name": "HERO_CLOUD_AMBIEND_OCCLUSION",
+    "inputs": [
+      "volumeambientocclusion1"
+    ],
+    "at": [
+      2,
+      0
+    ],
+    "parameters": [
+      [
+        "copyinput",
+        "( \"on\" )"
+      ],
+      [
+        "cacheinput",
+        "( \"off\" )"
+      ]
+    ]
+  }
+]

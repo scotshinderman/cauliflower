@@ -1,0 +1,36 @@
+#include "Billowy.hpp"
+#include <openvdb/tools/VolumeToMesh.h>
+#include <openvdb/tools/MeshToVolume.h>
+#include <openvdb/tree/LeafManager.h>
+#include <algorithm>
+
+namespace billowy {
+Grid::Ptr profile(const Grid& fog,bool finalPass){
+    // The input is fog, so the converter uses the explicit 0.1 isovalue. Rebuild on
+    // the original transform, including the one-voxel exterior shell.
+    std::vector<openvdb::Vec3s> vertices;
+    std::vector<openvdb::Vec3I> triangles;
+    std::vector<openvdb::Vec4I> quads;
+    openvdb::tools::volumeToMesh(fog,vertices,triangles,quads,.1);
+    if(vertices.empty())throw std::runtime_error("No density surface at 0.1");
+    const float thickness=finalPass?1.f:.5f;
+    auto surface=openvdb::tools::meshToSignedDistanceField<Grid>(
+        fog.transform(),vertices,triangles,quads,1.f,float(thickness/fog.voxelSize()[0]+5));
+    auto out=fog.deepCopy();
+    out->tree().topologyUnion(surface->tree());
+    out->tree().voxelizeActiveTiles();
+    openvdb::tree::LeafManager<Grid::TreeType> leaves(out->tree());
+    leaves.foreach([&](auto& leaf,size_t){
+        auto sdf=surface->getConstAccessor();
+        for(auto it=leaf.beginValueOn();it;++it){
+            float dist=sdf.getValue(it.getCoord());
+            float t=std::clamp((dist+thickness)/(.5f*thickness),0.f,1.f);
+            // In the second profile, retain the displaced outer fog unchanged.
+            float rim=finalPass?*it:1.f;
+            it.setValue(.5f+t*(rim-.5f));
+        }
+    });
+    out->tree().prune();
+    return out;
+}
+}

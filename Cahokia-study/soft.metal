@@ -1,0 +1,75 @@
+#include <metal_stdlib>
+using namespace metal;
+constexpr sampler linearVolume(coord::normalized,address::clamp_to_edge,filter::linear);
+struct Settings { float4 corner, span, steps; };
+float2 interval(float3 o,float3 d,float3 span) {
+    float2 t=float2(0,INFINITY);
+    for(uint a=0;a<3;++a) {
+        if(abs(d[a])<1e-8f) {
+            if(o[a]<0 || o[a]>span[a]) return float2(1,0);
+        } else {
+            float p=-o[a]/d[a], q=(span[a]-o[a])/d[a];
+            t=float2(max(t.x,min(p,q)),min(t.y,max(p,q)));
+        }
+    }
+    return t;
+}
+float phase(float mu,float g) {
+    return (1-g*g)/(4*M_PI_F*pow(1+g*g-2*g*mu,1.5f));
+}
+float sunDepth(texture3d<float> density,float3 p,float3 span,float3 sun,float step) {
+    float end=interval(p,sun,span).y,tau=0;
+    for(float l=0;l<end && tau<440;l+=step) {
+        float dl=min(step,end-l);
+        tau+=1.62*dl*density.sample(linearVolume,(p+(l+.5f*dl)*sun)/span).r;
+    }
+    return tau;
+}
+float4 march(texture3d<float> density,float3 o,float3 d,float3 sun,constant Settings &s) {
+    float3 span=s.span.xyz;
+    float2 hit=interval(o,d,span);
+    float T=1; float3 L=0;
+    float altitude=o.y/span.y;
+    float3 sky=mix(float3(.085,.108,.229),float3(.006,.028,.182),altitude);
+    
+    for(float t=hit.x;t<hit.y && T>.0001f;t+=s.steps.x) {
+        float ds=min(s.steps.x,hit.y-t);
+        float3 p=o+(t+.5f*ds)*d;
+        float sigma=1.62*density.sample(linearVolume,p/span).r;
+        if(sigma<=0) continue;
+        float tau=sunDepth(density,p,span,sun,s.steps.y);
+        float top=sunDepth(density,p,span,normalize(float3(.52,.83,.23)),s.steps.y*2);
+        float rim=sunDepth(density,p,span,normalize(float3(-.7,.15,.68)),s.steps.y*2);
+        float diffuse=.40f*exp(-tau*.009)+.35f*exp(-top*.014)+.25f*exp(-rim*.012);
+        float3 diffuseFill=float3(.052,.058,.123)+float3(.047,.050,.077)*diffuse;
+        float direct=0,weight=1,g=.877f,extinctionScale=1;
+        for(int k=0;k<4;++k) {
+            direct+=weight*phase(dot(d,sun),g)*exp(-extinctionScale*tau);
+            weight*=.8f; extinctionScale*=.28f; g*=.42f;
+        }
+        float tauSeg=sigma*ds;
+        float alpha=tauSeg<.001f ? tauSeg*(1-.5f*tauSeg) : 1-exp(-tauSeg);
+        L+=T*alpha*(float3(2.58,2.41,1.91)*direct+diffuseFill);
+        T*=exp(-sigma*ds);
+    }
+    return float4(L+T*sky,1-T);
+}
+kernel void probe(texture3d<float> density [[texture(0)]],device float4 *result [[buffer(0)]],
+                  constant Settings &s [[buffer(1)]],constant float4 *rays [[buffer(2)]],
+                  uint id [[thread_position_in_grid]]) {
+    float3 o=rays[2*id].xyz,d=rays[2*id+1].xyz;
+    float4 pixel=march(density,o,d,float3(0,0,1),s);
+    result[2*id]=pixel;
+    float2 hit=interval(o,d,s.span.xyz);
+    result[2*id+1]=float4(hit.y>hit.x ? sunDepth(density,o+hit.x*d,s.span.xyz,d,s.steps.y) : 0);
+}
+
+kernel void render(texture3d<float> density [[texture(0)]],device float4 *pixels [[buffer(0)]],
+                   constant Settings &s [[buffer(1)]],constant uint2 &size [[buffer(2)]],
+                   uint2 id [[thread_position_in_grid]]) {
+    if(any(id>=size)) return;
+    float2 xy=(float2(id)+.5f)/float2(size);
+    float3 o=float3(xy.x,1-xy.y,1.01)*s.span.xyz;
+    float3 sun=normalize(float3(-.68,.74,.24));
+    pixels[id.x+size.x*id.y]=march(density,o,float3(0,0,-1),sun,s);
+}

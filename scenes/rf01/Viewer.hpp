@@ -21,6 +21,7 @@ static constexpr double savedY = 1697.5 / 3360.;
 @property(nonatomic, strong) NSData *detail;
 @property int index;
 @property int liveWidth;
+@property BOOL bomex, compact;
 @property(nonatomic, copy) NSString *referenceDir;
 - (int)maps:(NSRect *)r;
 - (void)place:(NSPoint)p reset:(BOOL)reset;

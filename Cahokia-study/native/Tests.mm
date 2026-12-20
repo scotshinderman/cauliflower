@@ -1,0 +1,56 @@
+#import <Foundation/Foundation.h>
+#include "Cloud.hpp"
+#include <stdexcept>
+#include <iostream>
+#include <cmath>
+using namespace cloud;
+void require(bool ok){ if(!ok) throw std::runtime_error("Cahokia test failed"); }
+int main(int argc,char**argv){ @autoreleasepool {
+    Recipe r=readAssembly(CAHOKIA_DIR "/assembly.txt");
+    require(r.parts.size()==11 && r.parts[3].sx<0);
+    Recipe bad=r; bad.parts[0].rx=0;
+    bool rejected=false;
+    try {validate(bad);}catch(...){rejected=true;}
+    require(rejected);
+    Renderer gpu(CAHOKIA_DIR);
+    Grid g{32,20,16,.5};
+    for(float d:{0.f,.15f}){
+        gpu.upload({g,std::vector<float>(g.count(),d)});
+        Image img=gpu.draw({64});
+        float expected=1-std::exp(-1.62f*d*g.nz*g.spacing);
+        for(auto& color:img.pixels) require(std::abs(color[3]-expected)<.001);
+    }
+    gpu.reset();
+    require(!gpu.allocatedBytes());
+    if(argc>1) {
+        Assembly source(argv[1]);
+        auto a=source.build(r,Grid::draft());
+        auto b=source.build(r,Grid::draft());
+        require(a.density==b.density && source.hits()>0 && source.cachedBytes()<=Assembly::budget);
+        r.parts[3].enabled=false;
+        auto c=source.build(r,Grid::draft());
+        require(c.density!=a.density);
+        // Give a large piece unique identities to fill the LRU beyond its
+        // budget. Touch the newest entry and check the oldest was evicted.
+        a={}; b={}; c={};
+        r.parts.resize(1);
+        source.clearCache();
+        r.parts[0].sx=r.parts[0].sy=r.parts[0].sz=1.25;
+        for(int i=0;i<8;i++){
+            r.parts[0].name="cache-test-"+std::to_string(i);
+            source.build(r,Grid::draft());
+            std::cerr << "Residency " << (source.cachedBytes()>>20) << " MiB\n";
+            require(source.cachedBytes()<=Assembly::budget);
+        }
+        auto hits=source.hits();
+        source.build(r,Grid::draft());
+        require(source.hits()==hits+1);
+        r.parts[0].name="cache-test-0";
+        source.build(r,Grid::draft());
+        require(source.hits()==hits+1);
+        source.clearCache();
+        require(!source.cachedBytes());
+        std::cout<<"Cache hits "<<source.hits()<<"\n";
+    }
+    std::cout<<"Cahokia checks passed\n";
+} }

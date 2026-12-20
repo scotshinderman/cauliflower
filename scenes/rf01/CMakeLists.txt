@@ -31,7 +31,7 @@ endif()
 set(out "${CMAKE_CURRENT_BINARY_DIR}")
 add_custom_command(OUTPUT face.metal all.metal fine.metal
   COMMAND "${CMAKE_COMMAND}" "-Dpython=${Python3_EXECUTABLE}" -P "${CMAKE_CURRENT_SOURCE_DIR}/shaders.cmake"
-  DEPENDS generate.py pressure.metal flow.metal shaders.cmake VERBATIM)
+  DEPENDS generate.py pressure.metal bomex.metal flow.metal shaders.cmake VERBATIM)
 add_custom_target(rf01_shaders DEPENDS face.metal all.metal fine.metal)
 
 foreach(n IN ITEMS 96 192)
@@ -132,3 +132,18 @@ if(TARGET rf01_vdb)
   target_link_libraries(rf01_faces PRIVATE rf01_common rf01_vdb)
   add_dependencies(rf01 rf01_faces)
 endif()
+
+add_executable(bomex bomex.mm)
+target_compile_definitions(bomex PRIVATE RF_N=192)
+target_link_libraries(bomex PRIVATE rf01_common)
+add_dependencies(bomex rf01_shaders)
+add_dependencies(rf01 bomex)
+add_test(NAME rf01_bomex COMMAND bomex)
+add_test(NAME rf01_bomex_recording COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/test-recording.py" "$<TARGET_FILE:rf01_viewer>")
+set_tests_properties(rf01_bomex_recording PROPERTIES RUN_SERIAL TRUE TIMEOUT 240 ENVIRONMENT "BOMEX_TEST=1")
+add_executable(bomex_clouds clouds.mm)
+target_link_libraries(bomex_clouds PRIVATE rf01_common)
+add_dependencies(rf01 bomex_clouds)
+add_test(NAME rf01_bomex_calm COMMAND bomex)
+set_tests_properties(rf01_bomex_calm PROPERTIES ENVIRONMENT "BOMEX_CALM=1")

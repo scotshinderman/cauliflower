@@ -117,6 +117,8 @@
         frames = [recording mutableCopy];
         custom = NO;
         canvas.liveWidth = 0;
+        canvas.bomex = canvas.compact = NO;
+        views.hidden = !canvas.detail;
         if (views.segmentCount == 6)
             [views setEnabled:YES forSegment:5];
         progress.hidden = YES;
@@ -134,12 +136,17 @@
     progress.toolTip = [NSString
         stringWithFormat:
             @"Grid %g m, CFL %.2f, max dt %g s, ±%g K, heat %g, latent %g, top %g W/m², extra cooling %@",
-            3360. / c.width, c.cfl, c.dt, c.amplitude, c.sensible, c.latent, c.top,
+            c.dx(), c.cfl, c.dt, c.amplitude, c.sensible, c.latent, c.top,
             c.inversion ? @"on" : @"off"];
+    if (c.bomex)
+        progress.toolTip = [NSString stringWithFormat:@"BOMEX • %.1f m • CFL %.2f • max dt %g s • prescribed surface fluxes", c.dx(), c.cfl, c.dt];
     if (c.disk)
         progress.toolTip = [progress.toolTip stringByAppendingFormat:@"\nRecording to %@", c.directory];
     custom = YES;
     canvas.liveWidth = c.width;
+    canvas.bomex = c.bomex;
+    canvas.compact = NO;
+    views.hidden = !canvas.detail || c.bomex;
     if (views.segmentCount == 6)
         [views setEnabled:NO forSegment:5];
     loop.state = NSControlStateValueOff;
@@ -152,13 +159,13 @@
     progress.maxValue = c.end();
     progress.minValue = c.resume;
     progress.doubleValue = c.resume;
-    window.title = @"RF01   •   Compiling Metal…";
+    window.title = c.bomex ? @"BOMEX   •   Compiling Metal…" : @"RF01   •   Compiling Metal…";
     [views setLabel:@"Live" forSegment:2];
     views.selectedSegment = 0;
     [self selectView:nil];
     if (!playing)
         [self toggle:nil];
-    [studio beginLive:c.width];
+    [studio beginLive:c.width bomex:c.bomex compact:NO];
     frames = [NSMutableArray array];
     canvas.snapshotData = nil;
     canvas.needsDisplay = YES;
@@ -210,8 +217,8 @@
                         self->progress.doubleValue = t;
                         self->window.title = [NSString
                             stringWithFormat:
-                                @"Metal   •   %g m   •   %.1f / %d min   •   %.1f%%   •   %.1f s/frame avg",
-                                3360. / c.width, t / 60, c.minutes,
+                                @"%@   •   %.1f m   •   %.1f / %d min   •   %.1f%%   •   %.1f s/frame avg",
+                                c.bomex ? @"BOMEX" : @"RF01", c.dx(), t / 60, c.minutes,
                                 100 * (t - c.resume) / (60 * c.minutes - c.resume),
                                 30 * elapsed / (t - c.resume)];
                       });
@@ -225,11 +232,11 @@
             self->live.enabled = YES;
             self->loop.enabled = !self->config.resume && self->frames.count >= 181;
             self->live.title = self->recording.count ? @"Replay saved" : @"Run Metal…";
-            self->window.title = [NSString stringWithFormat:@"RF01   •   %@   •   %g m   •   %lu frames",
+            self->window.title = [NSString stringWithFormat:@"%@   •   %@   •   %.1f m   •   %lu frames", c.bomex ? @"BOMEX" : @"RF01",
                                                             failure             ? @"Failed"
                                                             : self->stop.load() ? @"Stopped"
                                                                                 : @"Complete",
-                                                            3360. / c.width, self->frames.count];
+                                                            c.dx(), self->frames.count];
             if (!failure && getenv("RF01_COMPLETE")) {
                 if (self->frames.count != 3 || self->progress.doubleValue != 60)
                     exit(31);
@@ -253,6 +260,51 @@
           });
       }
     });
+}
+// Publish completed frame pairs only. Density stays on disk until rendered.
+- (BOOL)openBomex:(NSString *)dir {
+    NSString *file = [dir stringByAppendingPathComponent:@"plots.bin"];
+    NSData *data = [NSData dataWithContentsOfFile:file options:NSDataReadingMappedIfSafe error:nil];
+    NSMutableArray *plots = [NSMutableArray array];
+    NSMutableDictionary *volumes = [NSMutableDictionary dictionary];
+    NSData *json = [NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:@"run.json"]];
+    id meta = json ? [NSJSONSerialization JSONObjectWithData:json options:0 error:nil] : nil;
+    if (![meta isKindOfClass:NSDictionary.class]) return NO;
+    BOOL compact = fabs([meta[@"dx_m"] doubleValue]*192 - 3200)<.1;
+    int interval = [meta[@"interval_s"] intValue];
+    int previous = -1;
+    for (NSUInteger pos = 0; pos + sizeof(Fine) <= data.length; pos += sizeof(Fine)) {
+        const auto *f = (const Fine *)((const char *)data.bytes + pos);
+        if (!std::isfinite(f->t) || f->t < 0 || f->t > 86400 || f->t != floorf(f->t) ||
+            (previous >= 0 && f->t != previous + interval))
+            return NO;
+        int t = int(f->t);
+        auto path = [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"%d.lzfse",t]];
+        if (![NSFileManager.defaultManager fileExistsAtPath:path]) break;
+        [plots addObject:[data subdataWithRange:NSMakeRange(pos,sizeof(Fine))]];
+        volumes[@(t)] = path;
+        previous = t;
+    }
+    if (!plots.count) return NO;
+    frames = plots;
+    canvas.bomex = YES;
+    canvas.compact = compact;
+    canvas.liveWidth = 192;
+    views.hidden = YES;
+    custom = YES;
+    config = RunConfig{};
+    config.bomex = true;
+    config.minutes = 360;
+    config.checkpoint = 1800;
+    [studio beginLive:192 bomex:YES compact:compact];
+    for (NSNumber *key in volumes)
+        [studio appendVolume:volumes[key] at:key.intValue];
+    window.title = [NSString stringWithFormat:@"BOMEX   •   %.1f m   •   %lu saved frames",[meta[@"dx_m"] doubleValue],frames.count];
+    loop.state = NSControlStateValueOff;
+    loop.enabled = interval == 30 && frames.count >= 181 && ((const Fine *)frames.firstObject.bytes)->t == 0;
+    if (recording.count) live.title = @"Replay saved";
+    [self show:int(frames.count/2)];
+    return YES;
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     if (getenv("RF01_RECORD_TEST")) {
@@ -383,6 +435,22 @@
     speed.toolTip = @"15 fps plays the reference at its recorded speed";
     [canvas addSubview:speed];
     [self changeRate:nil];
+    if (getenv("BOMEX_RUN")) {
+        if (![self openBomex:@(getenv("BOMEX_RUN"))]) {
+            fprintf(stderr, "Expected a BOMEX batch directory with plots.bin and liquid frames.\n");
+            exit(2);
+        }
+        if (getenv("BOMEX_PLOT")) {
+            [self show:int(frames.count-1)];
+            NSBitmapImageRep *rep = [canvas bitmapImageRepForCachingDisplayInRect:canvas.bounds];
+            [canvas cacheDisplayInRect:canvas.bounds toBitmapImageRep:rep];
+            BOOL ok = [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+                writeToFile:@(getenv("BOMEX_PLOT")) atomically:YES];
+            exit(ok ? 0 : 3);
+        }
+        [self toggle:nil];
+        return;
+    }
     if (getenv("RF01_TEST")) {
         [self testPlayback:deck];
         return;

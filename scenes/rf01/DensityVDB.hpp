@@ -3,7 +3,7 @@
 #include <vector>
 namespace density {
 struct Frame {
-    Frame(int width, int seconds, int index);
+    Frame(int width, int seconds, int index, bool bomex = false);
     ~Frame();
     void scalar(const char *name, const char *units, const float *v);
     void velocity(const float *u, const float *v, const float *w);
@@ -15,7 +15,7 @@ struct Frame {
 };
 struct Info {
     int width, seconds, index;
-    bool liquid;
+    bool liquid, bomex;
 };
 Info inspect(const char *path);
 int width(const char *path);

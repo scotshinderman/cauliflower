@@ -2,6 +2,9 @@
 #include "Checkpoint.hpp"
 @implementation RunPanel {
     NSPopUpButton *formatPicker;
+    NSSegmentedControl *cases;
+    NSTextField *domain;
+    NSMutableArray<NSTextField *> *physics;
     NSButton *disk, *choose, *clear;
     NSTextField *folder, *start, *every, *period, *estimate, *state;
     NSMutableArray<NSButton *> *fields;
@@ -63,30 +66,43 @@
 - (void)applyState:(RunConfig)c {
     initial = c;
     BOOL locked = c.restart != nil;
-    grid.enabled = inversion.enabled = !locked;
+    cases.selectedSegment = c.bomex ? 1 : 0;
+    cases.enabled = grid.enabled = !locked;
+    inversion.enabled = !locked && !c.bomex;
+    [grid setLabel:c.bomex ? @"96²  •  66.7 m" : @"96²  •  35 m" forSegment:0];
+    [grid setLabel:c.bomex ? @"192²  •  33.3 m" : @"192²  •  17.5 m" forSegment:1];
+    domain.stringValue = c.bomex ? @"6.4 km square   •   300 levels at 10 m   •   WENO-9"
+                                : @"3.36 km square   •   300 levels at 5 m   •   WENO-9";
+    inversion.title = c.bomex ? @"Prescribed BOMEX forcing" : @"Extra cooling above the inversion";
     for (int j = 1; j < 7; j++)
-        sliders[j].enabled = !locked;
+        sliders[j].enabled = !locked && (!c.bomex || j < 4);
     sliders[0].minValue = c.resume / 60 + 1;
-    sliders[0].maxValue = std::min(1440, std::max(120, c.resume / 60 + 120));
+    sliders[0].maxValue = std::min(1440, std::max(c.bomex ? 360 : 120, c.resume / 60 + 120));
     clear.enabled = locked;
     state.stringValue =
         locked ? [NSString stringWithFormat:@"Resume at %02d:%02d:%02d   •   grid and physics locked",
                                             c.resume / 3600, c.resume / 60 % 60, c.resume % 60]
                : @"Fresh simulation from 00:00:00";
     state.toolTip = c.restart;
-    start.intValue = c.first;
-    every.intValue = c.interval;
-    period.intValue = c.checkpoint;
+    start.stringValue = [NSString stringWithFormat:@"%d", c.first];
+    every.stringValue = [NSString stringWithFormat:@"%d", c.interval];
+    period.stringValue = [NSString stringWithFormat:@"%d", c.checkpoint];
     [formatPicker selectItemAtIndex:c.sparse ? 1 : 0];
     for (NSButton *b in fields)
         b.state = (c.fields & b.tag) ? NSControlStateValueOn : NSControlStateValueOff;
     [self fill:c];
+    NSArray *names = c.bomex ? @[ @"Heat flux (K m/s)", @"Water flux (g/kg m/s)", @"Cooling (K/day)" ]
+                             : @[ @"Sensible heat (W/m²)", @"Latent heat (W/m²)", @"Cloud-top flux (W/m²)" ];
+    for (int j=0;j<3;j++) {
+        physics[j].stringValue = names[j];
+        if (c.bomex) values[j+4].stringValue = @[ @"0.008", @"0.052", @"−2" ][j];
+    }
     [self update:nil];
 }
 - (void)restartFrom:(id)sender {
     NSOpenPanel *p = [NSOpenPanel openPanel];
     p.prompt = @"Use checkpoint";
-    p.message = @"Select an RF01 checkpoint (.rf01).";
+    p.message = @"Select an RF01 or BOMEX checkpoint (.rf01).";
     if (destination)
         p.directoryURL = [NSURL fileURLWithPath:destination];
     if ([p runModal] != NSModalResponseOK)
@@ -130,7 +146,9 @@
 }
 - (void)reset:(id)sender {
     RunConfig c;
-    c.width = N;
+    c.bomex = cases.selectedSegment == 1;
+    c.width = c.bomex ? 192 : N;
+    if (c.bomex) { c.minutes = 360; c.checkpoint = 1800; }
     [self applyState:c];
 }
 - (BOOL)edit:(RunConfig *)config {
@@ -139,13 +157,19 @@
     alert.informativeText = @"A new run replaces unsaved live frames. Existing recordings stay on disk.";
     [alert addButtonWithTitle:@"Start run"];
     [alert addButtonWithTitle:@"Cancel"];
-    NSView *v = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 858, 422)];
+    NSView *v = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 858, 460)];
     auto textAt = [&](NSString *s, int x, int y, int w) {
         auto t = [NSTextField labelWithString:s];
         t.frame = NSMakeRect(x, y, w, 20);
         [v addSubview:t];
         return t;
     };
+    textAt(@"Atmospheric case", 0, 428, 158);
+    cases = [NSSegmentedControl segmentedControlWithLabels:@[ @"RF01  •  Deck", @"BOMEX  •  Cumulus" ]
+                                             trackingMode:NSSegmentSwitchTrackingSelectOne
+                                                   target:self action:@selector(reset:)];
+    cases.frame = NSMakeRect(163, 424, 290, 29);
+    [v addSubview:cases];
     textAt(@"Horizontal grid", 0, 331, 148);
     grid = [NSSegmentedControl segmentedControlWithLabels:@[ @"96²   •   35 m", @"192²   •   17.5 m" ]
                                              trackingMode:NSSegmentSwitchTrackingSelectOne
@@ -153,10 +177,12 @@
                                                    action:nil];
     grid.frame = NSMakeRect(163, 328, 290, 28);
     [v addSubview:grid];
-    textAt(@"3.36 km square    •    300 levels at 5 m    •    WENO-9", 0, 302, 452).textColor =
+    domain = textAt(@"", 0, 302, 452);
+    domain.textColor =
         NSColor.secondaryLabelColor;
     sliders = [NSMutableArray array];
     values = [NSMutableArray array];
+    physics = [NSMutableArray array];
     NSArray *names = @[
         @"End time (min)", @"Max timestep (s)", @"CFL target", @"Initial noise (±K)", @"Sensible heat (W/m²)",
         @"Latent heat (W/m²)", @"Cloud-top flux (W/m²)"
@@ -164,7 +190,8 @@
     double lo[] = {1, .25, .2, 0, 0, 0, 0}, hi[] = {120, 4, .65, .2, 60, 250, 130};
     for (int j = 0; j < 7; j++) {
         int y = 267 - j * 33;
-        textAt(names[j], 0, y, 163);
+        auto label = textAt(names[j], 0, y, 163);
+        if (j >= 4) [physics addObject:label];
         auto s = [NSSlider sliderWithValue:lo[j]
                                   minValue:lo[j]
                                   maxValue:hi[j]
@@ -269,6 +296,10 @@
     if (getenv("RF01_PANEL")) {
         if (getenv("RF01_PANEL_ONLY")) {
             disk.state = NSControlStateValueOn;
+            if (getenv("BOMEX_PANEL")) {
+                cases.selectedSegment=1;
+                [self reset:nil];
+            }
             if (getenv("RF01_PANEL_RESTART"))
                 [self applyState:rfio::inspect(@(getenv("RF01_PANEL_RESTART")))];
             [self update:nil];
@@ -335,7 +366,7 @@
             }
             NSDateFormatter *format = [NSDateFormatter new];
             format.dateFormat = @"yyyyMMdd-HHmmss";
-            NSString *name = [NSString stringWithFormat:@"RF01-%@-%@", [format stringFromDate:[NSDate date]],
+            NSString *name = [NSString stringWithFormat:@"%@-%@-%@", c.bomex ? @"BOMEX" : @"RF01", [format stringFromDate:[NSDate date]],
                                                         [NSUUID.UUID.UUIDString substringToIndex:6]];
             c.directory = [destination stringByAppendingPathComponent:name];
             NSDictionary *attrs = [NSFileManager.defaultManager attributesOfFileSystemForPath:destination

@@ -38,7 +38,7 @@ int main(int argc, char **argv) {
                             rms += double(w[i]) * w[i];
                     }
                 }
-                density::Frame frame(n, h.time, j - 2);
+                density::Frame frame(n, h.time, j - 2, h.version == 2);
                 frame.velocity(u.data(), v.data(), w.data());
                 char name[48];
                 snprintf(name, sizeof name, "rf.%04d.vdb", j - 2);

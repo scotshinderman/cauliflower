@@ -4,7 +4,13 @@ using namespace metal;
 #define RF_N 96
 #endif
 constant int N=RF_N,H=RF_N*RF_N,Z=300,B=RF_N/3;
+#ifdef BOMEX_CALM
+constant float dx=3200.f/RF_N,dz=10.f;
+#elif defined(BOMEX)
+constant float dx=6400.f/RF_N,dz=10.f;
+#else
 constant float dx=3360.f/RF_N,dz=5.f;
+#endif
 struct Level {float rho,upper,pi,p;};
 // axis 0 and 1 are periodic horizontal directions; axis 2 is the vertical
 // direction, clamped at the top and bottom.

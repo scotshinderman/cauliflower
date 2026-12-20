@@ -7,7 +7,8 @@ constexpr int Velocity = U | VWind | W;
 struct RunConfig {
     int width = 192, minutes = 120;
     float dt = 4, cfl = .55f, amplitude = .05f, sensible = 15, latent = 115, top = 70;
-    bool inversion = false;
+    bool inversion = false, bomex = false;
+    double dx() const { return (bomex ? 6400. : 3360.) / width; }
     NSString *directory = nil, *restart = nil;
     int resume = 0, first = 0, interval = 30, checkpoint = 300, fields = Liquid;
     bool disk = false;

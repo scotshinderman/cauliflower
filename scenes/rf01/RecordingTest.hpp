@@ -11,7 +11,8 @@ static void testRecording(NSString *root) {
     };
     RunConfig c;
     c.width = getenv("RF01_TEST_FINE") ? 192 : 96;
-    c.inversion = true;
+    c.bomex = getenv("BOMEX_TEST") != nullptr;
+    c.inversion = !c.bomex;
     c.amplitude = .075f;
     c.sensible = 13;
     c.dt = 3.25f;
@@ -44,6 +45,7 @@ static void testRecording(NSString *root) {
 
     auto checkpoint = [c.directory stringByAppendingPathComponent:@"43.rf01"];
     auto restart = rfio::inspect(checkpoint);
+    require(restart.bomex == c.bomex);
     restart.disk = true;
     restart.sparse = false;
     restart.directory = [root stringByAppendingPathComponent:@"resumed"];
@@ -76,7 +78,7 @@ static void testRecording(NSString *root) {
         auto path =
             [c.directory stringByAppendingPathComponent:[NSString stringWithFormat:@"rf.%04d.vdb", i]];
         auto info = density::inspect(path.fileSystemRepresentation);
-        require(info.index == i && info.seconds == 13 + 20 * i && info.liquid && info.width == c.width);
+        require(info.bomex == c.bomex && info.index == i && info.seconds == 13 + 20 * i && info.liquid && info.width == c.width);
     }
     printf("All five grids match raw output. Frame size %llu bytes.\n",
            [fm attributesOfItemAtPath:first error:nil].fileSize);

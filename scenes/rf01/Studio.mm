@@ -58,6 +58,8 @@ static NSData *loadField(int index, int t, NSDictionary *live) {
     NSDictionary<NSNumber *, NSString *> *opened;
     NSButton *openRecording;
     int openedWidth;
+    BOOL liveBomex, openedBomex, liveCompact, openedCompact;
+    NSTextField *angleLabel, *widthLabel;
     NSArray<NSNumber *> *times;
     int liveWidth;
     BOOL exporting;
@@ -149,7 +151,9 @@ static NSData *loadField(int index, int t, NSDictionary *live) {
     double lo[] = {0, -180, 600, 2, -180, -3, 5, 0, 1}, hi[] = {90, 180, 5000, 85, 180, 3, 24, .94, 128};
     for (int i = 0; i < 9; i++) {
         int y = 563 - i * 40;
-        label(labels[i], 808, y, 135);
+        auto name = label(labels[i], 808, y, 135);
+        if (i == 0) angleLabel = name;
+        if (i == 2) widthLabel = name;
         auto r = label(@"", 963, y, 117);
         r.alignment = NSTextAlignmentRight;
         r.textColor = NSColor.systemTealColor;
@@ -181,36 +185,44 @@ static NSData *loadField(int index, int t, NSDictionary *live) {
     self.window = w;
     [w center];
 }
-- (void)beginLive:(int)n {
+- (void)beginLive:(int)n bomex:(BOOL)bm compact:(BOOL)compact {
+    liveCompact = compact;
+    liveBomex = bm;
     archive = [NSMutableDictionary dictionary];
     liveWidth = n;
-    if (self.isWindowLoaded && source.indexOfSelectedItem == 1 && !exporting)
+    if (self.isWindowLoaded && source.indexOfSelectedItem == 1 && !exporting) {
         [self populate:0];
+        [self reset:nil];
+    }
 }
 - (void)openRun:(id)sender {
     auto panel = [NSOpenPanel openPanel];
     panel.canChooseFiles = NO;
     panel.canChooseDirectories = YES;
-    panel.message = @"Choose an RF01 run folder containing liquid density (.lwc or .vdb) files.";
+    panel.message = @"Choose a run folder with liquid density frames.";
     if ([panel runModal] != NSModalResponseOK)
         return;
     [self loadRun:panel.URL.path];
 }
 - (void)loadRun:(NSString *)dir {
     NSMutableDictionary *index = [NSMutableDictionary dictionary];
+    NSData *data=[NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:@"run.json"]];
+    id meta=data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    BOOL bm=[meta isKindOfClass:NSDictionary.class] && [meta[@"case"] isEqual:@"BOMEX"];
     int n = 0;
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) {
         int sec = name.intValue;
+        bool packed = bm && [name.pathExtension isEqual:@"lzfse"];
         bool sparse = [name.pathExtension isEqual:@"vdb"];
         bool numbered =
             sparse && [name hasPrefix:@"rf."] &&
             [name isEqual:[NSString stringWithFormat:@"rf.%04d.vdb", [name substringFromIndex:3].intValue]];
         if (sec < 0 ||
-            (!numbered && ![name isEqual:[NSString stringWithFormat:sparse ? @"%d.vdb" : @"%d.lwc", sec]]))
+            (!numbered && ![name isEqual:[NSString stringWithFormat:sparse ? @"%d.vdb" : packed ? @"%d.lzfse" : @"%d.lwc", sec]]))
             continue;
         auto path = [dir stringByAppendingPathComponent:name];
         auto bytes = [[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil] fileSize];
-        int sizeN = bytes == 96 * 96 * 300 * 4 ? 96 : bytes == 192 * 192 * 300 * 4 ? 192 : 0;
+        int sizeN = packed ? 192 : bytes == 96 * 96 * 300 * 4 ? 96 : bytes == 192 * 192 * 300 * 4 ? 192 : 0;
         if (sparse) {
 #ifdef RF01_VDB
             try {
@@ -221,6 +233,9 @@ static NSData *loadField(int index, int t, NSDictionary *live) {
                     throw std::runtime_error("Missing RF01 simulation time.");
                 if (info.seconds >= 0)
                     sec = info.seconds;
+                if (n && bm != info.bomex)
+                    throw std::runtime_error("Mixed atmospheric cases");
+                bm = info.bomex;
                 sizeN = info.width;
             } catch (const std::exception &e) {
                 message.stringValue = @(e.what());
@@ -244,6 +259,8 @@ static NSData *loadField(int index, int t, NSDictionary *live) {
         return;
     }
     opened = index;
+    openedBomex = bm;
+    openedCompact = bm && fabs([meta[@"dx_m"] doubleValue]*n - 3200)<.1;
     openedWidth = n;
     [source selectItemAtIndex:2];
     [self populate:0];
@@ -291,7 +308,8 @@ static NSData *loadField(int index, int t, NSDictionary *live) {
         [last selectItemWithTitle:clockText(5400)];
     } else if (times.count)
         [last selectItemAtIndex:times.count - 1];
-    caption.stringValue = [NSString stringWithFormat:@"%d² × 300    •    %lu volumes    •    %@",
+    caption.stringValue = [NSString stringWithFormat:@"%@  %d² × 300    •    %lu volumes    •    %@",
+                                                     [self isBomex] ? @"BOMEX" : @"RF01",
                                                      k == 1   ? liveWidth
                                                      : k == 2 ? openedWidth
                                                               : 192,
@@ -329,8 +347,12 @@ static NSData *loadField(int index, int t, NSDictionary *live) {
     [self reset:nil];
 }
 - (void)reset:(id)sender {
-    double x[] = {39., 0, 2650., 11.34, -100.95, 0, 10, .85, 64};
-    knobs[0].minValue = 5;
+    DeckSettings preset;
+    if ([self isBomex]) preset.tradeWindView();
+    double x[] = {preset.down, preset.heading, preset.span, preset.sunAlt, preset.sunAz, 0, 10, .85, 64};
+    angleLabel.stringValue = preset.bomex ? @"Tilt (− up, + down)" : @"View angle ↓";
+    widthLabel.stringValue = preset.bomex ? @"Width at 3 km" : @"View width";
+    knobs[0].minValue = preset.bomex ? -85 : 5;
     for (int i = 0; i < 9; i++)
         knobs[i].doubleValue = x[i];
     [width selectItemWithTitle:@"896"];
@@ -338,8 +360,13 @@ static NSData *loadField(int index, int t, NSDictionary *live) {
     filter.state = NSControlStateValueOn;
     [self edited:nil];
 }
+- (BOOL)isBomex {
+    return source.indexOfSelectedItem == 1 ? liveBomex : source.indexOfSelectedItem == 2 && openedBomex;
+}
 - (DeckSettings)settings {
     DeckSettings o;
+    o.bomex = [self isBomex];
+    o.compact = o.bomex && (source.indexOfSelectedItem == 1 ? liveCompact : openedCompact);
     o.down = knobs[0].floatValue;
     o.heading = knobs[1].floatValue;
     o.span = knobs[2].floatValue;

@@ -12,16 +12,17 @@ struct Sim : Engine {
     Buf fx = buf(V * 5), fy = buf(V * 5), fz = buf(V * 5);
     Buf m1 = buf(4 * V), m2 = buf(4 * V), a1 = buf(2 * V),
         a2 = buf(2 * V);
+    Buf means = buf(4 * Z);
     Buf params[3] = {buf(4), buf(4), buf(4)};
     void init(int mode) {
         *(Step *)params[0].contents = {0, 0, N / 2, mode};
         begin();
-        run(@"initState", V, {m, a, params[0]});
+        run(@"initState", V, {m, a, params[0], levels});
         finish();
     }
     void diagnose(Buf q) {
         run(@"thermo", 128 * Z, {q, levels, b});
-        run(@"radiation", H, {b, levels, heat, path, q}, int(inversion));
+        if (!bomex) run(@"radiation", H, {b, levels, heat, path, q}, int(inversion));
     }
     // SSPRK3. Keep the initial state intact for all three convex blends.
     // Project each stage before using its mass fluxes for transport.
@@ -31,11 +32,12 @@ struct Sim : Engine {
         for (int r = 0; r < 3; r++) {
             *(Step *)params[r].contents = {dt, r == 0 ? 0.f : r == 1 ? .75f : 1.f / 3, N / 2, mode};
             diagnose(q);
+            if (bomex) run(@"bmMeans", 128 * Z, {u, q, means});
             run(@"transport", V, {u, q, levels, fx}, 0);
             run(@"transport", V, {u, q, levels, fy}, 1);
             run(@"transport", V, {u, q, levels, fz}, 2);
             Buf next = r == 1 ? m2 : m1, nq = r == 1 ? a2 : a1;
-            run(@"advance", V, {u, q, m, a, fx, fy, fz, b, heat, levels, next, nq, params[r]});
+            run(@"advance", V, {u, q, m, a, fx, fy, fz, b, heat, levels, next, nq, params[r], means});
             project(next);
             u = next;
             q = nq;
@@ -58,7 +60,8 @@ struct Sim : Engine {
         }
     }
     // Manufactured advection, energy balance and inversion-height checks.
-    void verify() {
+    void verify(double extent = 0) {
+        if (!extent) extent = bomex ? 6400. : 3360.;
         init(1);
         step(1, 1);
         check();
@@ -66,7 +69,7 @@ struct Sim : Engine {
         for (int i = 0; i < V; i++) {
             auto v = (float *)a.contents + 2 * i;
             double rho = ((Level *)levels.contents)[i / H].rho;
-            err = fmax(err, fabs(v[0] - sin(2 * M_PI * (i % N - 1 / (3360. * rho / N)) / N)));
+            err = fmax(err, fabs(v[0] - sin(2 * M_PI * (i % N - 1 / (extent * rho / N)) / N)));
             err2 = fmax(err2, fabs(v[1] - .3));
         }
         printf("translation %.6g constant %.6g div %.6g\n", err, err2, div);
@@ -76,6 +79,13 @@ struct Sim : Engine {
         begin();
         diagnose(a);
         finish();
+        if (bomex) {
+            auto state = (float *)a.contents;
+            if (fabs(289+state[0]-298.7)>.051 || fabs(9+state[1]-16.99327)>.013 ||
+                fabs(289+state[2*200*H]-308.21825)>.001)
+                throw std::runtime_error("BOMEX sounding");
+            return;
+        }
         double budget = 0;
         for (int k = 0; k < Z; k++) {
             auto l = ((Level *)levels.contents)[k];

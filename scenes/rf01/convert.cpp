@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <regex>
 #include <iostream>
 #include <stdexcept>
 #include <cstring>
@@ -30,6 +31,9 @@ int main(int argc, char **argv) {
         std::sort(frames.begin(), frames.end(), [](const fs::path &a, const fs::path &b) {
             return std::stoi(a.stem().string()) < std::stoi(b.stem().string());
         });
+        std::ifstream meta(fs::path(argv[1]) / "run.json");
+        std::string json((std::istreambuf_iterator<char>(meta)), {});
+        bool bm = std::regex_search(json, std::regex(R"("case"\s*:\s*"BOMEX")"));
         int index = 0;
         for (auto &path : frames) {
             size_t bytes = fs::file_size(path);
@@ -43,7 +47,7 @@ int main(int argc, char **argv) {
             char name[32];
             std::snprintf(name, sizeof name, "rf.%04d.vdb", index);
             auto output = fs::path(argv[2]) / name;
-            density::Frame frame(n, std::stoi(path.stem().string()), index++);
+            density::Frame frame(n, std::stoi(path.stem().string()), index++, bm);
             frame.scalar("density", "kg/m^3", data.data());
             frame.save(output.c_str());
             auto decoded = density::read(output.c_str());
