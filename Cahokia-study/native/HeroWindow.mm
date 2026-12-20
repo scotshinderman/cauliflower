@@ -46,6 +46,7 @@
     BOOL _testing;
     NSString* _path;
     // The serial worker owns the uploaded path and its grid metadata.
+    __weak HeroPreview* _follower;
     NSString* _resident;
     NSArray* _attributes;
 }
@@ -59,6 +60,28 @@
     return self;
 }
 -(NSImageView*)canvas{return _canvas;}
+-(void)linkCameraTo:(HeroPreview*)follower{
+    _follower=follower;
+    // Input on either pane goes through one camera to avoid accumulated drift.
+    __weak HeroPreview* leader=self;
+    __weak HeroPreview* weak=follower;
+    follower->_canvas.moveCamera=^(CGFloat x,CGFloat y,BOOL pan){
+        HeroPreview* peer=weak;
+        if(peer && peer->_path)[leader moveX:x y:y pan:pan];
+    };
+    follower->_canvas.zoomCamera=^(CGFloat factor){
+        HeroPreview* peer=weak;
+        if(peer && peer->_path)[leader zoom:factor];
+    };
+    [follower syncCamera:_view];
+}
+-(void)syncCamera:(const cloud::View&)view{
+    if(_view.yaw==view.yaw && _view.pitch==view.pitch && _view.zoom==view.zoom &&
+       _view.panX==view.panX && _view.panY==view.panY)return;
+    _view.yaw=view.yaw;_view.pitch=view.pitch;_view.zoom=view.zoom;
+    _view.panX=view.panX;_view.panY=view.panY;
+    if(_path && _view.slice<0)[self redraw];
+}
 -(void)display:(NSString*)path slice:(BOOL)slice{
     float depth=slice?.5f:-1.f;
     if([path isEqual:_path] && depth==_view.slice)return;
@@ -88,6 +111,7 @@
     dispatch_async(_queue,^{ self->_gpu.reset();self->_resident=nil;self->_attributes=nil; });
 }
 -(void)redraw{
+    [_follower syncCamera:_view];
     if(!_path)return;
     uint64_t token=++_ticket;
     _status.stringValue=[NSString stringWithFormat:@"%.0f%%   ·   Rendering…",100*_view.zoom];

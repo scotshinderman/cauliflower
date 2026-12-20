@@ -8,15 +8,25 @@ Cahokia starts in **Seeded** mode with seed 42 and remembers the last successful
 
 The seed changes the coarse lobes, fine detail, lower cuts, fog and wisps. The particle layout and first density profile stay fixed. The viewer keeps the active downstream node and camera. Starting from an upstream node brings up HERO_CLOUD on completion.
 
-Select **Houdini tables** to inspect the saved native chain made with the calibrated tables. Switch back to **Seeded** to see the last generated version in the same view. The **Compare** pane still pins the Disney reference.
+Select **Houdini tables** to inspect the saved native chain made with the calibrated tables. Switch back to **Seeded** to see the last generated version in the same view. In **Compare**, use the menu above the right pane to choose a reference.
 
-Each completed seed uses roughly 0.8 GiB under `~/Downloads/Cahokia-study/Billowy/seeded/<seed>`. Entering a saved seed loads the cached VDBs. The cache is persistent and has no automatic eviction. Only the active procedural volume stays on the GPU.
+* **Houdini VDB** loads the matching frame-one capture from the HIP.
+* **Native · Houdini tables** uses the native pipeline with calibrated noise.
+* **Disney VDB** keeps the separately framed Disney still on the right.
+
+The first two options link orbit, pan, zoom, reset, slice and stage selection. Drag either shaded volume to move both cameras. **Hide graph** gives the pair more space. After [full recovery](BUILD.md#recover-a-deleted-downloads-folder), open directly to seed 42 and the Houdini capture with
+
+```sh
+open -n /var/tmp/cahokia-recovery/Cahokia-study/native/Cahokia.app --args --compare-houdini
+```
+
+Each completed seed uses roughly 0.8 GiB under `~/Downloads/Cahokia-study/Billowy/seeded/<seed>`. Entering a saved seed loads the cached VDBs. The cache is persistent and has no automatic eviction. Each active volume pane retains one Metal density texture. Leaving Compare releases the reference texture.
 
 ## Basic Billowy network
 
-Cahokia opens the network by default. Use ⌘N to return to it, ⌘1 for the Disney assembly editor or ⌘2 for the earlier Basic HIP comparison. The network reads Billowy.json bundled at build time. To regenerate that inventory, run `python3 build_network.py ~/Downloads/Cahokia-study/basic_billowy_cloud.txt > Billowy.json` in this directory. The inventory records the saved top-level inputs and parameters. No HIP is cooked when opening the viewer.
+Cahokia opens the network by default. Use ⌘N to return to it, ⌘1 for the Disney assembly editor or ⌘2 for the earlier Basic HIP comparison. The network reads Billowy.json bundled at build time. The repository already includes that JSON. The intermediate basic_billowy_cloud.txt is generated from ~/Downloads/basic_billowy_cloud.hip by ../hip_inventory.py. To verify the graph without overwriting the tracked file, run `sh ~/dev/cauliflower/Cahokia-study/restore.sh --inventory`. See [recovery options](BUILD.md#recover-a-deleted-downloads-folder) for deleted point and volume data. The inventory records the saved top-level inputs and parameters. No HIP is cooked when opening the viewer.
 
-* The graph opens on HERO_CLOUD. Click a node to change the procedural preview. Compare keeps Disney pinned on the right. The layout, inspector tab and procedural camera survive node changes. In the shaded preview drag to orbit, Shift-drag or right-drag to pan, and scroll or pinch to zoom. Reset (⌘0) restores the camera. Fit resets only the graph.
+* The graph opens on HERO_CLOUD. Click a node to change the procedural preview. Compare keeps the selected reference on the right. The layout, inspector tab and procedural camera survive node changes. In the shaded preview drag to orbit, Shift-drag or right-drag to pan, and scroll or pinch to zoom. Reset (⌘0) restores the camera. Fit resets only the graph.
 * All Basic Billowy volumes share one world-space frame and Metal lighting. Slice shows the fixed central XY section and preserves the shaded camera. On cloudclip2, Base and Body select the two output ports. Point nodes show particle previews and P and pscale values.
 * The viewer reads saved outputs. Reload refreshes the latest passing lift 1.0 Shape raster and the files under Billowy. See [BUILD.md](BUILD.md) for the corrected chain and hero exports. Changes to upstream files do not automatically cook downstream nodes.
 * Orange nodes use the Houdini cloudclip5 input and the vdbfrompolygons2 signed distance field, shown as a solid interior. Teal nodes show the stage density or points. Stages that change storage or activate empty voxels share the corresponding density file. Attributes describe the displayed file. Gray nodes show labeled input density or settings only. The lighting networks have no volume output.

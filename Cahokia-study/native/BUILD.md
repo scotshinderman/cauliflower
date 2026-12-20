@@ -2,6 +2,21 @@
 
 Keep the app, CLI sources, Metal shaders, recipes and build configuration under ~/dev/cauliflower/Cahokia-study. The active project is native. The parent and Experiment1 contain the historical assembly scripts. All three share the output root ~/Downloads/Cahokia-study. Use /var/tmp for builds. The HIP and Disney VDB remain external inputs in Downloads.
 
+## Recover a deleted Downloads folder
+
+Run from any directory. Keep `~/Downloads/basic_billowy_cloud.hip` available. The viewer and full modes require a working local Houdini installation, a license, Xcode tools, CMake and Homebrew OpenVDB. Full reports also require ffmpeg. The Disney pane reads the separately downloaded `~/Downloads/wdas_cloud/wdas_cloud_half.vdb`.
+
+```sh
+sh ~/dev/cauliflower/Cahokia-study/restore.sh --viewer
+open -n /var/tmp/cahokia-recovery/Cahokia-study/native/Cahokia.app
+```
+
+* **--inventory** uses Python alone. It runs `Cahokia-study/hip_inventory.py` to produce the text inventory in Downloads, then `Cahokia-study/native/build_network.py` to generate a temporary JSON copy. It compares the result against the tracked `native/Billowy.json`. The inventory contains wiring and parameters only.
+* **--viewer** also builds a Release app in a separate Makefiles tree, recovers cloudclip5 and profile1, captures the initial points and Mountain data, and verifies the particle replay. Launching the app generates seed 42 if absent. The Houdini surface preview and calibrated downstream chain require full mode.
+* **--full** also recooks the Houdini stages, exports flow coefficients, builds the calibrated native and seed 42 versions, and regenerates the three comparison reports. Allow several GB and substantially more time than viewer mode. Run `sh ~/dev/cauliflower/Cahokia-study/restore.sh --full` instead of the viewer command. Close the viewer before refreshing its data. Historical assembly movies, arbitrary seeds and optional noise diagnostics are outside this recovery.
+
+The script writes to `~/Downloads/Cahokia-study`. It keeps existing seed folders. Reopen the app on completion. The manual build steps below assume a separate single-configuration build directory. If that directory already contains an Xcode project, keep using the recovery command or use a fresh build directory.
+
 ## Open the viewer with existing outputs
 
 The app bundles seed_noise, billowy_run and billowy_hero. Generating a seed needs only the shared `Billowy/corrected-chain/chain/profile1.vdb` in the study folder. The app generates seed 42 if missing. Viewing the earlier stages, calibrated version and Disney reference requires their saved files. See [Nodes.md](Nodes.md) for their origins.
@@ -103,7 +118,7 @@ cmake --build /var/tmp/cahokia-native --target seed_noise billowy_run billowy_he
 python3 -B seeded_chain.py 44
 ```
 
-The first comparison uses seed 42. Run `python3 -B seeded_chain.py 42 --report-only` to regenerate the pairs and measurements from its existing volumes and images. Open `~/Downloads/Cahokia-study/Billowy/seeded/42/comparison.html`. The calibrated version stays on the left in the report. The graph defaults to Seeded. Use --report-only for a seed already generated in the graph. The report tool renders its PNG if needed.
+The first comparison uses seed 42. Run `python3 -B seeded_chain.py 42 --report-only` to regenerate the pairs and measurements from its existing volumes and images. Open `~/Downloads/Cahokia-study/Billowy/seeded/42/comparison.html`. The first report pair uses the seeded output on the left and the Houdini capture on the right. The subsequent pairs compare native calibrated and seeded tables. The graph defaults to Seeded. Use --report-only for a seed already generated in the graph. The report tool renders its PNG if needed.
 
 To generate just the two binary bases and Mountain curves, run `/var/tmp/cahokia-native/Cahokia-study/native/seed_noise 42 "$HOME/Downloads/Cahokia-study/example-42"`. The output directory mirrors the Mountain/reference and Billowy/flow layout. Table generation uses only C++ and has no HDK dependency.
 
@@ -125,6 +140,27 @@ cmp "$out/moved.png" "$out/returned.png"
 ```
 
 To test generation, also set `CAHOKIA_GENERATE_TEST=43` for the same offscreen command. The test opens seed 42, generates or retrieves 43, selects the calibrated result and reloads the cached seed. Compare generated.png with cached.png and calibrated.png with the original calibrated Metal preview.
+
+## Verify the paired viewer
+
+After full recovery, run the following from any directory. The app uses the same linked camera as the interactive viewer and writes the left and right images separately. Both front views must match the corresponding headless images. Orbit, pan and zoom must move both views, and Reset must restore them exactly.
+
+```sh
+(
+set -e
+app=/var/tmp/cahokia-recovery/Cahokia-study/native/Cahokia.app
+root="$HOME/Downloads/Cahokia-study/Billowy"
+out=$(mktemp -d "$root/paired-check.XXXXXX")
+CAHOKIA_NETWORK_TEST="$out" "$app/Contents/MacOS/Cahokia" --compare-houdini
+cmp "$out/front-seeded.png" "$root/seeded/42/Billowy/hero/chain/HERO_CLOUD.vdb.png"
+cmp "$out/front-houdini.png" "$root/hero/reference/HERO_CLOUD.vdb.png"
+for side in seeded houdini; do
+    cmp "$out/front-$side.png" "$out/reset-$side.png"
+    if cmp -s "$out/front-$side.png" "$out/orbit-$side.png"; then exit 1; fi
+done
+echo "$out/front-viewer.png"
+)
+```
 
 ## Optional noise diagnostics
 

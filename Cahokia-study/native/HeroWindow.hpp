@@ -11,6 +11,8 @@
 @property(nonatomic,copy) void (^completed)(NSBitmapImageRep*,NSArray*,NSString*);
 @property(nonatomic,copy) void (^failed)(NSString*);
 -(instancetype)initWithQueue:(dispatch_queue_t)queue status:(NSTextField*)status testing:(BOOL)testing;
+// The follower owns its volume and slice, but shares the leader's camera.
+-(void)linkCameraTo:(HeroPreview*)follower;
 -(void)display:(NSString*)path slice:(BOOL)slice;
 -(void)stop;
 -(void)reset:(id)sender;

@@ -172,7 +172,12 @@ static NSString* latest(NSString* base){
     NSTableView* _table;
     NSScrollView* _scroll;
     NSImageView *_left,*_right;
-    HeroPreview* _preview;
+    HeroPreview *_preview,*_reference;
+    NSPopUpButton* _referenceSource;
+    NSTextField* _referenceStatus;
+    NSImage* _referencePoints[2];
+    BOOL _pairedLaunch;
+    NSBitmapImageRep *_testLeft,*_testRight;
     SeedRun* _cook;
     NSString *_activeRoot,*_lastSeed;
     NSSegmentedControl* _basis;
@@ -245,7 +250,20 @@ static NSString* latest(NSString* base){
     _b=[self label:@"Disney   /   Half resolution" size:13];_b.textColor=amber();
     _status=[self label:@"" size:12];_status.textColor=NSColor.secondaryLabelColor;
     _test=NSProcessInfo.processInfo.environment[@"CAHOKIA_NETWORK_TEST"];
-    _lastSeed=_test?@"42":SeedRun.defaultSeed;
+    _pairedLaunch=[NSProcessInfo.processInfo.arguments containsObject:@"--compare-houdini"];
+    _lastSeed=(_test || _pairedLaunch)?@"42":SeedRun.defaultSeed;
+    _referenceSource=[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    [_referenceSource addItemsWithTitles:@[@"Houdini VDB",@"Native · Houdini tables",@"Disney VDB"]];
+    _referenceSource.target=self;_referenceSource.action=@selector(change:);
+    [_root addSubview:_referenceSource];
+    _referenceStatus=[self label:@"" size:12];_referenceStatus.textColor=amber();
+    if(_pairedLaunch){
+        _view.selectedSegment=0;_expand.state=NSControlStateValueOn;
+    }
+    // Preserve the original Disney check and support a partial viewer restore.
+    BOOL captured=[NSFileManager.defaultManager isReadableFileAtPath:
+        [SeedRun.study stringByAppendingPathComponent:@"hero/reference/HERO_CLOUD.vdb"]];
+    if(!_pairedLaunch && (_test || !captured))[_referenceSource selectItemAtIndex:2];
     _activeRoot=[SeedRun rootForSeed:_lastSeed];
     _basis=[self segments:@[@"Seeded",@"Houdini tables"]];
     _basis.action=@selector(basisChanged:);
@@ -273,7 +291,13 @@ static NSString* latest(NSString* base){
     _reset=[NSButton buttonWithTitle:@"Reset" target:_preview action:@selector(reset:)];
     _reset.keyEquivalent=@"0";_reset.keyEquivalentModifierMask=NSEventModifierFlagCommand;
     [_root addSubview:_reset];
-    _left=_preview.canvas;_right=[NSImageView new];
+    _reference=[[HeroPreview alloc] initWithQueue:queue status:_referenceStatus testing:_test!=nil];
+    [_preview linkCameraTo:_reference];
+    _reference.failed=_preview.failed;
+    if(_test && _pairedLaunch){
+        _reference.completed=^(NSBitmapImageRep* rep,NSArray*,NSString*){[weak verifyPair:rep right:YES];};
+    }
+    _left=_preview.canvas;_right=_reference.canvas;
     _left.toolTip=@"Drag to orbit · Shift-drag to pan · Scroll or pinch to zoom · ⌘0 to reset";
     for(NSImageView* img in @[_left,_right]){
         img.imageScaling=NSImageScaleProportionallyUpOrDown;
@@ -306,7 +330,7 @@ static NSString* latest(NSString* base){
     _quitting=YES;[_cook cancel];return YES;
 }
 -(void)windowWillClose:(NSNotification*)note{
-    [_cook cancel];[_preview stop];_stage=nil;
+    [_cook cancel];[_preview stop];[_reference stop];_stage=nil;
 }
 -(void)windowDidResize:(NSNotification*)n{[self layout];}
 -(void)layout{
@@ -332,7 +356,12 @@ static NSString* latest(NSString* base){
     _output.frame=NSMakeRect(x+width-196,80,120,28);
     _a.frame=NSMakeRect(x,86,MAX(1,width-(_output.hidden?80:198)),20);_b.frame=NSMakeRect(x+width+10,86,width,20);
     _left.frame=NSMakeRect(x,112,width,height);_right.frame=NSMakeRect(x+width+10,112,width,height);
-    _b.hidden=_right.hidden=!compare;
+    BOOL fixedDisney=_referenceSource.indexOfSelectedItem==2;
+    _right.hidden=_referenceSource.hidden=!compare;
+    _referenceSource.frame=NSMakeRect(x+width+10,80,194,28);
+    _referenceStatus.frame=_b.frame=NSMakeRect(x+width+212,86,MAX(1,width-202),20);
+    _referenceStatus.hidden=!compare || fixedDisney;
+    _b.hidden=!compare || !fixedDisney;
     CGFloat y=height+127;
     _title.frame=NSMakeRect(x,y,r-286,25);_tabs.frame=NSMakeRect(x+r-280,y,280,27);
     _info.frame=NSMakeRect(x,y+31,r,21);
@@ -440,15 +469,18 @@ static NSString* latest(NSString* base){
 }
 // Aliases below preserve density when a SOP only changes topology, storage
 // or auxiliary fields. No per-node framing or normalization is applied.
--(NSString*)stageFile:(NSString*)name detail:(NSString**)detail{
+-(NSString*)stageFile:(NSString*)name root:(NSString*)source houdini:(BOOL)capture detail:(NSString**)detail{
     NSString* root=SeedRun.study;
-    NSString* hero=[_activeRoot stringByAppendingPathComponent:@"hero/chain"];
+    NSString* hero=[source stringByAppendingPathComponent:capture?@"hero/reference":@"hero/chain"];
     NSDictionary* corrected=@{@"cloudadjustdensityprofile1":@"profile1",@"cloudbillowynoise2":@"billowy2",
         @"cloudbillowynoise3":@"billowy3",@"cloudadjustdensityprofile3":@"profile3"};
     if(corrected[name]){
-        return [([corrected[name] isEqual:@"profile1"]?root:_activeRoot) stringByAppendingPathComponent:[NSString stringWithFormat:@"corrected-chain/chain/%@.vdb",corrected[name]]];
+        if(capture)return [root stringByAppendingPathComponent:[NSString stringWithFormat:@"reference/%@.vdb",name]];
+        NSString* dir=[corrected[name] isEqual:@"profile1"]?root:source;
+        return [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"corrected-chain/chain/%@.vdb",corrected[name]]];
     }
     if([name isEqual:@"vdbfromparticles1"]){
+        if(capture)return [root.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Basic/reference.vdb"];
         *detail=@"Native particle raster · Latest passing Shape run";
         return [_run stringByAppendingPathComponent:@"density.vdb"];
     }
@@ -461,7 +493,7 @@ static NSString* latest(NSString* base){
         return [root stringByAppendingPathComponent:@"hero/reference/vdbfrompolygons2.vdb"];
     }
     if([name isEqual:@"cloudclip2"] && _output.selectedSegment==1)name=@"body";
-    if([name isEqual:@"vdbactivate4"]){
+    if(!capture && [name isEqual:@"vdbactivate4"]){
         *detail=@"Lower band · Activation adds empty voxels around this density";
         name=@"cloudclip2";
     }
@@ -494,11 +526,12 @@ static NSString* latest(NSString* base){
     _canvas.needsDisplay=YES;
     BOOL section=[name isEqual:@"volumeslice4"] && !disney;
     int style=int(_style.selectedSegment);
-    _right.image=_disneyImages[style];
-    if(mode==0 || disney)[self ensureDisney];
+    NSInteger source=_referenceSource.indexOfSelectedItem;
+    BOOL fixedDisney=mode==0 && source==2;
+    if(fixedDisney || disney)[self ensureDisney];
     _output.hidden=disney || ![name isEqual:@"cloudclip2"];
     NSString* detail=@"Native density · Drag to orbit, Shift-drag to pan, scroll to zoom";
-    NSString* file=(pts || disney)?nil:[self stageFile:name detail:&detail];
+    NSString* file=(pts || disney)?nil:[self stageFile:name root:_activeRoot houdini:NO detail:&detail];
     _style.enabled=!section && (!pts || mode==0);
     _reset.hidden=!file || section || style;
     if(![_stage isEqual:file]){
@@ -510,6 +543,20 @@ static NSString* latest(NSString* base){
         [_preview stop];
         _left.image=pts?_particles[i]:(disney?_disneyImages[style]:nil);
         _status.stringValue=pts?@"Point preview":(disney?(_left.image?@"Disney · Metal":@"Loading Disney…"):@"No volume");
+    }
+    // Both sides resolve the same selected stage, including clip output port.
+    // Only Disney uses its own framing and a cached still.
+    if(mode==0 && !fixedDisney && file){
+        NSString* unused=nil;
+        NSString* reference=[self stageFile:name root:SeedRun.study houdini:source==0 detail:&unused];
+        [_reference display:reference slice:section || style];
+    }else{
+        [_reference stop];
+        if(fixedDisney)_right.image=_disneyImages[style];
+        else if(mode==0 && pts){
+            _right.image=source==0?_referencePoints[i]:_particles[i];
+            _referenceStatus.stringValue=@"Points";
+        }else _referenceStatus.stringValue=@"No volume";
     }
     _a.stringValue=disney?_b.stringValue:name;
     if(file && [file hasPrefix:[SeedRun.study stringByAppendingString:@"/seeded/"]])
@@ -548,7 +595,9 @@ static NSString* latest(NSString* base){
         _stageRows=rows;
         if(!_tabs.selectedSegment)[self inspector];
     }
-    if(_test && getenv("CAHOKIA_GENERATE_TEST")){
+    if(_test && _pairedLaunch){
+        [self verifyPair:rep right:NO];
+    }else if(_test && getenv("CAHOKIA_GENERATE_TEST")){
         [self verifyGeneration:rep];
     }else if(_test)[self verify:rep];
 }
@@ -587,10 +636,10 @@ static NSString* latest(NSString* base){
 -(void)load{
     if(_loading)return;
     _loading=YES;_reload.enabled=NO;
-    [_preview stop];_stage=nil;_stageRows=nil;
+    [_preview stop];[_reference stop];_stage=nil;_stageRows=nil;
     _disneyImages[0]=_disneyImages[1]=nil;_disneyRows=nil;
     _run=latest([@"~/Downloads/Cahokia-study" stringByExpandingTildeInPath]);
-    for(int i=0;i<2;i++){_particles[i]=nil;_pointRows[i]=nil;}
+    for(int i=0;i<2;i++){_particles[i]=_referencePoints[i]=nil;_pointRows[i]=nil;}
     [self refresh];
     dispatch_async(_worker,^{@autoreleasepool{
         try{
@@ -605,8 +654,14 @@ static NSString* latest(NSString* base){
                     [rows addObject:row];
                 }
                 auto rep=bitmap(basic::spheres(pts,false));
+                NSString* capture=[SeedRun.study.stringByDeletingLastPathComponent
+                    stringByAppendingPathComponent:j?@"Basic/mountain1.points":@"Basic/cloudshapegenerate1.points"];
+                NSBitmapImageRep* ref=nil;
+                if([NSFileManager.defaultManager isReadableFileAtPath:capture])
+                    ref=bitmap(basic::spheres(basic::readPoints(capture.fileSystemRepresentation),false));
                 dispatch_async(dispatch_get_main_queue(),^{
                     self->_particles[j]=picture(rep);self->_pointRows[j]=rows;
+                    self->_referencePoints[j]=ref?picture(ref):nil;
                     if(self->_canvas.selected==j && (self->_window.visible || self->_test))[self refresh];
                 });
             }
@@ -632,6 +687,24 @@ static NSString* latest(NSString* base){
 }
 // Exercise the same selection callback as a canvas click. A moved camera
 // must return to the same image after changing both SOP and pane mode.
+-(void)verifyPair:(NSBitmapImageRep*)rep right:(BOOL)right{
+    if(right)_testRight=rep;else _testLeft=rep;
+    if(!_testLeft || !_testRight)return;
+    NSString* name=@[@"front",@"orbit",@"reset",@"base"][_step];
+    [self save:_testLeft name:[name stringByAppendingString:@"-seeded.png"]];
+    [self save:_testRight name:[name stringByAppendingString:@"-houdini.png"]];
+    [self capture:[name stringByAppendingString:@"-viewer.png"]];
+    _testLeft=_testRight=nil;
+    switch(_step++){
+        case 0:
+            [_preview moveX:-.1 y:-.05 pan:NO];
+            [_preview moveX:.04 y:.02 pan:YES];
+            [_preview zoom:1.35];break;
+        case 1:[_preview reset:nil];break;
+        case 2:_canvas.choose(12);break;
+        default:NSLog(@"Linked comparison passed");exit(0);
+    }
+}
 -(void)verifyGeneration:(NSBitmapImageRep*)rep{
     NSString* seed=NSProcessInfo.processInfo.environment[@"CAHOKIA_GENERATE_TEST"];
     switch(_step++){

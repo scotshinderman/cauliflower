@@ -85,6 +85,11 @@ def report(bin_dir, study, run, seed):
         filt = 'hstack' if not crop else f'[0]crop={crop}[a];[1]crop={crop}[b];[a][b]hstack'
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', images[0], '-i', images[1],
                         '-filter_complex', filt, '-frames:v', '1', run/(name+'.png')], check=True)
+    # Match the viewer order for the direct comparison. Both PNGs were
+    # rendered from their VDBs using billowy_preview --hero.
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', images[1], '-i',
+                    reference/'HERO_CLOUD.vdb.png', '-filter_complex', 'hstack',
+                    '-frames:v', '1', run/'seeded-houdini.png'], check=True)
     data = dict(seed=seed, seeded_vs_current=compare(bin_dir, current, seeded),
                 current_vs_houdini=compare(bin_dir, reference, current),
                 seeded_vs_houdini=compare(bin_dir, reference, seeded),
@@ -99,11 +104,15 @@ b{{width:50%}}img{{width:100%}}a{{color:#84e3d4}}</style>
 <h1>HERO_CLOUD · Seed {seed}</h1>
 <p>Shared profile1, orthographic camera and Metal lighting. Open a pair for full resolution.
 <a href="metrics.json">Measurements</a></p>
-<header><b>Current · Calibrated tables</b><b>Native tables · Seed {seed}</b></header>
+<header><b>Seed {seed} · Native</b><b>Houdini · Captured VDB</b></header>
+<a href="seeded-houdini.png"><img src="seeded-houdini.png" alt="Seeded and Houdini"></a>
+<p>Positive density overlap with the Houdini capture is {data['seeded_vs_houdini']['overlap']:.2%}.</p>
+<h2>Native table comparison</h2>
+<header><b>Native · Calibrated tables</b><b>Native tables · Seed {seed}</b></header>
 <a href="comparison.png"><img src="comparison.png" alt="Full cloud"></a>
 <h2>Crown</h2><a href="crown.png"><img src="crown.png" alt="Crown"></a>
 <h2>Lower edge</h2><a href="base.png"><img src="base.png" alt="Lower edge"></a>
-<p>Positive density overlap with the current version is {data['seeded_vs_current']['overlap']:.2%}.
+<p>Positive density overlap with the calibrated version is {data['seeded_vs_current']['overlap']:.2%}.
 This measures agreement in position and density. The luma measurements compare RMS brightness differences between pixel pairs 2, 8 and 32 pixels apart on the common bright cloud interior.</p>""")
 
 

@@ -23,3 +23,5 @@ for key in ['cloudclip5','cloudadjustdensityprofile1','cloudbillowynoise2','clou
     print(n.errors(),[(p.attribValue('name'),str(p.type())) for p in g.prims()][:5],flush=True)
     if n.errors():raise RuntimeError(n.errors())
     g.saveToFile(str(out/(key+'.vdb')))
+    if '--clip-only' in sys.argv[2:]:
+        break
