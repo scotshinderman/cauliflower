@@ -29,6 +29,10 @@ int main(int argc,char** argv){
         auto start=std::chrono::steady_clock::now();
         bool existing=stage=="measure";
         if(existing)result=read(argv[3]);
+        else if(stage=="clip5"){
+            result=input->deepCopy();
+            billowy::clip5(*result);
+        }
         else if(stage=="profile1" || stage=="profile3")
             result=billowy::profile(*input,stage=="profile3");
         else if(stage=="billowy2" || stage=="billowy3")

@@ -3,6 +3,7 @@
 
 namespace billowy {
 using basic::fog::Grid;
+void clip5(Grid&);
 Grid::Ptr profile(const Grid&,bool finalPass);
 // Diagnostic entry point runs exactly one coarse pass and retains its surface.
 Grid::Ptr firstPass(const Grid&,Grid::Ptr& surface);

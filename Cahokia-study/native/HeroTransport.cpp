@@ -33,6 +33,10 @@ void wisps(const fs::path& dir,const basic::Mountain& noise,const billowy::Flow&
     auto clip=basic::fog::read(dir/"cloudclip1.vdb");
     Planes planes(*clip,noise);
     auto dist=windDistance(*clip);clip.reset();
+    // Expose the exact narrow-band surface used by the native wisp branch.
+    dist->setName("surface");
+    openvdb::io::File surfaceFile((dir/"vdbfrompolygons2.vdb").string());
+    surfaceFile.write(openvdb::GridPtrVec{dist});surfaceFile.close();
     auto fog=basic::fog::read(dir/"volumenoisefog1.vdb");
     auto box=fog->evalActiveVoxelBoundingBox();
     box.expand(141);

@@ -4,23 +4,31 @@
 
 ## Generate a cloud
 
-Cahokia starts in **Seeded** mode with seed 42 and remembers the last successful seed. Enter an integer from 0 to 4294967295 and press Return or click **Generate**. A new seed takes about two minutes on the development Mac. The current preview remains interactive during the seven stages. **Cancel** discards the unfinished run.
+Cahokia starts in **Native** mode with seed 42 and remembers the last successful seed. Enter an integer from 0 to 4294967295 and press Return or click **Generate**. A new seed takes about two minutes on the development Mac. The current preview remains interactive during the eleven stages. **Cancel** discards the unfinished run.
 
-The seed changes the coarse lobes, fine detail, lower cuts, fog and wisps. The particle layout and first density profile stay fixed. The viewer keeps the active downstream node and camera. Starting from an upstream node brings up HERO_CLOUD on completion.
+### Edit shape and terrain
 
-Select **Houdini tables** to inspect the saved native chain made with the calibrated tables. Switch back to **Seeded** to see the last generated version in the same view. In **Compare**, use the menu above the right pane to choose a reference.
+In **Native**, select **cloudshapegenerate1** or **mountain1**, then **Parameters**. Hover over a field for its range. Use **Regenerate** or Return to apply pending edits from both nodes. **Node defaults** resets just the selected form. **Show HERO_CLOUD** selects the final volume. Point previews use a fixed view. Returning to a volume restores the existing camera and comparison layout.
+
+* Cloud Shape Generate controls guide length, width and distortion, radius seed, scatter offset, lift, minimum and maximum radius and 1–6 generations.
+* Mountain controls element size, amplitude, roughness, lacunarity, octaves and raw noise. Set Noise seed to −1 to follow the main seed or choose a separate unsigned seed. Raw 1 skips the distribution remap.
+* The main seed still controls billows, lower cuts, fog and wisps. With unchanged shape settings the app copies the current generation’s sphere file and starts processing geometry at Mountain. Otherwise it regenerates the guides first. Both paths continue through HERO_CLOUD.
+
+Select **Houdini tables** to inspect the saved native chain made with the calibrated tables. Switch back to **Native** to see the last generated version in the same view. In **Compare**, use the menu above the right pane to choose a reference.
 
 * **Houdini VDB** loads the matching frame-one capture from the HIP.
 * **Native · Houdini tables** uses the native pipeline with calibrated noise.
 * **Disney VDB** keeps the separately framed Disney still on the right.
 
-The first two options link orbit, pan, zoom, reset, slice and stage selection. Drag either shaded volume to move both cameras. **Hide graph** gives the pair more space. After [full recovery](BUILD.md#recover-a-deleted-downloads-folder), open directly to seed 42 and the Houdini capture with
+* **Previous · Seed 42** loads the earlier seeded cloud built from the captured base. Launch with `--compare-previous` to open this pair.
+
+All except Disney link orbit, pan, zoom, reset, slice and stage selection. Drag either shaded volume to move both cameras. **Hide graph** gives the pair more space. After [full recovery](BUILD.md#recover-a-deleted-downloads-folder), open directly to seed 42 and the Houdini capture with
 
 ```sh
 open -n /var/tmp/cahokia-recovery/Cahokia-study/native/Cahokia.app --args --compare-houdini
 ```
 
-Each completed seed uses roughly 0.8 GiB under `~/Downloads/Cahokia-study/Billowy/seeded/<seed>`. Entering a saved seed loads the cached VDBs. The cache is persistent and has no automatic eviction. Each active volume pane retains one Metal density texture. Leaving Compare releases the reference texture.
+The default cloud uses roughly 0.8 GiB under `~/Downloads/Cahokia-study/Billowy/native/<seed>`. Edited variants append the parameter values to the directory name. Matching seed and settings load the cached VDBs. Large dimensions and radii can increase memory and disk use substantially. The cache is persistent and has no automatic eviction. Each active volume pane retains one Metal density texture. Leaving Compare releases the reference texture.
 
 ## Basic Billowy network
 
@@ -28,8 +36,8 @@ Cahokia opens the network by default. Use ⌘N to return to it, ⌘1 for the Dis
 
 * The graph opens on HERO_CLOUD. Click a node to change the procedural preview. Compare keeps the selected reference on the right. The layout, inspector tab and procedural camera survive node changes. In the shaded preview drag to orbit, Shift-drag or right-drag to pan, and scroll or pinch to zoom. Reset (⌘0) restores the camera. Fit resets only the graph.
 * All Basic Billowy volumes share one world-space frame and Metal lighting. Slice shows the fixed central XY section and preserves the shaded camera. On cloudclip2, Base and Body select the two output ports. Point nodes show particle previews and P and pscale values.
-* The viewer reads saved outputs. Reload refreshes the latest passing lift 1.0 Shape raster and the files under Billowy. See [BUILD.md](BUILD.md) for the corrected chain and hero exports. Changes to upstream files do not automatically cook downstream nodes.
-* Orange nodes use the Houdini cloudclip5 input and the vdbfrompolygons2 signed distance field, shown as a solid interior. Teal nodes show the stage density or points. Stages that change storage or activate empty voxels share the corresponding density file. Attributes describe the displayed file. Gray nodes show labeled input density or settings only. The lighting networks have no volume output.
+* The viewer reads saved outputs. Reload refreshes the active seed and optional reference files. See [BUILD.md](BUILD.md) for the corrected chain and hero exports. Changes to upstream files do not automatically cook downstream nodes.
+* Native mode computes both cloudclip5 and the vdbfrompolygons2 signed distance field. The latter appears as a solid interior. Teal nodes show the stage density or points. Stages that change storage or activate empty voxels share the corresponding density file. Attributes describe the displayed file. Gray nodes show labeled input density or settings only. The lighting networks have no volume output.
 * The Disney reference uses ~/Downloads/wdas_cloud/wdas_cloud_half.vdb. Cloud data © 2017 Disney Enterprises, Inc., [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Preview renders use a rotated and fitted view. The Disney preview loads on demand. The procedural preview reuses one Metal volume texture and discards obsolete renders.
 * For offscreen checks set CAHOKIA_NETWORK_TEST to an existing output directory and run the built Cahokia.app/Contents/MacOS/Cahokia binary. It checks node selection, split layouts, clip outputs and camera changes. Compare moved.png with returned.png and front.png with reset.png using cmp.
 

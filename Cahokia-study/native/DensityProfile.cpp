@@ -5,6 +5,23 @@
 #include <algorithm>
 
 namespace billowy {
+// cloudclip5 in Basic Billowy. Input is scalar particle fog without a mask.
+// Keep the positive side of the horizontal plane at world Y=0.4. There is
+// no edge ramp or noise. Voxel centers on this plane are discarded too.
+void clip5(Grid& fog){
+    fog.tree().voxelizeActiveTiles();
+    openvdb::tree::LeafManager<Grid::TreeType> leaves(fog.tree());
+    leaves.foreach([&](auto& leaf,size_t){
+        for(auto it=leaf.beginValueOn();it;++it){
+            if(float(fog.indexToWorld(it.getCoord()).y())<=.4f){
+                it.setValue(0.f);
+                it.setValueOff();
+            }
+        }
+    });
+    fog.tree().prune();
+}
+
 // Cloud Adjust Density Profile. Input and result are separate fog FloatGrids
 // on the same lattice. Blend from 0.5 in the interior using signed distance to
 // the 0.1 contour. profile1 sets a unit rim, profile3 keeps the incoming rim.

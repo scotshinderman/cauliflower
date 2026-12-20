@@ -97,7 +97,7 @@ static NSRect nodeBox(NSDictionary* n){
         auto path=[NSBezierPath bezierPathWithRoundedRect:box xRadius:6 yRadius:6];
         [(selected?color(.10,.29,.32):color(.14,.17,.215)) setFill];[path fill];
         [(selected?teal():color(.26,.31,.37)) setStroke];path.lineWidth=selected?2:1;[path stroke];
-        [((i==17 || i==18 || i==20 || i>=26)?color(.48,.53,.60):((i==3 || i==21)?amber():teal())) setFill];
+        [((i==17 || i==18 || i==20 || i>=26)?color(.48,.53,.60):teal()) setFill];
         NSRectFill(NSMakeRect(box.origin.x+6,box.origin.y+8,3,21));
         NSString* name=_nodes[i][@"name"];
         if([name isEqual:@"HERO_CLOUD_AMBIEND_OCCLUSION"])name=@"HERO · Ambient occlusion";
@@ -162,7 +162,14 @@ static NSString* latest(NSString* base){
     return nil;
 }
 
+static const struct {double low,high;bool whole;} limits[]={
+    {0,1000000,true},{.2,8,false},{.1,2,false},{0,3,false},{0,1000000,true},{0,2,false},
+    {.1,4,false},{.1,4,false},{1,6,true},{.01,1000,false},{0,100,false},{0,1,false},
+    {1.8,3,false},{0,12,true},{0,1,true},{-1,4294967295.,true}
+};
 @implementation NetworkWindow {
+    NSMutableArray<NSTextField*> *_fields,*_labels;
+    NSButton *_apply,*_defaults,*_result;
     NSWindow* _window;
     NetworkRoot* _root;
     NetworkCanvas* _canvas;
@@ -176,7 +183,8 @@ static NSString* latest(NSString* base){
     NSPopUpButton* _referenceSource;
     NSTextField* _referenceStatus;
     NSImage* _referencePoints[2];
-    BOOL _pairedLaunch;
+    NSImage* _previousPoints[2];
+    BOOL _pairedLaunch,_previousLaunch;
     NSBitmapImageRep *_testLeft,*_testRight;
     SeedRun* _cook;
     NSString *_activeRoot,*_lastSeed;
@@ -198,9 +206,9 @@ static NSString* latest(NSString* base){
     NSArray* _pointRows[2];
 
     NSArray* _rows;
-    NSString* _run;
+    NSString *_run,*_previousRun;
     dispatch_queue_t _worker;
-    BOOL _loading;
+
 }
 -(NSTextField*)label:(NSString*)name size:(int)size{
     auto l=[NSTextField labelWithString:name];
@@ -234,7 +242,7 @@ static NSString* latest(NSString* base){
     _canvas.showDisney=^{[weak disney];};
     [_root addSubview:_canvas];
     _heading=[self label:@"Basic Billowy    /    28 nodes" size:16];
-    _legend=[self label:@"Teal   ·   Stage      Orange   ·   Houdini      Gray   ·   Input or settings" size:12];
+    _legend=[self label:@"Teal   ·   Native stage       Gray   ·   Input or settings" size:12];
     _legend.textColor=NSColor.secondaryLabelColor;
     _fit=[NSButton buttonWithTitle:@"Fit" target:_canvas action:@selector(fit)];
     _expand=[NSButton checkboxWithTitle:@"Hide graph" target:self action:@selector(change:)];
@@ -250,34 +258,42 @@ static NSString* latest(NSString* base){
     _b=[self label:@"Disney   /   Half resolution" size:13];_b.textColor=amber();
     _status=[self label:@"" size:12];_status.textColor=NSColor.secondaryLabelColor;
     _test=NSProcessInfo.processInfo.environment[@"CAHOKIA_NETWORK_TEST"];
-    _pairedLaunch=[NSProcessInfo.processInfo.arguments containsObject:@"--compare-houdini"];
+    _previousLaunch=[NSProcessInfo.processInfo.arguments containsObject:@"--compare-previous"];
+    _pairedLaunch=_previousLaunch || [NSProcessInfo.processInfo.arguments containsObject:@"--compare-houdini"];
     _lastSeed=(_test || _pairedLaunch)?@"42":SeedRun.defaultSeed;
     _referenceSource=[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-    [_referenceSource addItemsWithTitles:@[@"Houdini VDB",@"Native · Houdini tables",@"Disney VDB"]];
+    [_referenceSource addItemsWithTitles:@[@"Houdini VDB",@"Native · Houdini tables",@"Disney VDB",@"Previous · Seed 42"]];
     _referenceSource.target=self;_referenceSource.action=@selector(change:);
     [_root addSubview:_referenceSource];
     _referenceStatus=[self label:@"" size:12];_referenceStatus.textColor=amber();
     if(_pairedLaunch){
         _view.selectedSegment=0;_expand.state=NSControlStateValueOn;
     }
+    if(!_test && [NSProcessInfo.processInfo.arguments containsObject:@"--edit-shape"]){
+        _expand.state=NSControlStateValueOff;
+        _canvas.selected=0;_tabs.selectedSegment=1;
+    }
     // Preserve the original Disney check and support a partial viewer restore.
     BOOL captured=[NSFileManager.defaultManager isReadableFileAtPath:
         [SeedRun.study stringByAppendingPathComponent:@"hero/reference/HERO_CLOUD.vdb"]];
     if(!_pairedLaunch && (_test || !captured))[_referenceSource selectItemAtIndex:2];
+    if(_previousLaunch)[_referenceSource selectItemAtIndex:3];
     _activeRoot=[SeedRun rootForSeed:_lastSeed];
-    _basis=[self segments:@[@"Seeded",@"Houdini tables"]];
+    _basis=[self segments:@[@"Native",@"Houdini tables"]];
+    [_basis setEnabled:[NSFileManager.defaultManager isReadableFileAtPath:
+        [SeedRun.study stringByAppendingPathComponent:@"hero/chain/HERO_CLOUD.vdb"]] forSegment:1];
     _basis.action=@selector(basisChanged:);
     _basis.toolTip=@"Switch between generated noise and the saved Houdini-calibrated native chain";
     _seedTitle=[self label:@"Seed" size:12];
-    _seedField=[NSTextField textFieldWithString:_lastSeed];
+    _seedField=[NSTextField textFieldWithString:[_lastSeed componentsSeparatedByString:@","].firstObject];
     _seedField.font=[NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightRegular];
     [(NSTextFieldCell*)_seedField.cell setSendsActionOnEndEditing:NO];
     _seedField.target=self;_seedField.action=@selector(startSeed:);
     _seedField.toolTip=@"Unsigned integer from 0 to 4294967295. Return generates or loads the seed.";
     _generate=[NSButton buttonWithTitle:@"Generate" target:self action:@selector(startSeed:)];
-    _generate.toolTip=@"Reuse a saved cloud or rebuild from the shared first density profile";
+    _generate.toolTip=@"Reuse a native cloud or generate from independent particles";
     [_root addSubview:_seedField];[_root addSubview:_generate];
-    _job=[self label:[@"Seed " stringByAppendingString:_lastSeed] size:12];_job.textColor=teal();
+    _job=[self label:[@"Seed " stringByAppendingString:[_lastSeed componentsSeparatedByString:@","].firstObject] size:12];_job.textColor=teal();
     _cook=[SeedRun new];
     _cook.progress=^(NSString* label){[weak progress:label];};
     _cook.finished=^(NSString* seed,NSString* error){[weak cooked:seed error:error];};
@@ -311,7 +327,7 @@ static NSString* latest(NSString* base){
     _scroll.documentView=_table;
     for(NSView* v in @[_fit,_expand,_reload,_scroll,_left,_right])[_root addSubview:v];
     _window.delegate=self;
-    [_window center];[self layout];
+    [self buildEditors];[_window center];[self layout];
     return self;
 }
 -(void)show{
@@ -319,11 +335,12 @@ static NSString* latest(NSString* base){
         [_window makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];
     }
     if(!_basis.selectedSegment && ![SeedRun ready:_lastSeed]){
-        // Leave a usable calibrated view on screen during a first launch.
-        _activeRoot=SeedRun.study;
+        // A new installation has neither captured volumes nor point samples.
+        _activeRoot=nil;
         if(!_cook.running)[self startSeed:nil];
+        [self refresh];return;
     }
-    if(!_run && !_loading)[self load];else [self refresh];
+    if(!_run)[self load];else [self refresh];
 }
 -(BOOL)cancelBeforeQuit{
     if(!_cook.running)return NO;
@@ -333,6 +350,87 @@ static NSString* latest(NSString* base){
     [_cook cancel];[_preview stop];[_reference stop];_stage=nil;
 }
 -(void)windowDidResize:(NSNotification*)n{[self layout];}
+// Keep both drafts alive across selection changes, including the asynchronous
+// point preview refresh. Field order matches the native CLI argument lists.
+-(void)buildEditors{
+    NSArray* names=@[@"Shape seed",@"Length",@"Width",@"Distortion",@"Offset",@"Lift",@"Min radius",@"Max radius",@"Generations",
+                     @"Element size",@"Amplitude",@"Roughness",@"Lacunarity",@"Octaves",@"Raw (0/1)",@"Noise seed"];
+    NSArray* values=[SeedRun parameters:_lastSeed];
+    _fields=[NSMutableArray array];
+    _labels=[NSMutableArray array];
+    for(NSUInteger i=0;i<names.count;i++){
+        auto label=[self label:names[i] size:12];
+        [_labels addObject:label];
+        auto f=[NSTextField textFieldWithString:values[i]];
+        f.font=[NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightRegular];
+        [(NSTextFieldCell*)f.cell setSendsActionOnEndEditing:NO];
+        f.target=self;f.action=@selector(startSeed:);
+        f.toolTip=[self hint:i];
+        [_root addSubview:f];[_fields addObject:f];
+    }
+    _apply=[NSButton buttonWithTitle:@"Regenerate" target:self action:@selector(startSeed:)];
+    _defaults=[NSButton buttonWithTitle:@"Node defaults" target:self action:@selector(defaultNode:)];
+    _result=[NSButton buttonWithTitle:@"Show HERO_CLOUD" target:self action:@selector(showResult:)];
+    for(NSButton* button in @[_apply,_defaults,_result])[_root addSubview:button];
+}
+-(void)showResult:(id)sender{[self select:16];}
+-(void)defaultNode:(id)sender{
+    [self inspector];
+    NSArray* values=[SeedRun parameters:@"42"];
+    for(int j=0;j<16;j++)if(!_fields[j].hidden)_fields[j].stringValue=values[j];
+}
+-(BOOL)editingNode{
+    return !_basis.selectedSegment && !_canvas.disney && _canvas.selected<2 && _tabs.selectedSegment==1;
+}
+-(void)layoutEditor{
+    BOOL edit=[self editingNode];
+    _scroll.hidden=edit;
+    NSRect box=_scroll.frame;
+    CGFloat col=floor(box.size.width/3);
+    for(int j=0;j<16;j++){
+        auto f=_fields[j],label=_labels[j];
+        label.hidden=f.hidden=!edit || (j<9)!=(_canvas.selected==0);
+        f.enabled=!_cook.running;
+        int k=j<9?j:j-9;
+        CGFloat x=box.origin.x+col*(k%3),y=box.origin.y+26*(k/3);
+        label.frame=NSMakeRect(x,y+3,87,20);
+        f.frame=NSMakeRect(x+88,y,col-98,23);
+    }
+    CGFloat x=box.origin.x,y=box.origin.y+78;
+    _apply.hidden=_defaults.hidden=_result.hidden=!edit;
+    _apply.enabled=_defaults.enabled=!_cook.running;
+    _apply.frame=NSMakeRect(x,y,160,28);
+    _defaults.frame=NSMakeRect(x+164,y,130,28);
+    _result.frame=NSMakeRect(x+298,y,173,28);
+}
+-(NSString*)hint:(int)i{
+    auto p=limits[i];
+    NSString* range=[NSString stringWithFormat:@"%@%@ to %@",p.whole?@"Integer  ":@"",@(p.low),@(p.high)];
+    if(i==15)return @"−1 follows the main seed. Use 0 to 4294967295 for Mountain only.";
+    if(i==14)return @"0 remaps noise using its distribution. 1 uses the raw noise.";
+    return range;
+}
+-(NSString*)runKey{
+    NSMutableArray* values=[NSMutableArray array];
+    for(int j=0;j<16;j++){
+        auto f=_fields[j];
+        NSScanner* scan=[NSScanner scannerWithString:f.stringValue];
+        auto p=limits[j];
+        double n;
+        BOOL order=j==7;
+        if(![scan scanDouble:&n] || !scan.isAtEnd || !(n>=p.low && n<=p.high)
+           || (p.whole && floor(n)!=n) || (order && n<[values[6] doubleValue])){
+            _tabs.selectedSegment=1;[self select:j<9?0:1];
+            _info.stringValue=[NSString stringWithFormat:@"%@  ·  %@",_labels[j].stringValue,
+                order?@"Must be at least Min radius and at most 4":[self hint:j]];
+            _info.textColor=amber();[f selectText:nil];return nil;
+        }
+        NSString* value=p.whole?@((long long)n).stringValue:@((float)n).stringValue;
+        [values addObject:value];
+    }
+    if([values isEqual:[SeedRun parameters:@"42"]])return _seedField.stringValue;
+    return [NSString stringWithFormat:@"%@,%@",_seedField.stringValue,[values componentsJoinedByString:@","]];
+}
 -(void)layout{
     CGFloat w=_root.bounds.size.width,h=_root.bounds.size.height;
     BOOL hide=_expand.state,compare=_view.selectedSegment==0;
@@ -366,6 +464,7 @@ static NSString* latest(NSString* base){
     _title.frame=NSMakeRect(x,y,r-286,25);_tabs.frame=NSMakeRect(x+r-280,y,280,27);
     _info.frame=NSMakeRect(x,y+31,r,21);
     _scroll.frame=NSMakeRect(x,y+59,r,h-y-103);
+    [self layoutEditor];
     _status.frame=NSMakeRect(x,h-31,r-85,20);_reload.frame=NSMakeRect(w-94,h-37,82,30);
 }
 -(NSInteger)numberOfRowsInTableView:(NSTableView*)table{return _rows.count;}
@@ -409,18 +508,22 @@ static NSString* latest(NSString* base){
         _job.stringValue=@"Enter 0–4294967295";[_seedField selectText:nil];return;
     }
     _seedField.stringValue=@(value.longLongValue).stringValue;
+    NSString* key=[self runKey];
+    if(!key)return;
+    if([self editingNode])[self inspector];
     _basis.selectedSegment=0;
     _basis.enabled=_seedField.enabled=NO;
     _generate.title=@"Cancel";
-    [_cook start:_seedField.stringValue];
+    [_cook start:key previous:_lastSeed];
+    [self layoutEditor];
 }
 -(void)basisChanged:(id)sender{
     if(_basis.selectedSegment==0){
         _seedField.enabled=_generate.enabled=YES;
-        _seedField.stringValue=_lastSeed;
+        _seedField.stringValue=[_lastSeed componentsSeparatedByString:@","].firstObject;
         if([SeedRun ready:_lastSeed]){
             _activeRoot=[SeedRun rootForSeed:_lastSeed];
-            _job.stringValue=[@"Seed " stringByAppendingString:_lastSeed];
+            _job.stringValue=[@"Seed " stringByAppendingString:[_lastSeed componentsSeparatedByString:@","].firstObject];
             [self refresh];
         }else [self startSeed:nil];
     }else{
@@ -436,19 +539,23 @@ static NSString* latest(NSString* base){
     if(error){
         _basis.selectedSegment=[_activeRoot isEqual:SeedRun.study]?1:0;
         _job.stringValue=error;_job.toolTip=error;
-        if([error isEqual:@"Cancelled"])_seedField.stringValue=_lastSeed;
+        if([error isEqual:@"Cancelled"])_seedField.stringValue=[_lastSeed componentsSeparatedByString:@","].firstObject;
         if(_test){NSLog(@"%@",error);exit(12);}
     }else{
-        _lastSeed=seed;_seedField.stringValue=seed;
+        _lastSeed=seed;_seedField.stringValue=[seed componentsSeparatedByString:@","].firstObject;
         _activeRoot=[SeedRun rootForSeed:seed];
-        _job.stringValue=[@"Seed " stringByAppendingString:seed];_job.toolTip=nil;
+        _job.stringValue=[@"Seed " stringByAppendingString:_seedField.stringValue];_job.toolTip=nil;
         if(!_test)[NSUserDefaults.standardUserDefaults setObject:seed forKey:@"BillowySeed"];
-        // Stages upstream of profile1 do not depend on the seed.
-        if(_canvas.selected<5 || _canvas.selected==17 || _canvas.selected==18 || _canvas.selected==21 || _canvas.disney)
+        if(_test && _pairedLaunch && getenv("CAHOKIA_NODE_TEST")){
+            if(_view.selectedSegment!=0 || !NSEqualRects(_savedFrame,_left.frame) ||
+               _tabs.selectedSegment!=1 || _canvas.selected!=_step-2)exit(17);
+            [self showResult:nil];
+        }else if(_canvas.selected==17 || _canvas.selected==18 || _canvas.disney)
             [self select:16];
         else [self refresh];
     }
     _seedField.enabled=_generate.enabled=_basis.selectedSegment==0;
+    [self layoutEditor];
 }
 
 -(void)disney{
@@ -471,24 +578,35 @@ static NSString* latest(NSString* base){
 // or auxiliary fields. No per-node framing or normalization is applied.
 -(NSString*)stageFile:(NSString*)name root:(NSString*)source houdini:(BOOL)capture detail:(NSString**)detail{
     NSString* root=SeedRun.study;
+    if(!source)return nil;
+    BOOL native=[source hasPrefix:[root stringByAppendingString:@"/native/"]];
+    NSString* chain=[source stringByAppendingPathComponent:@"corrected-chain/chain"];
     NSString* hero=[source stringByAppendingPathComponent:capture?@"hero/reference":@"hero/chain"];
     NSDictionary* corrected=@{@"cloudadjustdensityprofile1":@"profile1",@"cloudbillowynoise2":@"billowy2",
         @"cloudbillowynoise3":@"billowy3",@"cloudadjustdensityprofile3":@"profile3"};
     if(corrected[name]){
         if(capture)return [root stringByAppendingPathComponent:[NSString stringWithFormat:@"reference/%@.vdb",name]];
-        NSString* dir=[corrected[name] isEqual:@"profile1"]?root:source;
+        NSString* dir=!native && [corrected[name] isEqual:@"profile1"]?root:source;
         return [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"corrected-chain/chain/%@.vdb",corrected[name]]];
     }
     if([name isEqual:@"vdbfromparticles1"]){
         if(capture)return [root.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Basic/reference.vdb"];
-        *detail=@"Native particle raster · Latest passing Shape run";
-        return [_run stringByAppendingPathComponent:@"density.vdb"];
+        *detail=native?@"Independent spheres · Native Mountain and OpenVDB":@"Particle replay · Cached shape samples";
+        return [(native?chain:_previousRun) stringByAppendingPathComponent:@"density.vdb"];
     }
     if([name isEqual:@"cloudclip5"]){
+        if(native){
+            *detail=@"Native clip · Keep density above world Y = 0.4";
+            return [chain stringByAppendingPathComponent:@"clip5.vdb"];
+        }
         *detail=@"Houdini density · Shared input to the corrected chain";
         return [root stringByAppendingPathComponent:@"reference/cloudclip5.vdb"];
     }
     if([name isEqual:@"vdbfrompolygons2"]){
+        if(native){
+            *detail=@"Native wind surface · Signed distance rendered as solid interior";
+            return [hero stringByAppendingPathComponent:@"vdbfrompolygons2.vdb"];
+        }
         *detail=@"Houdini surface · Signed distance rendered as solid interior";
         return [root stringByAppendingPathComponent:@"hero/reference/vdbfrompolygons2.vdb"];
     }
@@ -518,6 +636,9 @@ static NSString* latest(NSString* base){
     return [hero stringByAppendingPathComponent:[name stringByAppendingPathExtension:@"vdb"]];
 }
 -(void)refresh{
+    NSString* points=[_activeRoot isEqual:SeedRun.study]?_previousRun:
+        [_activeRoot stringByAppendingPathComponent:@"corrected-chain/chain"];
+    if(points && ![points isEqual:_run])[self loadPoints:points];
     NSInteger i=_canvas.selected,mode=_view.selectedSegment;
     BOOL disney=mode==2,pts=!disney && i<2;
     NSDictionary* node=_canvas.nodes[i];
@@ -548,19 +669,20 @@ static NSString* latest(NSString* base){
     // Only Disney uses its own framing and a cached still.
     if(mode==0 && !fixedDisney && file){
         NSString* unused=nil;
-        NSString* reference=[self stageFile:name root:SeedRun.study houdini:source==0 detail:&unused];
+        NSString* referenceRoot=source==3?[SeedRun.study stringByAppendingPathComponent:@"seeded/42/Billowy"]:SeedRun.study;
+        NSString* reference=[self stageFile:name root:referenceRoot houdini:source==0 detail:&unused];
         [_reference display:reference slice:section || style];
     }else{
         [_reference stop];
         if(fixedDisney)_right.image=_disneyImages[style];
         else if(mode==0 && pts){
-            _right.image=source==0?_referencePoints[i]:_particles[i];
+            _right.image=source==0?_referencePoints[i]:_previousPoints[i];
             _referenceStatus.stringValue=@"Points";
         }else _referenceStatus.stringValue=@"No volume";
     }
     _a.stringValue=disney?_b.stringValue:name;
-    if(file && [file hasPrefix:[SeedRun.study stringByAppendingString:@"/seeded/"]])
-        _a.stringValue=[NSString stringWithFormat:@"%@   ·   Seed %@",name,_lastSeed];
+    if(file && [file hasPrefix:[SeedRun.study stringByAppendingString:@"/native/"]])
+        _a.stringValue=[NSString stringWithFormat:@"%@   ·   Native %@",name,[_lastSeed componentsSeparatedByString:@","].firstObject];
     else if(file && [file hasPrefix:[SeedRun.study stringByAppendingString:@"/hero/chain/"]])
         _a.stringValue=[name stringByAppendingString:@"   ·   Calibrated"];
     _a.textColor=disney?amber():teal();
@@ -577,6 +699,13 @@ static NSString* latest(NSString* base){
 -(void)inspector{
     NSInteger i=_canvas.selected;
     NSDictionary* node=_canvas.nodes[i];
+    _info.textColor=NSColor.secondaryLabelColor;
+    if([self editingNode]){
+        _info.stringValue=i?@"Noise seed −1 follows the main seed. Regenerate keeps the input spheres if unchanged.":
+            @"Edit the guides and sphere growth. Return rebuilds through HERO_CLOUD.";
+        _info.toolTip=_info.stringValue;
+        return;
+    }
     if(_tabs.selectedSegment==1){
         [self columns:@[@"Saved parameter",@"HIP value"] rows:node[@"parameters"]];
     }else if(_tabs.selectedSegment==2){
@@ -634,18 +763,22 @@ static NSString* latest(NSString* base){
     }});
 }
 -(void)load{
-    if(_loading)return;
-    _loading=YES;_reload.enabled=NO;
+    _run=nil;
     [_preview stop];[_reference stop];_stage=nil;_stageRows=nil;
     _disneyImages[0]=_disneyImages[1]=nil;_disneyRows=nil;
-    _run=latest([@"~/Downloads/Cahokia-study" stringByExpandingTildeInPath]);
-    for(int i=0;i<2;i++){_particles[i]=_referencePoints[i]=nil;_pointRows[i]=nil;}
     [self refresh];
+}
+-(void)loadPoints:(NSString*)directory{
+    _run=directory;
+    _previousRun=latest(SeedRun.study.stringByDeletingLastPathComponent);
+    NSString* previous=_previousRun;
+    NSString* shape=[directory isEqual:previous]?@"shape3.points":[SeedRun shapeFile:_lastSeed];
+    for(int i=0;i<2;i++){_particles[i]=_referencePoints[i]=_previousPoints[i]=nil;_pointRows[i]=nil;}
     dispatch_async(_worker,^{@autoreleasepool{
         try{
-            if(!self->_run)throw std::runtime_error("No Shape run with a particle VDB");
+
             for(int j=0;j<2;j++){
-                NSString* path=[self->_run stringByAppendingPathComponent:j?@"mountain.points":@"shape3.points"];
+                NSString* path=[directory stringByAppendingPathComponent:j?@"mountain.points":shape];
                 auto pts=basic::readPoints(path.fileSystemRepresentation);
                 auto rows=[NSMutableArray array];
                 for(auto p:pts){
@@ -654,14 +787,21 @@ static NSString* latest(NSString* base){
                     [rows addObject:row];
                 }
                 auto rep=bitmap(basic::spheres(pts,false));
-                NSString* capture=[SeedRun.study.stringByDeletingLastPathComponent
-                    stringByAppendingPathComponent:j?@"Basic/mountain1.points":@"Basic/cloudshapegenerate1.points"];
-                NSBitmapImageRep* ref=nil;
-                if([NSFileManager.defaultManager isReadableFileAtPath:capture])
-                    ref=bitmap(basic::spheres(basic::readPoints(capture.fileSystemRepresentation),false));
+                // References are optional. A missing or damaged comparison
+                // must never prevent display of the native particle stream.
+                auto optionalImage=[](NSString* file)->NSBitmapImageRep*{
+                    if(!file || ![NSFileManager.defaultManager isReadableFileAtPath:file])return nil;
+                    try{return bitmap(basic::spheres(basic::readPoints(file.fileSystemRepresentation),false));}
+                    catch(const std::exception& e){NSLog(@"Point comparison unavailable: %s",e.what());return nil;}
+                };
+                auto ref=optionalImage([SeedRun.study.stringByDeletingLastPathComponent
+                    stringByAppendingPathComponent:j?@"Basic/mountain1.points":@"Basic/cloudshapegenerate1.points"]);
+                auto prior=optionalImage([previous stringByAppendingPathComponent:j?@"mountain.points":@"shape3.points"]);
                 dispatch_async(dispatch_get_main_queue(),^{
+                    if(self->_run!=directory)return;
                     self->_particles[j]=picture(rep);self->_pointRows[j]=rows;
                     self->_referencePoints[j]=ref?picture(ref):nil;
+                    self->_previousPoints[j]=prior?picture(prior):nil;
                     if(self->_canvas.selected==j && (self->_window.visible || self->_test))[self refresh];
                 });
             }
@@ -672,7 +812,7 @@ static NSString* latest(NSString* base){
                 if(self->_test)exit(2);
             });
         }
-        dispatch_async(dispatch_get_main_queue(),^{self->_loading=NO;self->_reload.enabled=YES;});
+
     }});
 }
 -(void)save:(NSBitmapImageRep*)rep name:(NSString*)name{
@@ -690,11 +830,30 @@ static NSString* latest(NSString* base){
 -(void)verifyPair:(NSBitmapImageRep*)rep right:(BOOL)right{
     if(right)_testRight=rep;else _testLeft=rep;
     if(!_testLeft || !_testRight)return;
-    NSString* name=@[@"front",@"orbit",@"reset",@"base"][_step];
-    [self save:_testLeft name:[name stringByAppendingString:@"-seeded.png"]];
-    [self save:_testRight name:[name stringByAppendingString:@"-houdini.png"]];
+    BOOL nodes=getenv("CAHOKIA_NODE_TEST")!=nullptr;
+    NSString* name=(nodes?@[@"front",@"orbit",@"shape",@"mountain"]:@[@"front",@"orbit",@"reset",@"base"])[_step];
+    [self save:_testLeft name:[name stringByAppendingString:@"-native.png"]];
+    [self save:_testRight name:[name stringByAppendingString:_previousLaunch?@"-previous.png":@"-houdini.png"]];
     [self capture:[name stringByAppendingString:@"-viewer.png"]];
     _testLeft=_testRight=nil;
+    if(nodes && _step){
+        if(_step==3){NSLog(@"Node regeneration passed");exit(0);}
+        _savedFrame=_left.frame;
+        _tabs.selectedSegment=1;
+        _canvas.choose(_step-1);
+        if(_step==1){
+            _fields[8].stringValue=@"7";
+            if([self runKey])exit(18);
+            [self inspector];
+            _fields[8].stringValue=@"2";_fields[0].stringValue=@"12";_fields[1].stringValue=@"1.6";
+        }else{
+            _fields[10].stringValue=@"1.5";_fields[15].stringValue=@"76";
+        }
+        [self capture:_step==1?@"shape-form.png":@"mountain-form.png"];
+        _step++;
+        [_apply performClick:nil];
+        return;
+    }
     switch(_step++){
         case 0:
             [_preview moveX:-.1 y:-.05 pan:NO];
@@ -729,7 +888,9 @@ static NSString* latest(NSString* base){
     NSLog(@"Graph step %d %@",_step,_stage);
     switch(_step++){
         case 0:
-            [self save:rep name:@"front.png"];[self capture:@"network.png"];
+            [self save:rep name:@"front.png"];
+            if(getenv("CAHOKIA_NATIVE_TEST"))exit([SeedRun ready:_lastSeed]?0:13);
+            [self capture:@"network.png"];
             _savedFrame=_left.frame;
             [_preview moveX:-.16 y:-.07 pan:NO];
             [_preview moveX:.08 y:-.04 pan:YES];

@@ -9,6 +9,9 @@
 @property(nonatomic,readonly) BOOL running;
 @property(nonatomic,copy) void (^progress)(NSString*);
 @property(nonatomic,copy) void (^finished)(NSString* seed,NSString* error);
--(void)start:(NSString*)seed;
+// Run keys keep the original numeric folder for the stock preset.
++(NSArray<NSString*>*)parameters:(NSString*)key;
++(NSString*)shapeFile:(NSString*)key;
+-(void)start:(NSString*)key previous:(NSString*)previous;
 -(void)cancel;
 @end

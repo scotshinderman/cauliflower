@@ -4,7 +4,7 @@ Keep the app, CLI sources, Metal shaders, recipes and build configuration under 
 
 ## Recover a deleted Downloads folder
 
-Run from any directory. Keep `~/Downloads/basic_billowy_cloud.hip` available. The viewer and full modes require a working local Houdini installation, a license, Xcode tools, CMake and Homebrew OpenVDB. Full reports also require ffmpeg. The Disney pane reads the separately downloaded `~/Downloads/wdas_cloud/wdas_cloud_half.vdb`.
+Run from any directory with Xcode tools, CMake and Homebrew OpenVDB. Only inventory and full mode need `~/Downloads/basic_billowy_cloud.hip`. Full mode also needs a licensed Houdini installation and ffmpeg. The Disney pane reads the separately downloaded `~/Downloads/wdas_cloud/wdas_cloud_half.vdb`.
 
 ```sh
 sh ~/dev/cauliflower/Cahokia-study/restore.sh --viewer
@@ -12,14 +12,23 @@ open -n /var/tmp/cahokia-recovery/Cahokia-study/native/Cahokia.app
 ```
 
 * **--inventory** uses Python alone. It runs `Cahokia-study/hip_inventory.py` to produce the text inventory in Downloads, then `Cahokia-study/native/build_network.py` to generate a temporary JSON copy. It compares the result against the tracked `native/Billowy.json`. The inventory contains wiring and parameters only.
-* **--viewer** also builds a Release app in a separate Makefiles tree, recovers cloudclip5 and profile1, captures the initial points and Mountain data, and verifies the particle replay. Launching the app generates seed 42 if absent. The Houdini surface preview and calibrated downstream chain require full mode.
+* **--viewer** builds and tests the Release app. First launch generates the native cloud in an empty study folder. No HIP, captured tables or VDBs are needed.
 * **--full** also recooks the Houdini stages, exports flow coefficients, builds the calibrated native and seed 42 versions, and regenerates the three comparison reports. Allow several GB and substantially more time than viewer mode. Run `sh ~/dev/cauliflower/Cahokia-study/restore.sh --full` instead of the viewer command. Close the viewer before refreshing its data. Historical assembly movies, arbitrary seeds and optional noise diagnostics are outside this recovery.
 
 The script writes to `~/Downloads/Cahokia-study`. It keeps existing seed folders. Reopen the app on completion. The manual build steps below assume a separate single-configuration build directory. If that directory already contains an Xcode project, keep using the recovery command or use a fresh build directory.
 
 ## Open the viewer with existing outputs
 
-The app bundles seed_noise, billowy_run and billowy_hero. Generating a seed needs only the shared `Billowy/corrected-chain/chain/profile1.vdb` in the study folder. The app generates seed 42 if missing. Viewing the earlier stages, calibrated version and Disney reference requires their saved files. See [Nodes.md](Nodes.md) for their origins.
+The app bundles seed_noise, shape_run, mountain_run, billowy_run and billowy_hero. To compare against the previous seeded cloud after full recovery, or generate a fresh seed headlessly, use
+
+```sh
+bin=/var/tmp/cahokia-recovery/Cahokia-study/native
+open -n "$bin/Cahokia.app" --args --compare-previous
+cd ~/dev/cauliflower/Cahokia-study/native
+python3 -B seeded_chain.py --native 43 --bin-dir "$bin"
+```
+
+Choose an unused seed for the CLI. To test the bundled helpers independently, set `CAHOKIA_NATIVE_TEST=1` and `CAHOKIA_NETWORK_TEST` to an empty directory when running the app executable. It generates seed 42 there and saves front.png.
 
 On macOS with Xcode, Homebrew OpenVDB and CMake, run
 
@@ -118,7 +127,7 @@ cmake --build /var/tmp/cahokia-native --target seed_noise billowy_run billowy_he
 python3 -B seeded_chain.py 44
 ```
 
-The first comparison uses seed 42. Run `python3 -B seeded_chain.py 42 --report-only` to regenerate the pairs and measurements from its existing volumes and images. Open `~/Downloads/Cahokia-study/Billowy/seeded/42/comparison.html`. The first report pair uses the seeded output on the left and the Houdini capture on the right. The subsequent pairs compare native calibrated and seeded tables. The graph defaults to Seeded. Use --report-only for a seed already generated in the graph. The report tool renders its PNG if needed.
+The first comparison uses seed 42. Run `python3 -B seeded_chain.py 42 --report-only` to regenerate the pairs and measurements from its existing volumes and images. Open `~/Downloads/Cahokia-study/Billowy/seeded/42/comparison.html`. The first report pair uses the seeded output on the left and the Houdini capture on the right. The subsequent pairs compare native calibrated and seeded tables. This report applies only to earlier shared-profile runs. The report tool renders its PNG if needed.
 
 To generate just the two binary bases and Mountain curves, run `/var/tmp/cahokia-native/Cahokia-study/native/seed_noise 42 "$HOME/Downloads/Cahokia-study/example-42"`. The output directory mirrors the Mountain/reference and Billowy/flow layout. Table generation uses only C++ and has no HDK dependency.
 
@@ -133,7 +142,7 @@ bin=/var/tmp/cahokia-native/Cahokia-study/native
 a="$HOME/Downloads/Cahokia-study/Billowy/hero"
 out=$(mktemp -d "$a/graph-check.XXXXXX")
 CAHOKIA_NETWORK_TEST="$out" "$bin/Cahokia.app/Contents/MacOS/Cahokia"
-cmp "$out/front.png" "$a/../seeded/42/Billowy/hero/chain/HERO_CLOUD.vdb.png"
+cmp "$out/front.png" "$a/../native/42/Billowy/hero/chain/HERO_CLOUD.vdb.png"
 cmp "$out/front.png" "$out/reset.png"
 cmp "$out/moved.png" "$out/returned.png"
 )
@@ -152,9 +161,9 @@ app=/var/tmp/cahokia-recovery/Cahokia-study/native/Cahokia.app
 root="$HOME/Downloads/Cahokia-study/Billowy"
 out=$(mktemp -d "$root/paired-check.XXXXXX")
 CAHOKIA_NETWORK_TEST="$out" "$app/Contents/MacOS/Cahokia" --compare-houdini
-cmp "$out/front-seeded.png" "$root/seeded/42/Billowy/hero/chain/HERO_CLOUD.vdb.png"
+cmp "$out/front-native.png" "$root/native/42/Billowy/hero/chain/HERO_CLOUD.vdb.png"
 cmp "$out/front-houdini.png" "$root/hero/reference/HERO_CLOUD.vdb.png"
-for side in seeded houdini; do
+for side in native houdini; do
     cmp "$out/front-$side.png" "$out/reset-$side.png"
     if cmp -s "$out/front-$side.png" "$out/orbit-$side.png"; then exit 1; fi
 done

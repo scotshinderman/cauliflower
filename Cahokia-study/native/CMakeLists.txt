@@ -74,7 +74,7 @@ set_property(TARGET hero_measure PROPERTY NO_SYSTEM_FROM_IMPORTED ON)
 add_executable(seed_noise SeedNoise.cpp Mountain.cpp)
 
 # Stage tools live beside the app executable. Relink and re-sign if a helper changes.
-foreach(helper IN ITEMS seed_noise billowy_run billowy_hero)
+foreach(helper IN ITEMS seed_noise shape_run mountain_run billowy_run billowy_hero)
   add_dependencies(Cahokia ${helper})
   set_property(TARGET Cahokia APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:${helper}>")
   add_custom_command(TARGET Cahokia POST_BUILD

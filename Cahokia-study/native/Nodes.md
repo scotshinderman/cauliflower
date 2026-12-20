@@ -10,36 +10,22 @@ A point file has four floating-point columns per line, X, Y, Z and radius in sce
 
 | Node | Input → output | Computation |
 |---|---|---|
-| cloudshapegenerate1 | Settings and sampler → shape3.points | [Grow](ShapeGeometry.hpp) secondary spheres from distorted guides. Fuse a copy and raise sphere bottoms to the floor. |
-| mountain1 | shape3.points → mountain.points | [Displace](Mountain.cpp) X and Z with vector noise. Preserve order, height and radius. |
+| cloudshapegenerate1 | Settings and sampler → shapeN.points | [Grow](ShapeGeometry.hpp) secondary spheres from distorted guides. Fuse a copy and raise sphere bottoms to the floor. |
+| mountain1 | shapeN.points → mountain.points | [Displace](Mountain.cpp) X and Z with vector noise. Preserve order, height and radius. |
 | vdbfromparticles1 | mountain.points → density.vdb | [Rasterize](Fog.cpp) spheres into a narrow SDF band and convert to fog. |
-| cloudclip5 | Houdini particle fog → captured cloudclip5.vdb | Read the clipped Houdini reference. This first clip has no native evaluator. |
+| cloudclip5 | density.vdb → clip5.vdb | [Clip](DensityProfile.cpp) the fog at world Y ≤ 0.4. On the preset grid, row 9 is the first retained row. |
 
-The graph takes the first three files from the latest passing lift 1.0 run under `Shape/runs`. [ShapeProbe.cpp](ShapeProbe.cpp) replays sampled streams. The independent [shape_run](Shape.md) uses [ShapeNative.hpp](ShapeNative.hpp) instead. The separate [Basic HIP comparison](Basic.md) uses [Shapes.cpp](Shapes.cpp).
-
-**The native raster does not feed the corrected chain.** Starting with `Billowy/reference/cloudclip5.vdb`, each subsequent native stage consumes its predecessor’s result. The Houdini comparison files stay separate.
-
-## What requires Houdini data?
-
-| Path | Computed locally | Data needed from Houdini |
-|---|---|---|
-| Independent shape_run | Guides, scatter, noise and sphere radii | None |
-| Graph point replay | Growth and reduction | Cached streams and responses for the sampled settings |
-| Mountain | 3D noise, terrain and XZ displacement | Permutations, gradients and distribution curves |
-| Corrected Billowy and wisps | 4D noise and derivatives, flow, fog and transport | Reusable noise tables and the starting clipped VDB |
-| Viewer | Upload, camera and Metal rendering | Saved files only, including two reference grids |
-
-The tables contain reusable noise coefficients. They do not store a cloud-shaped field. Sampling new positions or changing the noise scale uses the same coefficients. Changing replay settings can require new samples. The uncalibrated Billowy fallbacks are separate approximations. See [BUILD.md](BUILD.md) for the selection variables.
+The default path uses [ShapeNative.hpp](ShapeNative.hpp) for the editable guides. N is the selected generation count. Mountain uses either the main seed or a separate noise seed. A Mountain-only edit reuses the active shapeN.points. Each stage consumes its predecessor. All files above live in the seed’s corrected-chain/chain directory. The optional reference replay reads cached streams with [ShapeProbe.cpp](ShapeProbe.cpp). The earlier [Basic HIP comparison](Basic.md) uses [Shapes.cpp](Shapes.cpp).
 
 ## Seeded default
 
 [SeedNoise.cpp](SeedNoise.cpp) generates the same table layouts using seeded permutations and uniform gradient components. The flow table uses overlapping triples of vectors. Mountain’s input distribution is measured on the generated raw terrain and the desired distribution is uniform. The generator reads no external noise tables.
 
-[seeded_chain.py](seeded_chain.py) starts at the current profile1 volume, holding the particle layout and first density profile fixed. Both Billowy stages, the cuts, fog and wisps use generated coefficients. The earlier Mountain displacement and its histogram remap are outside this comparison. See [BUILD.md](BUILD.md) for commands.
+[seeded_chain.py](seeded_chain.py) with `--native` runs the complete pipeline without captures. Omitting the flag reproduces the older comparison that starts with the shared profile1 volume. See [BUILD.md](BUILD.md) for commands.
 
-## Building the lobes
+## Density and billows
 
-The paths below describe the calibrated version. For a generated seed, replace the leading Billowy directory with `Billowy/seeded/<seed>/Billowy` from billowy2 onward. The shared profile1 stays in its original location.
+For native runs, replace the leading Billowy directory below with `Billowy/native/<seed>/Billowy`. The previous comparison lives under `Billowy/seeded/<seed>/Billowy` from billowy2 onward.
 
 Each row reads scalar density and writes a new density grid on the same transform under `Billowy/corrected-chain/chain`.
 
@@ -61,7 +47,7 @@ Each row reads scalar density and writes a new density grid on the same transfor
 | cloudclip1 | profile3 → cloudclip1 | Remove fog below a noisy height for each XZ column. |
 | cloudclip2 | cloudclip1 → cloudclip2 and body | A second height divides the lower band (port 0) from the retained body (port 1). The body bypasses the wisp stages. |
 | vdbactivate4 and volumenoisefog1 | lower band → volumenoisefog1 | Use spare grid bounds for transport. Blend folded noise into the lower fog with a vertical mask. |
-| blast1, convertvdb6 and vdbfrompolygons2 | cloudclip1 → mesh → temporary SDF | Extract the 0.001 contour. Exterior distance weights the horizontal wind. The viewer shows the mesh input and a separately captured Houdini SDF for inspection. |
+| blast1, convertvdb6 and vdbfrompolygons2 | cloudclip1 → mesh → vdbfrompolygons2.vdb | Extract the 0.001 contour. Exterior distance weights the horizontal wind. The viewer shows the mesh input and the native SDF for inspection. |
 | cloudwispynoise1 | modulated fog, mask and SDF → cloudwispynoise1 | Backtrace six times through a fixed vector field. Sample density by trilinear interpolation. |
 | volumewrangle2 | wisps → volumewrangle2 | Double the transported density. |
 | vdbcombine4 | doubled wisps and body → vdbcombine4 | Take the nonnegative voxelwise maximum. volumeslice4 displays its middle XY section. |

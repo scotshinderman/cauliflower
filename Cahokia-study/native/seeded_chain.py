@@ -1,4 +1,4 @@
-"""Rebuild Basic Billowy from a shared profile1 with generated noise tables."""
+"""Rebuild Basic Billowy with generated noise tables. Use --native for a self-contained run."""
 import argparse
 import csv
 import json
@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 
 
-def generate(bin_dir, study, run, seed):
+def generate(bin_dir, study, run, seed, native=False):
     # seed_noise refuses existing directories, including calibrated assets.
     subprocess.run([bin_dir/'seed_noise', str(seed), run], check=True)
     root = run/'Billowy'
@@ -21,11 +21,22 @@ def generate(bin_dir, study, run, seed):
                CAHOKIA_FLOW_BASIS=str(root/'flow/basis.bin'))
     source = baseline/'profile1.vdb'
     with (run/'progress.log').open('w') as log:
-        for stage in ('billowy2', 'billowy3', 'profile3'):
+        if native:
+            # Keep the guide preset fixed. This seed drives Mountain and both
+            # downstream noise bases, just as it does in the graph.
+            subprocess.run([bin_dir/'shape_run', stages], check=True, stderr=log)
+            subprocess.run([bin_dir/'mountain_run', 'native', run/'Mountain/reference',
+                            stages/'shape3.points', stages/'mountain.points',
+                            '7', '3', '.4', '2.01234', '8', '0', stages/'density.vdb'],
+                           check=True, stderr=log)
+            source = stages/'density.vdb'
+        steps = ('clip5', 'profile1') if native else ()
+        for stage in (*steps, 'billowy2', 'billowy3', 'profile3'):
             print(stage, file=log, flush=True)
             target = stages/(stage+'.vdb')
             with target.with_suffix('.json').open('w') as out:
-                subprocess.run([bin_dir/'billowy_run', stage, source, target, baseline/target.name],
+                expected = [] if native else [baseline/target.name]
+                subprocess.run([bin_dir/'billowy_run', stage, source, target, *expected],
                                env=env, stdout=out, stderr=log, check=True)
             source = target
         for stage in ('clips', 'wisps', 'finish'):
@@ -122,10 +133,16 @@ if __name__ == '__main__':
     parser.add_argument('--bin-dir', type=Path, default=Path('/var/tmp/cahokia-native/Cahokia-study/native'))
     parser.add_argument('--study', type=Path, default=Path.home()/'Downloads/Cahokia-study/Billowy')
     parser.add_argument('--report-only', action='store_true')
+    parser.add_argument('--native', action='store_true', help='Generate particles and all VDBs without any reference files')
     args = parser.parse_args()
-    run = args.study/'seeded'/str(args.seed)
+    if not 0 <= args.seed <= 4294967295:
+        parser.error('Expected an unsigned 32-bit seed')
+    run = args.study/('native' if args.native else 'seeded')/str(args.seed)
     if not args.report_only:
-        generate(args.bin_dir, args.study, run, args.seed)
+        generate(args.bin_dir, args.study, run, args.seed, args.native)
     if int((run/'seed.txt').read_text()) != args.seed:
         parser.error('Seed mismatch')
-    report(args.bin_dir, args.study, run, args.seed)
+    if args.native:
+        print(run/'Billowy/hero/chain/HERO_CLOUD.vdb')
+    else:
+        report(args.bin_dir, args.study, run, args.seed)
