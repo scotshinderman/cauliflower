@@ -1,0 +1,122 @@
+"""Rebuild Basic Billowy from a shared profile1 with generated noise tables."""
+import argparse
+import csv
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+
+
+def generate(bin_dir, study, run, seed):
+    # seed_noise refuses existing directories, including calibrated assets.
+    subprocess.run([bin_dir/'seed_noise', str(seed), run], check=True)
+    root = run/'Billowy'
+    stages = root/'corrected-chain/chain'
+    final = root/'hero/chain'
+    for folder in (stages, final):
+        folder.mkdir(parents=True)
+    baseline = study/'corrected-chain/chain'
+    env = dict(os.environ, CAHOKIA_XNOISE_BASIS=str(run/'Mountain/reference/basis.bin'),
+               CAHOKIA_FLOW_BASIS=str(root/'flow/basis.bin'))
+    source = baseline/'profile1.vdb'
+    with (run/'progress.log').open('w') as log:
+        for stage in ('billowy2', 'billowy3', 'profile3'):
+            print(stage, file=log, flush=True)
+            target = stages/(stage+'.vdb')
+            with target.with_suffix('.json').open('w') as out:
+                subprocess.run([bin_dir/'billowy_run', stage, source, target, baseline/target.name],
+                               env=env, stdout=out, stderr=log, check=True)
+            source = target
+        for stage in ('clips', 'wisps', 'finish'):
+            print(stage, file=log, flush=True)
+            subprocess.run([bin_dir/'billowy_hero', stage, root, final],
+                           env=env, stdout=log, stderr=log, check=True)
+        subprocess.run([bin_dir/'billowy_preview', '--hero', final/'HERO_CLOUD.vdb'],
+                       stdout=log, stderr=log, check=True)
+
+
+def compare(bin_dir, a, b):
+    result = subprocess.check_output([bin_dir/'hero_measure', a, b, 'HERO_CLOUD'], text=True)
+    row = next(csv.DictReader(result.splitlines()))
+    return {key: float(row[key]) for key in ('overlap', 'mass_ratio')}
+
+
+def luma(image):
+    raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', image,
+                                   '-pix_fmt', 'gray', '-f', 'rawvideo', '-'])
+    if len(raw) != 1296*810:
+        raise ValueError('Expected a 1296 x 810 Metal preview')
+    return raw
+
+
+def contrast(a, b):
+    # Compare the same interior pixels in both shots. The first column is
+    # empty sky in this camera. Skip sky and faint edges in either image.
+    w = 1296
+    valid = bytearray(min(a[i]-a[i//w*w], b[i]-b[i//w*w]) > 12 for i in range(len(a)))
+    result = {}
+    for step in (2, 8, 32):
+        aa = bb = count = 0
+        for y in range(810-step):
+            for i in range(y*w, (y+1)*w-step):
+                if not valid[i]:
+                    continue
+                for j in (i+step, i+w*step):
+                    if valid[j]:
+                        aa += (a[i]-a[j])**2
+                        bb += (b[i]-b[j])**2
+                        count += 1
+        result[step] = dict(pairs=count, current=math.sqrt(aa/count),
+                            seeded=math.sqrt(bb/count), ratio=math.sqrt(bb/aa))
+    return result
+
+
+def report(bin_dir, study, run, seed):
+    current = study/'hero/chain'
+    reference = study/'hero/reference'
+    seeded = run/'Billowy/hero/chain'
+    # The graph caches VDBs and renders interactively, without PNGs.
+    if not (seeded/'HERO_CLOUD.vdb.png').exists():
+        subprocess.run([bin_dir/'billowy_preview', '--hero', seeded/'HERO_CLOUD.vdb'], check=True)
+    images = [d/'HERO_CLOUD.vdb.png' for d in (current, seeded)]
+    for name, crop in [('comparison', None), ('crown', '560:388:360:116'),
+                       ('base', '1160:192:64:502')]:
+        filt = 'hstack' if not crop else f'[0]crop={crop}[a];[1]crop={crop}[b];[a][b]hstack'
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', images[0], '-i', images[1],
+                        '-filter_complex', filt, '-frames:v', '1', run/(name+'.png')], check=True)
+    data = dict(seed=seed, seeded_vs_current=compare(bin_dir, current, seeded),
+                current_vs_houdini=compare(bin_dir, reference, current),
+                seeded_vs_houdini=compare(bin_dir, reference, seeded),
+                luma_rms=contrast(*map(luma, images)))
+    (run/'metrics.json').write_text(json.dumps(data, indent=2)+'\n')
+    print(json.dumps(data, indent=2))
+    (run/'comparison.html').write_text(f"""<!doctype html><meta charset="utf-8">
+<title>HERO_CLOUD · Seed {seed}</title>
+<style>body{{margin:2vw auto;max-width:1720px;padding:0 2vw;background:#101722;color:#e8eff8;font:16px/1.5 system-ui}}
+header{{display:flex;background:#101722;position:sticky;top:0;padding:10px 0}}
+b{{width:50%}}img{{width:100%}}a{{color:#84e3d4}}</style>
+<h1>HERO_CLOUD · Seed {seed}</h1>
+<p>Shared profile1, orthographic camera and Metal lighting. Open a pair for full resolution.
+<a href="metrics.json">Measurements</a></p>
+<header><b>Current · Calibrated tables</b><b>Native tables · Seed {seed}</b></header>
+<a href="comparison.png"><img src="comparison.png" alt="Full cloud"></a>
+<h2>Crown</h2><a href="crown.png"><img src="crown.png" alt="Crown"></a>
+<h2>Lower edge</h2><a href="base.png"><img src="base.png" alt="Lower edge"></a>
+<p>Positive density overlap with the current version is {data['seeded_vs_current']['overlap']:.2%}.
+This measures agreement in position and density. The luma measurements compare RMS brightness differences between pixel pairs 2, 8 and 32 pixels apart on the common bright cloud interior.</p>""")
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('seed', type=int)
+    parser.add_argument('--bin-dir', type=Path, default=Path('/var/tmp/cahokia-native/Cahokia-study/native'))
+    parser.add_argument('--study', type=Path, default=Path.home()/'Downloads/Cahokia-study/Billowy')
+    parser.add_argument('--report-only', action='store_true')
+    args = parser.parse_args()
+    run = args.study/'seeded'/str(args.seed)
+    if not args.report_only:
+        generate(args.bin_dir, args.study, run, args.seed)
+    if int((run/'seed.txt').read_text()) != args.seed:
+        parser.error('Seed mismatch')
+    report(args.bin_dir, args.study, run, args.seed)

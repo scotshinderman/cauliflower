@@ -1,7 +1,7 @@
 #include <metal_stdlib>
 using namespace metal;
 constexpr sampler linearVolume(coord::normalized,address::clamp_to_edge,filter::linear);
-struct Settings { float4 corner, span, steps; };
+struct Settings { float4 corner, span, steps, right, up, eye; };
 // Ray-box entry and exit in world units, relative to the lower grid corner.
 float2 interval(float3 o,float3 d,float3 span) {
     float2 t=float2(0,INFINITY);
@@ -27,7 +27,7 @@ float sunDepth(texture3d<float> density,float3 p,float3 span,float3 sun,float st
     }
     return tau;
 }
-float4 march(texture3d<float> density,float3 o,float3 d,float3 sun,constant Settings &s) {
+float4 march(texture3d<float> density,float3 o,float3 d,float3 sun,constant Settings &s,float screenY,bool orbit) {
     float3 span=s.span.xyz;
     float2 hit=interval(o,d,span);
     float T=1; float3 L=0;
@@ -35,7 +35,7 @@ float4 march(texture3d<float> density,float3 o,float3 d,float3 sun,constant Sett
 #ifdef EXTRA_SKY
     float altitude=min(o.y/240.f,1.f);
 #else
-    float altitude=o.y/span.y;
+    float altitude=orbit ? screenY : o.y/span.y;
 #endif
     float3 sky=mix(float3(.085,.108,.229),float3(.006,.028,.182),altitude);
     
@@ -77,6 +77,19 @@ kernel void render(texture3d<float> density [[texture(0)]],device float4 *pixels
         return;
     }
     float3 sun=normalize(float3(-.49,.86,-.04));
-    pixels[id.x+size.x*id.y]=march(density,o,float3(0,0,-1),sun,s);
+    pixels[id.x+size.x*id.y]=march(density,o,float3(0,0,-1),sun,s,1-xy.y,false);
 }
 
+// Keep fixed-view ray directions compile-time constant for reproducible previews.
+kernel void orbitRender(texture3d<float> density [[texture(0)]],device float4 *pixels [[buffer(0)]],
+                   constant Settings &s [[buffer(1)]],constant uint2 &size [[buffer(2)]],
+                   constant uint& xOffset [[buffer(3)]],
+                   uint2 id [[thread_position_in_grid]]) {
+    id.x+=xOffset;
+    if(any(id>=size)) return;
+    float2 xy=(float2(id)+.5f)/float2(size);
+    float3 sun=normalize(float3(-.49,.86,-.04));
+    float2 plane=(float2(xy.x,1-xy.y)-.5f-float2(s.right.w,s.up.w))*s.span.xy/s.steps.w;
+    float3 o=.5f*s.span.xyz+plane.x*s.right.xyz+plane.y*s.up.xyz+length(s.span.xyz)*s.eye.xyz;
+    pixels[id.x+size.x*id.y]=march(density,o,-s.eye.xyz,sun,s,1-xy.y,true);
+}

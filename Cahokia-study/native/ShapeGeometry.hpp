@@ -20,6 +20,8 @@ struct V {
     float length()const{return std::sqrt(x*x+y*y+z*z);}
     V unit()const{float d=length();return d>0 ? *this*(1/d) : V{0,0,1};}
 };
+// Internal growth state. The normal orients child scatter and fresh marks
+// eligible parents. Only position and radius cross the .points boundary.
 struct Particle { V p; float r=0; V n={0,0,1}; bool fresh=true; };
 using Cloud=std::vector<Particle>;
 struct Stream { size_t rank; float gate; V u[5]; };
@@ -111,6 +113,10 @@ inline Cloud reduce(const Cloud& a){
     return result;
 }
 
+// Cloud Shape Generate (cloudshapegenerate1). Settings and a sampler define
+// the guides, radii and scatter streams. The output callback receives named
+// Cloud snapshots. passN is unscaled feedback state, shapeN is the reduced
+// XYZR point set with its base clamped to Y=0 and lengths multiplied by ten.
 // Only newborns may emit on the next pass. Shuffle the full population
 // before gating. Fuse a copy for display, never the live feedback population.
 template<class Sampler,class Output>

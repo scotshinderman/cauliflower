@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -51,9 +52,12 @@ struct Image {
     void write(const std::string& path) const;
 };
 struct View {
-    unsigned width=1024;  // Fixed orthographic view, aspect follows the grid.
+    unsigned width=1024;  // Orthographic image, 8:5 at rest.
     int frame=-1;          // -1 omits the motion pass and extra headroom.
     float slice=-1;        // Normalized depth from back to front, -1 for shaded.
+    float yaw=0,pitch=0,panX=0,panY=0,zoom=1;
+    bool draft=false;
+    std::function<bool()> cancelled={};
 };
 class Renderer {
     struct Impl;

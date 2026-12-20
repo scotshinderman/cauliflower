@@ -1,3 +1,4 @@
+#import "HeroWindow.hpp"
 #import "Network.hpp"
 #import <QuartzCore/QuartzCore.h>
 #import "Canvas.hpp"
@@ -34,6 +35,7 @@ NSString* message(const std::exception& e){return [NSString stringWithUTF8String
 @implementation Viewer {
     BasicWindow* _basic;
     NetworkWindow* _network;
+    HeroWindow* _hero;
     NSWindow* _window;
     NSView* _root;
     GraphCanvas* _graph;
@@ -149,7 +151,11 @@ NSString* message(const std::exception& e){return [NSString stringWithUTF8String
         DISPATCH_MEMORYPRESSURE_WARN|DISPATCH_MEMORYPRESSURE_CRITICAL,dispatch_get_main_queue());
     dispatch_source_set_event_handler(_pressure,^{ [weak pressure]; });
     dispatch_resume(_pressure);
-    if(getenv("CAHOKIA_BASIC_TEST") || getenv("CAHOKIA_BASIC")){
+    if(getenv("CAHOKIA_HERO_TEST") || [NSProcessInfo.processInfo.arguments containsObject:@"--hero"]){
+        _selected=output;
+        [self refresh];
+        [self hero:nil];
+    }else if(getenv("CAHOKIA_BASIC_TEST") || getenv("CAHOKIA_BASIC")){
         _selected=output;
         [self refresh];
         [self basic:nil];
@@ -159,6 +165,11 @@ NSString* message(const std::exception& e){return [NSString stringWithUTF8String
         [self refresh];
         [self network:nil];
     }
+}
+-(void)hero:(id)sender{
+    if(!_hero)_hero=[[HeroWindow alloc] initWithQueue:_queue];
+    [self clear:nil];
+    [_hero showPath:_network.heroPath];
 }
 -(void)assembly:(id)sender{
     [_window makeKeyAndOrderFront:nil];
@@ -364,6 +375,9 @@ NSString* message(const std::exception& e){return [NSString stringWithUTF8String
 -(void)export:(id)sender{
     [self write:[_image representationUsingType:NSBitmapImageFileTypePNG properties:@{}] name:@"Cahokia.png" recipe:NO];
 }
+-(NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)app{
+    return [_network cancelBeforeQuit]?NSTerminateLater:NSTerminateNow;
+}
 -(BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app{return YES;}
 // Exercise the actual window and render queue when launched by smoke.sh.
 -(void)smoke{
@@ -397,7 +411,7 @@ NSString* message(const std::exception& e){return [NSString stringWithUTF8String
 
 int main(){ @autoreleasepool {
     [NSApplication sharedApplication];
-    [NSApp setActivationPolicy:(getenv("CAHOKIA_SMOKE")||getenv("CAHOKIA_BASIC_TEST")||getenv("CAHOKIA_NETWORK_TEST"))?NSApplicationActivationPolicyAccessory:NSApplicationActivationPolicyRegular];
+    [NSApp setActivationPolicy:(getenv("CAHOKIA_HERO_TEST")||getenv("CAHOKIA_SMOKE")||getenv("CAHOKIA_BASIC_TEST")||getenv("CAHOKIA_NETWORK_TEST"))?NSApplicationActivationPolicyAccessory:NSApplicationActivationPolicyRegular];
     static Viewer* delegate;
     delegate=[Viewer new];NSApp.delegate=delegate;
     NSMenu* menu=[NSMenu new];
@@ -405,6 +419,7 @@ int main(){ @autoreleasepool {
     [app addItemWithTitle:@"Billowy Network…" action:@selector(network:) keyEquivalent:@"n"].target=delegate;
     [app addItemWithTitle:@"Cloud Assembly…" action:@selector(assembly:) keyEquivalent:@"1"].target=delegate;
     [app addItemWithTitle:@"Basic HIP Comparison…" action:@selector(basic:) keyEquivalent:@"2"].target=delegate;
+    [app addItemWithTitle:@"Hero Cloud…" action:@selector(hero:) keyEquivalent:@"3"].target=delegate;
     [app addItemWithTitle:@"Quit Cahokia" action:@selector(terminate:) keyEquivalent:@"q"];
     [menu addItemWithTitle:@"" action:nil keyEquivalent:@""].submenu=app;
     NSMenu* edit=[[NSMenu alloc] initWithTitle:@"Edit"];

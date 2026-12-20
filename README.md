@@ -1,4 +1,8 @@
-# RF01 and BOMEX on Metal
+# Cloud tools on Metal
+
+For the procedural cloud, start with the [Cahokia graph viewer](Cahokia-study/native/README.md) and [build instructions](Cahokia-study/native/BUILD.md). The atmospheric solver below builds separately.
+
+## RF01 and BOMEX
 
 The Mac app simulates a stratocumulus layer (RF01) or scattered trade-wind cumulus (BOMEX). It shows liquid water path from above and a central vertical section. A separate Metal renderer traces light through the 3D liquid field.
 
@@ -92,8 +96,4 @@ Set `RF01_OPENVDB=OFF` in CMake to force raw recording. The independent Disney d
 
 ## Scope
 
-The RF01 case uses WENO-9 transport, anelastic pressure projection, saturation adjustment and cloud-top radiative cooling. It is a reduced DYCOMS-II RF01 case. It does not reproduce the full PyCLES model or establish an exact match to the reference movie. The procedural sphere, hybrid replay and earlier convection experiments have been retired.
-
-## Cahokia graph viewer
-
-The [Cahokia app](Cahokia-study/native/README.md) edits the Disney VDB assembly and renders it with the study lighting. Build the `Cahokia` target with `-DCAHOKIA=ON`. The [renderer notes](Cahokia-study/native/renderer-notes.md) cover the CLI and regression tests.
+The RF01 case uses WENO-9 transport, anelastic pressure projection, saturation adjustment and cloud-top radiative cooling. It is a reduced DYCOMS-II RF01 case. It does not reproduce the full PyCLES model or establish an exact match to the reference movie.

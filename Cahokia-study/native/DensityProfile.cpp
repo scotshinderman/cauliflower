@@ -5,6 +5,10 @@
 #include <algorithm>
 
 namespace billowy {
+// Cloud Adjust Density Profile. Input and result are separate fog FloatGrids
+// on the same lattice. Blend from 0.5 in the interior using signed distance to
+// the 0.1 contour. profile1 sets a unit rim, profile3 keeps the incoming rim.
+// The mesh and signed distance field are temporary, never output density.
 Grid::Ptr profile(const Grid& fog,bool finalPass){
     // The input is fog, so the converter uses the explicit 0.1 isovalue. Rebuild on
     // the original transform, including the one-voxel exterior shell.

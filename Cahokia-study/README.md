@@ -1,26 +1,18 @@
 # Cahokia cloud study
 
-Open comparison.png for the reference crop (left) and Metal render (right). soft.png is another light direction and fill on exactly the same volume. The reference is used only to guide composition and make the comparison.
+The [native app](native/README.md) opens the 28-node Basic Billowy graph at HERO_CLOUD.
+See [build and reproduction](native/BUILD.md) for the app, the headless tools and the reference captures.
+Source lives in ~/dev/cauliflower, builds in /var/tmp/cahokia-native and generated data in ~/Downloads/Cahokia-study.
 
-## Reproduce
+* [Node map](native/Nodes.md) follows the point data, density grids and separate wisp and body branches.
+* [HIP inventories](Houdini.md) distinguish the Basic scene from the larger Billowy Cloud Generator.
+* [Renderer notes](native/renderer-notes.md) cover Metal lighting and the Disney assembly regression checks.
 
-Run `sh ~/dev/cauliflower/Cahokia-study/run.sh` on Apple Silicon with Xcode tools, Homebrew OpenVDB, TBB, ffmpeg and the original Disney dataset in ~/Downloads/wdas_cloud. To reproduce soft.png, substitute soft.metal for study.metal in the build.sh shader definition. The C++ program assembles the field in memory. No files in the simulator project are changed.
+## Disney assembly archive
 
-assembly.txt starts with minimum and extent for each of X,Y,Z. Each following row is a reusable selection and placement, in this order.
+The original study cropped and placed eleven pieces of the Disney VDB to approximate the Cahokia photograph. The assembly editor remains available with ⌘1. The [cut mask](Masking.md) and [crown motion](Experiment1/README.md) belong to this assembly. Neither contributes density to Basic Billowy.
 
-    name  sourceU V W  radiusU V W  targetX Y Z  scaleX Y Z  rotationDegrees featherFraction
-
-The source frame is (-Disney Z, Disney Y, Disney X). Target axes point right, up and toward the viewer. A negative horizontal scale mirrors the spire. The four named lower skirts in study.cpp are compressed below the selection center to bring the original boundary into the piece. Each sample is trilinearly interpolated from the half-resolution VDB, multiplied by a smooth ellipsoidal taper and merged by maximum density. The bank is a reduced copy of essentially the entire volume. The other ten selections overlap and some reuse the same features. No procedural noise or simulation.
-
-atlas.png reads left to right by row, using the quarter-resolution dataset for a quick preview.
-
-* Bank, crest, west, spire
-* East, bridge, balcony, step
-* Flank, wisp, base
-
-To regenerate the atlas run `python3 atlas.py >atlas.txt` then `./study ~/Downloads/wdas_cloud/wdas_cloud_quarter.vdb atlas.txt .48 atlas.pfm` and `ffmpeg -i atlas.pfm.ppm atlas.png`. Smooth cut faces are visible here. They need to be buried or turned away from camera. The assembled scene was composed for this angle only.
-
-The Metal renderer is adapted from the local preview renderer. It integrates an orthographic ray through 800 × 500 × 719 density samples, approximates multiple scattering with four attenuation scales and estimates sky fill with additional shadow rays. There is a height-dependent haze in the main version. This is an artistic approximation. No Hyperion or Mitsuba rendering was used. The bundled Disney README discusses efficiency and fireflies in its legacy Mitsuba example. That caveat does not establish a limitation of Mitsuba 3.
+The historical renders live in ~/Downloads/Cahokia-study. Open comparison.png for the reference and Metal render or atlas.png for the source pieces. The scripts in this directory reproduce the earlier study. Current app code and its bundled assembly.txt are in native/.
 
 ## Credits and license
 

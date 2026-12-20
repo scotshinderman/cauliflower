@@ -5,8 +5,10 @@
 #include <random>
 
 namespace shape {
-// All streams are functions of the public settings. No HIP tables, sampled
-// responses, platform-specific distributions or point references are needed.
+// Independent sampler for shape_run. Settings seed noise and scatter
+// without captured streams, noise tables or reference points.
+// distort updates guide positions, primary and secondary assign radii.
+// ShapeGeometry.hpp handles population growth and writes the snapshots.
 struct Native {
     Settings cfg;
     // Systematic sampling on a shuffled list of eligible parents.

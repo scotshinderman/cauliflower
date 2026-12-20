@@ -25,11 +25,11 @@ Each run inherits the captured preset independently. Use a unique lowercase name
 
 Omit `--vdb` for rapid point-only iterations. With it each plan entry produces a separate fog VDB. Every record includes horizontal displacement from the original input. The runner selects a reference by exact parameter equality, independent of the run name. For uncaptured settings, `reference_case`, `horizontal_error` and `pass` are null. Only the preset has a captured VDB for comparison.
 
-## What changed
+## Evaluator
 
-The evaluated Mountain node is Attribute Noise 2.0, running the static 3D vector Unified Noise path. This implementation covers the Basic Billowy settings, not arbitrary attribute noise. We traced the VOP-generated VEX, inspected the installed pyro noise functions, and tested the following stages independently on the same 407 Cloud Shape Generate points.
+The evaluated Mountain node is Attribute Noise 2.0, running the static 3D vector Unified Noise path. This implementation covers the Basic Billowy settings. We traced the VOP-generated VEX, inspected the installed pyro noise functions, and tested the following stages independently on the same 407 Cloud Shape Generate points.
 
-1. Use the original position divided by element size for all channels. Evaluate a **single vector OpenSimplex** field. The previous implementation phase-shifted two scalar fields. The native evaluator selects contributing vertices of the stretched 3D lattice and uses the installed HDK's permutation and gradient buffer.
+1. Use the original position divided by element size for all channels. Evaluate a **single vector OpenSimplex** field. The native evaluator selects contributing vertices of the stretched 3D lattice and uses the installed HDK's permutation and gradient buffer.
 2. Normalize vector samples and accumulate hybrid multifractal terrain. The pivot is 0.315176. Octaves count refinements above the initial sample. Local values drive the next weights, with per-channel energy normalization and attenuation at the ends of the range.
 3. Even when the optional artist ramp is disabled, normal output passes through a histogram correction. Map the result through the measured noise CDF, then invert the desired CDF using piecewise linear interpolation. Raw mode skips this step.
 4. Scale the corrected values into the signed amplitude range. Add X and Z only. Height and particle radius stay unchanged. Evaluate in single precision and compare in double precision.

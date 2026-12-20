@@ -1,6 +1,6 @@
 # Cut surface control
 
-Open masks.html locally and drag across the render. The left portion shows the original and the right shows either 50% or 100% masking. The slider reveals precomputed images. masks.png is the full-strength comparison.
+This archived mask applies to the Disney assembly. Open ~/Downloads/Cahokia-study/masks.html locally and drag across the render. The left portion shows the original and the right shows either 50% or 100% masking. The slider reveals precomputed images. masks.png is the full-strength comparison.
 
 Run `sh mask.sh 0.65` to generate custom.png at another strength from 0 to 1. `sh run.sh` still uses the original smooth cuts. Zero strength reproduced the previous render.png byte for byte.
 

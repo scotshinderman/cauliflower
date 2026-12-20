@@ -1,5 +1,6 @@
 #pragma once
-#include "XNoise4.hpp"
+#include "Warp.hpp"
+#include "Flow.hpp"
 #include "Mask.hpp"
 #include <simd/simd.h>
 #include <cstdint>
@@ -56,6 +57,7 @@ inline float cellular(V p){
 }
 struct Displacement {
     const XNoise4* basis=selectedBasis();
+    const Flow* flow=selectedFlow();
     bool detail;
     float amplitude,scale,offset,gamma;
     // Only the two presets in basic_billowy_cloud.hip. The first shrinks
@@ -69,7 +71,7 @@ struct Displacement {
     }
     // Approximate VEX flow noise with decorrelated 3D simplex channels.
     // Coordinates move in noise space, never in the source density grid.
-    V advect(V p)const{
+    V legacyAdvect(V p)const{
         V q=p/(scale*2),d={};
         float weight=amplitude*7*.225f;
         for(int i=0;i<6;i++){
@@ -79,38 +81,53 @@ struct Displacement {
         }
         return p+d;
     }
-    float field(V p,float layer)const{
-        V q=p/scale-offset;q.w=layer;
-        float rough=detail?.5f:.65f;
-        V warp={};
-        float result=0,w=1,sum=0,erosion=0;
-        V cell=p-100.f;cell.w=0;
-        for(int i=0;i<8;i++){
-            // The old hash basis is centered, VEX xnoised already includes 0.5.
-            // Keep the derivative unscaled when applying the value remap.
-            Sample s;
-            if(basis){
-                s=(*basis)(q+warp);
-                s.value-=.5f;
-            }else s=simplex(q+warp);
-            result+=w*(.5f+2*s.value);
-            if(detail){
-                erosion+=w*(1-.84f*cellular(cell));cell*=2.01234f;
-            }
-            sum+=w;w*=rough;
-            warp+=1.3f*std::sqrt(w)*s.gradient;
-            q*=2.01234f;
-        }
-        float v=result/sum;
-        if(detail){
-            float a=5*std::pow(std::clamp(2*erosion/sum-1,0.f,1.f),2.2f);
-            return std::clamp((v-1+a)/(.2f+a),0.f,1.f);
-        }
+    V advect(V p)const{
+        if(!flow)return legacyAdvect(p);
+        F3 d=flow->displacement(p.xyz,scale,amplitude,[](int,F3,F3){});
+        return p+V{d.x,d.y,d.z,0};
+    }
+    float shape(float v)const{
         v=std::clamp(v,0.f,1.f);
         float x=2*std::min(v,1-v);
         float gain=.5f*x/(3-2*x);
         return std::pow(v<.5f?gain:1-gain,gamma);
     }
+    float field(V p,float layer)const{
+        float rough=detail?.5f:.65f;
+        float v;
+        if(basis){
+            // Both SOPs call the same 4D fractal before their separate
+            // gain and Worley operations. The detail preset disables flow.
+            v=fractal(*basis,p,layer,scale,offset,rough,[](int,const WarpStep&){});
+        }else{
+            V q=p/scale-offset;q.w=layer;
+            V warp={};
+            float result=0,w=1,sum=0;
+            for(int i=0;i<8;i++){
+                Sample s=simplex(q+warp);
+                result+=w*(.5f+2*s.value);
+                sum+=w;w*=rough;
+                warp+=1.3f*std::sqrt(w)*s.gradient;
+                q*=2.01234f;
+            }
+            v=result/sum;
+        }
+        if(!detail)return shape(v);
+
+        // Approximate cellular erosion separately from the simplex warp.
+        V cell=p-100.f;cell.w=0;
+        float erosion=0,w=1,sum=0;
+        for(int i=0;i<8;i++){
+            erosion+=w*(1-.84f*cellular(cell));
+            sum+=w;w*=rough;
+            cell*=2.01234f;
+        }
+        float a=5*std::pow(std::clamp(2*erosion/sum-1,0.f,1.f),2.2f);
+        return std::clamp((v-1+a)/(.2f+a),0.f,1.f);
+    }
+    // Input is a closest surface point in scene units. The fourth component
+    // selects a noise layer inside field(). Return a scalar offset before the
+    // caller applies history, amplitude and conversion to voxel units.
     float operator()(V surface)const{
         if(detail)return std::max(0.f,field(surface,0)-.4f);
         V p=advect(surface);

@@ -21,6 +21,7 @@ class Mountain {
     float remap(float v) const;
 public:
     explicit Mountain(const std::string& dir);
+    float scalar(Vector p) const { return sample(p)[0]; }
     Vector noise(Vector xyz,const Terrain& settings) const;
     Points apply(Points points,const Terrain& settings) const;
 };

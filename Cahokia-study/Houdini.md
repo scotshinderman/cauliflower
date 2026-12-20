@@ -21,8 +21,4 @@ All use simplex. The first three have roughness 0.65, the last 0.5. Profile 2 re
 
 ## basic_billowy_cloud.hip
 
-Cloud Shape Generate → Mountain → VDB from Particles → clip → profile → two billowy passes → second profile. A separate wispy branch rejoins at vdbcombine4. The output passes through conversion and a blur before HERO_CLOUD. This simpler network is a useful baseline for the effect of the extra mask.
-
-## What to build first
-
-Keep an exposed face and a buried attachment region for each reusable piece. A cut through dense cloud leaves a smooth shell even with a feathered crop. Use the original guide envelope to mask the attachment and protect exposed detail. Compare identical placements with and without that mask, including a second camera angle. Only then decide whether additional noise helps.
+Cloud Shape Generate → Mountain → VDB from Particles → clip → profile → two billowy passes → second profile. A separate wispy branch rejoins at vdbcombine4. The output passes through conversion and a blur before HERO_CLOUD. The blur uses a negative blend, so its output is sharpened. See the [native node map](native/Nodes.md) for the implemented subset, shared inputs and display conventions.

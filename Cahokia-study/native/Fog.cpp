@@ -20,6 +20,9 @@ struct Particles {
         getPos(i,p); r=data[i].r*scale;
     }
 };
+// VDB from Particles (vdbfromparticles1). Rasterize the union of XYZR
+// spheres with radius r * scale into a three-voxel signed distance band.
+// Convert in place to a scalar density FloatGrid at 0.05 scene units per voxel.
 Grid::Ptr raster(const Points& points,float scale){
     openvdb::initialize();
     auto grid=openvdb::createLevelSet<Grid>(.05f,3);

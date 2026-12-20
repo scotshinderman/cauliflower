@@ -1,6 +1,9 @@
 // Diagnostic only. capture_shape.py supplies primitive samples on stdin.
 #include "ShapeGeometry.hpp"
 namespace shape {
+// Sampler for shape_replay.py. Requests contain a stage name and count,
+// plus XYZ for spatial queries. Replies supply scalar or vector samples
+// and ordered scatter streams. generate() writes the same XYZR format as shape_run.
 struct Probe {
     bool emit(const Stream& a,size_t)const{return a.gate<.2f;}
     float number(){

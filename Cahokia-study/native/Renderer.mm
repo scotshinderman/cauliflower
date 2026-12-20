@@ -3,6 +3,7 @@
 #include <simd/simd.h>
 #include "Cloud.hpp"
 #include <fstream>
+#include <cmath>
 #include <stdexcept>
 
 namespace cloud {
@@ -32,7 +33,7 @@ struct Renderer::Impl {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
     id<MTLBuffer> pixels;
-    Pipeline light,extended,flow,warp;
+    Pipeline light,orbit,extended,flow,warp;
     Texture rest,target,field;
     Grid grid;
 
@@ -46,6 +47,7 @@ struct Renderer::Impl {
         auto lib=[device newLibraryWithSource:[NSString stringWithUTF8String:text.c_str()] options:nil error:&error];
         check(lib!=nil,error);
         light=pipeline(lib,@"render");
+        orbit=pipeline(lib,@"orbitRender");
         auto sky=[device newLibraryWithSource:[@"#define EXTRA_SKY 1\n" stringByAppendingString:[NSString stringWithUTF8String:text.c_str()]] options:nil error:&error];
         check(sky!=nil,error);
         extended=pipeline(sky,@"render");
@@ -119,14 +121,26 @@ struct Renderer::Impl {
         float step=grid.spacing;
         // Layout matches Settings in Lighting.metal. Half-voxel primary steps
         // and full-voxel sun steps preserve the study's integration rule.
-        simd_float4 settings[3]={{grid.corner[0],grid.corner[1],grid.corner[2],0},
+        simd_float4 settings[6]={{grid.corner[0],grid.corner[1],grid.corner[2],0},
             {step*grid.nx,step*density.height,step*grid.nz,0},{step*.5f,step,view.slice,0}};
+        // The front/reset view preserves the original camera arithmetic.
+        // Pan is in screen units. Camera rotation never rotates the sun.
+        if(view.yaw || view.pitch || view.panX || view.panY || view.zoom!=1){
+            const float cy=std::cos(view.yaw),sy=std::sin(view.yaw);
+            const float cp=std::cos(view.pitch),sp=std::sin(view.pitch);
+            settings[2].w=view.zoom;
+            settings[3]={cy,0,-sy,view.panX};
+            settings[4]={-sy*sp,cp,-cy*sp,view.panY};
+            settings[5]={sy*cp,sp,cy*cp,0};
+        }
+        if(view.draft){settings[2].x*=4;settings[2].y*=3;}
         // Short submissions keep the desktop responsive on integrated GPUs.
         for(unsigned x=0;x<size.x;x+=32) @autoreleasepool {
+            if(view.cancelled && view.cancelled())return {};
             auto cmd=[queue commandBuffer];
             auto enc=[cmd computeCommandEncoder];
             check(enc!=nil);
-            [enc setComputePipelineState:(view.frame<0?light:extended)];
+            [enc setComputePipelineState:(view.frame>=0 ? extended : settings[2].w>0 && view.slice<0 ? orbit : light)];
             [enc setTexture:density atIndex:0];
             [enc setBuffer:pixels offset:0 atIndex:0];
             [enc setBytes:settings length:sizeof(settings) atIndex:1];

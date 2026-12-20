@@ -1,6 +1,6 @@
 # Experiment 1 · Crown rollover
 
-Watch crown.mp4 (1024 × 800, 24 fps). stages.png shows frames 0, 72 and 144. Run `sh ~/dev/cauliflower/Cahokia-study/Experiment1/run.sh` to rebuild, render and encode. It requires the same Homebrew libraries and Disney half-resolution VDB as the parent study. The script regenerates the frames and movie in ~/Downloads/Cahokia-study/Experiment1. Allow about 350 MiB for the PPM frames. The frame numbers represent animation time only.
+This archived animation belongs to the Disney assembly. In ~/Downloads/Cahokia-study/Experiment1, watch crown.mp4 (1024 × 800, 24 fps). stages.png shows frames 0, 72 and 144. Run `sh ~/dev/cauliflower/Cahokia-study/Experiment1/run.sh` to rebuild, render and encode. It requires the same Homebrew libraries and Disney half-resolution VDB as the parent study. The script regenerates the frames and movie in ~/Downloads/Cahokia-study/Experiment1. Allow about 350 MiB for the PPM frames. The frame numbers represent animation time only.
 
 ## What moves
 

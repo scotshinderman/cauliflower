@@ -116,6 +116,8 @@ float Mountain::remap(float v) const {
     return lerp(a[0],b[0],(q-a[1])/(b[1]-a[1]));
 }
 
+// World position and Terrain controls -> three normalized noise channels.
+// Each channel accumulates its own octave weights before optional CDF remapping.
 Mountain::Vector Mountain::noise(Vector xyz,const Terrain& s) const {
     for(float& v:xyz)v*=1.f/s.element;
     constexpr float pivot=.315176f;
@@ -140,6 +142,9 @@ Mountain::Vector Mountain::noise(Vector xyz,const Terrain& s) const {
     }
     return sum;
 }
+// Mountain (mountain1). Evaluate all channels at the original XYZ, then
+// apply the signed displacement to X and Z. The returned Points preserve
+// input ordering, Y and radius so pointwise comparisons stay meaningful.
 Points Mountain::apply(Points pts,const Terrain& s)const{
     for(auto& p:pts){
         auto v=noise({p.x,p.y,p.z},s);

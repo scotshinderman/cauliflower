@@ -44,6 +44,10 @@ Vec3d gradient(const Grid::ConstAccessor& dist,const Vec3d& p){
     return n;
 }
 
+// Cloud Billowy Noise. Read a fog FloatGrid and return displaced density on
+// its original lattice. cloudbillowynoise2 rebuilds normals for four passes,
+// carrying a scalar weight per voxel. cloudbillowynoise3 adds detail once.
+// A non-null surface requests the single-pass diagnostic and receives its SDF.
 static Grid::Ptr execute(const Grid& input,bool detail,Grid::Ptr* surface){
     Grid::Ptr current,history;
     const float dx=input.voxelSize()[0];
@@ -81,6 +85,8 @@ static Grid::Ptr execute(const Grid& input,bool detail,Grid::Ptr* surface){
                         Vec3d w=source.indexToWorld(cpt);
                         float prev=history?Box::sample(prior,cpt):1.f;
                         float amount=noise(V{float(w.x()),float(w.y()),float(w.z()),0})*prev;
+                        // Pull density from behind the surface for positive amounts.
+                        // The signed noise is dimensionless. Amplitude is in scene units.
                         value=Box::sample(density,p-normal*(amount*noise.amplitude/dx));
                         if(saved)saved->setValueOnly(it.pos(),(amount+prev)*.5f);
                     }

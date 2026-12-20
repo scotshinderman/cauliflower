@@ -1,6 +1,8 @@
 #pragma once
 #include "Cloud.hpp"
 namespace basic {
+// Point exchange format for Mountain and VDB from Particles. Each text row
+// stores world-space P.x P.y P.z and pscale (sphere radius), all float32.
 struct Sphere { float x,y,z,r; };
 using Points=std::vector<Sphere>;
 struct Parameters {

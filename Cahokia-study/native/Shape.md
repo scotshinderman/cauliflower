@@ -39,4 +39,4 @@ h=/Applications/Houdini/Current/Frameworks/Houdini.framework/Versions/Current/Re
 
 Each case runs twice and checks byte equality of every particle stage. The report uses population statistics and front/top silhouette intersection over union, sampled at 0.1 scene units. The baseline compares two different Houdini radius seeds within the same profile. The first 30 development cases use seeds 1–5. The next 30 change radius seeds within those profiles. Another 20 change the guide offset and dimensions together. Summary percentages average absolute per-case relative errors. Identical geometry is not expected. comparison.html uses depth-tested spheres before Mountain and volume shading.
 
-The former shape.py replay is available as shape_replay.py with the shape_probe target. It remains separate for numerical diagnostics and the existing viewer. Its cached samples and Mountain's local tables are not part of shape_run.
+The [graph viewer](README.md) uses shape_replay.py with the shape_probe target for its point snapshots. Its cached samples and Mountain's local tables are not part of shape_run.

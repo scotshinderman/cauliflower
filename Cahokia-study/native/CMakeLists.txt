@@ -18,10 +18,10 @@ set_source_files_properties(${study_resources} PROPERTIES MACOSX_PACKAGE_LOCATIO
 add_executable(Cahokia MACOSX_BUNDLE Viewer.mm Canvas.mm Graph.mm ${study_resources})
 target_link_libraries(Cahokia PRIVATE "-framework Cocoa" "-framework QuartzCore")
 set_target_properties(Cahokia PROPERTIES MACOSX_BUNDLE_GUI_IDENTIFIER "local.cauliflower.Cahokia")
-add_custom_command(TARGET Cahokia POST_BUILD COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:Cahokia>")
+
 
 # Pure C++ point and volume operations, usable without Metal or AppKit.
-add_library(cahokia_nodes Shapes.cpp Mountain.cpp Fog.cpp)
+add_library(cahokia_nodes Shapes.cpp Mountain.cpp Fog.cpp HeroVolume.cpp)
 set_property(TARGET cahokia_nodes PROPERTY NO_SYSTEM_FROM_IMPORTED ON)
 target_link_libraries(cahokia_nodes PUBLIC OpenVDB::openvdb)
 add_executable(shape_run ShapeMain.cpp)
@@ -35,7 +35,7 @@ target_link_libraries(cahokia_basic PUBLIC cahokia_core cahokia_nodes)
 add_executable(basic_check Verify.mm)
 target_compile_definitions(basic_check PRIVATE CAHOKIA_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(basic_check PRIVATE cahokia_basic)
-target_sources(Cahokia PRIVATE BasicWindow.mm Network.mm)
+target_sources(Cahokia PRIVATE BasicWindow.mm Network.mm HeroWindow.mm SeedRun.mm)
 target_link_libraries(Cahokia PRIVATE cahokia_basic)
 add_executable(basic_fit Fit.cpp)
 target_link_libraries(basic_fit PRIVATE cahokia_basic)
@@ -55,3 +55,27 @@ target_link_libraries(billowy_sites PRIVATE cahokia_nodes)
 target_link_libraries(billowy_first PRIVATE cahokia_nodes)
 set_property(TARGET billowy_sites billowy_first PROPERTY NO_SYSTEM_FROM_IMPORTED ON)
 add_executable(billowy_octave Octave.cpp)
+add_executable(billowy_warp WarpCompare.cpp)
+add_executable(billowy_flow FlowCompare.cpp)
+add_executable(billowy_diff FirstDifference.cpp)
+target_link_libraries(billowy_diff PRIVATE cahokia_nodes)
+set_property(TARGET billowy_diff PROPERTY NO_SYSTEM_FROM_IMPORTED ON)
+add_executable(billowy_hero Hero.cpp HeroTransport.cpp HeroFinish.cpp)
+target_link_libraries(billowy_hero PRIVATE cahokia_nodes)
+set_property(TARGET billowy_hero PROPERTY NO_SYSTEM_FROM_IMPORTED ON)
+add_executable(hero_measure HeroMeasure.cpp)
+target_link_libraries(hero_measure PRIVATE cahokia_nodes)
+set_property(TARGET hero_measure PROPERTY NO_SYSTEM_FROM_IMPORTED ON)
+
+# Seeded coefficients are generated without Houdini or OpenVDB linkage.
+add_executable(seed_noise SeedNoise.cpp Mountain.cpp)
+
+# Stage tools live beside the app executable. Relink and re-sign if a helper changes.
+foreach(helper IN ITEMS seed_noise billowy_run billowy_hero)
+  add_dependencies(Cahokia ${helper})
+  set_property(TARGET Cahokia APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:${helper}>")
+  add_custom_command(TARGET Cahokia POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${helper}>" "$<TARGET_FILE_DIR:Cahokia>"
+    VERBATIM)
+endforeach()
+add_custom_command(TARGET Cahokia POST_BUILD COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:Cahokia>")

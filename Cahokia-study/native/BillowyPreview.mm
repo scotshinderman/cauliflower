@@ -2,6 +2,7 @@
 // active bounds. Keep the same render settings for every pair.
 #import <Cocoa/Cocoa.h>
 #include "Fog.hpp"
+#include "HeroVolume.hpp"
 #include <tbb/parallel_for.h>
 #include <iostream>
 
@@ -20,8 +21,15 @@ int main(int argc,char** argv){@autoreleasepool{
     try{
         if(argc<2)throw std::runtime_error("Supply VDB paths");
         cloud::Renderer gpu(CAHOKIA_DIR);
-        for(int i=1;i<argc;i++)@autoreleasepool{
+        bool hero=std::string(argv[1])=="--hero";
+        for(int i=hero?2:1;i<argc;i++)@autoreleasepool{
             std::string name=argv[i];
+            if(hero){
+                gpu.upload(cloud::heroVolume(name));
+                save(gpu.draw({1296}),name+".png");
+                save(gpu.draw({864,-1,272.5f/544}),name+".slice.png");
+                continue;
+            }
             auto src=basic::fog::read(name);
             cloud::Grid g{800,500,450,.48};
             cloud::Volume v{g,std::vector<float>(g.count())};
