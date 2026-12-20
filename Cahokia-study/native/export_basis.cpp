@@ -3,12 +3,14 @@
 #include <UT/UT_XNoise.h>
 #include <fstream>
 #include <iostream>
-int main(int argc,char** argv) {
-    if(argc!=2)return 2;
+int main(int argc, char **argv) {
+    if (argc != 2)
+        return 2;
     UT_XNoise::initNoise();
-    std::ofstream out(argv[1],std::ios::binary);
-    out.write(static_cast<const char*>(UT_XNoise::data()),UT_XNoise::dataSize());
+    std::ofstream out(argv[1], std::ios::binary);
+    out.write(static_cast<const char *>(UT_XNoise::data()), UT_XNoise::dataSize());
     out.close();
-    if(!out)return 1;
-    std::cout<<UT_XNoise::dataSize()<<" bytes\n";
+    if (!out)
+        return 1;
+    std::cout << UT_XNoise::dataSize() << " bytes\n";
 }

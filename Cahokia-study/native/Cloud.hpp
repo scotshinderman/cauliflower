@@ -9,66 +9,72 @@ namespace cloud {
 // World axes are image right, up and toward the camera. Samples lie at
 // corner + (index + 0.5) * spacing. X is contiguous in CPU memory.
 struct Grid {
-    int nx=800, ny=500, nz=719;
-    double spacing=.48;
-    std::array<float,3> corner{-192,-120,-173};
-    size_t count() const { return size_t(nx)*ny*nz; }
-    bool operator==(const Grid&) const = default;
-    static Grid draft() { return {400,250,360,.96}; }
+    int nx = 800, ny = 500, nz = 719;
+    double spacing = .48;
+    std::array<float, 3> corner{-192, -120, -173};
+    size_t count() const { return size_t(nx) * ny * nz; }
+    bool operator==(const Grid &) const = default;
+    static Grid draft() { return {400, 250, 360, .96}; }
 };
 struct Part {
     std::string name;
-    double u,v,w,rx,ry,rz,x,y,z,sx,sy,sz,angle,fade;
-    bool enabled=true;
-    bool operator==(const Part&) const = default;
+    double u, v, w, rx, ry, rz, x, y, z, sx, sy, sz, angle, fade;
+    bool enabled = true;
+    bool operator==(const Part &) const = default;
 };
 struct Recipe {
     std::vector<Part> parts;
-    double mask=.5;
-    bool motion=false;
-    int frame=0;
+    double mask = .5;
+    bool motion = false;
+    int frame = 0;
 };
-Recipe readAssembly(const std::string& path);
-void validate(const Recipe&);
-struct Volume { Grid grid; std::vector<float> density; };
+Recipe readAssembly(const std::string &path);
+void validate(const Recipe &);
+struct Volume {
+    Grid grid;
+    std::vector<float> density;
+};
 
 // Keeps OpenVDB types out of the UI and the Objective-C++ Metal backend.
 class Assembly {
     struct Impl;
     std::shared_ptr<Impl> impl;
-public:
-    explicit Assembly(const std::string& path);
-    Volume build(const Recipe&, Grid, bool showMask=false);
-    static constexpr size_t budget=192ull<<20;
+
+  public:
+    explicit Assembly(const std::string &path);
+    Volume build(const Recipe &, Grid, bool showMask = false);
+    static constexpr size_t budget = 192ull << 20;
     void clearCache();
     size_t cachedBytes() const;
     size_t hits() const;
 };
 struct Image {
-    unsigned width,height;
+    unsigned width, height;
     // RGBA in scene-linear light, unexposed. Alpha stores opacity.
-    std::vector<std::array<float,4>> pixels;
+    std::vector<std::array<float, 4>> pixels;
     std::vector<unsigned char> rgb() const;
-    void write(const std::string& path) const;
+    void write(const std::string &path) const;
 };
 struct View {
-    unsigned width=1024;  // Orthographic image, 8:5 at rest.
-    int frame=-1;          // -1 omits the motion pass and extra headroom.
-    float slice=-1;        // Normalized depth from back to front, -1 for shaded.
-    float yaw=0,pitch=0,panX=0,panY=0,zoom=1;
-    bool draft=false;
-    std::function<bool()> cancelled={};
-    int transport=0; // 0 viewer, 1 single sun, 2 four sun terms, 3 sun + fill before atmosphere, 4 WDAS scene
+    unsigned width = 1024; // Orthographic image, 8:5 at rest.
+    int frame = -1;        // -1 omits the motion pass and extra headroom.
+    float slice = -1;      // Normalized depth from back to front, -1 for shaded.
+    float yaw = 0, pitch = 0, panX = 0, panY = 0, zoom = 1;
+    bool draft = false;
+    std::function<bool()> cancelled = {};
+    int transport =
+        0; // 0 viewer, 1 single sun, 2 four sun terms, 3 sun + fill before atmosphere, 4 WDAS scene
 };
 class Renderer {
     struct Impl;
     std::shared_ptr<Impl> impl;
-public:
-    explicit Renderer(const std::string& shaderDirectory);
+
+  public:
+    explicit Renderer(const std::string &shaderDirectory);
     void upload(Volume volume);
     Image draw(View);
-    Image studioPath(const std::string&,unsigned,std::function<void(unsigned,const Image&)>);
+    Image studioPath(const std::string &, unsigned, std::function<void(unsigned, const Image &)>);
     size_t allocatedBytes() const;
     void reset();
 };
-}
+} // namespace cloud

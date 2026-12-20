@@ -5,15 +5,18 @@ add_library(cahokia_core Assembly.cpp Recipe.cpp Image.cpp Renderer.mm)
 set_property(TARGET cahokia_core PROPERTY NO_SYSTEM_FROM_IMPORTED ON)
 target_compile_options(cahokia_core PUBLIC "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
 target_link_libraries(cahokia_core PRIVATE OpenVDB::openvdb "-framework Metal" "-framework Foundation")
+
 add_executable(cahokia_render Main.mm)
 target_link_libraries(cahokia_render PRIVATE cahokia_core)
 target_compile_definitions(cahokia_render PRIVATE CAHOKIA_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+
 add_executable(cahokia_tests Tests.mm)
 target_link_libraries(cahokia_tests PRIVATE cahokia_core)
 target_compile_definitions(cahokia_tests PRIVATE CAHOKIA_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+
 add_test(NAME cahokia_core_checks COMMAND cahokia_tests)
 
-set(study_resources Billowy.json Lighting.metal Motion.metal assembly.txt)
+set(study_resources Billowy.json Lighting.metal LightingSettings.h Motion.metal assembly.txt)
 set_source_files_properties(${study_resources} PROPERTIES MACOSX_PACKAGE_LOCATION Resources HEADER_FILE_ONLY ON)
 add_executable(Cahokia MACOSX_BUNDLE Viewer.mm Canvas.mm Graph.mm ${study_resources})
 set_source_files_properties(
@@ -21,7 +24,6 @@ set_source_files_properties(
   PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 target_link_libraries(Cahokia PRIVATE "-framework Cocoa" "-framework QuartzCore")
 set_target_properties(Cahokia PROPERTIES MACOSX_BUNDLE_GUI_IDENTIFIER "local.cauliflower.Cahokia")
-
 
 # Pure C++ point and volume operations, usable without Metal or AppKit.
 add_library(cahokia_nodes Shapes.cpp Mountain.cpp Fog.cpp HeroVolume.cpp)

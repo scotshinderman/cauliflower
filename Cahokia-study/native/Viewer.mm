@@ -379,6 +379,7 @@ NSString* message(const std::exception& e){return [NSString stringWithUTF8String
     return [_network cancelBeforeQuit]?NSTerminateLater:NSTerminateNow;
 }
 -(BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app{return YES;}
+
 // Exercise the actual window and render queue when launched by smoke.sh.
 -(void)smoke{
     NSString* folder=[NSString stringWithUTF8String:getenv("CAHOKIA_SMOKE")];
