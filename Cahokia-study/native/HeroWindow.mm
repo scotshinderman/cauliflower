@@ -98,6 +98,10 @@
 }
 -(void)render:(uint64_t)token draft:(BOOL)draft{
     NSString* path=_path;
+    
+    if (path == nil)
+        return;
+
     cloud::View snapshot=_view;
     snapshot.width=draft?320:1296;
     snapshot.draft=draft;

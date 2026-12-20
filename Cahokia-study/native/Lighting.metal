@@ -1,5 +1,6 @@
 #include <metal_stdlib>
 using namespace metal;
+constant bool extendedSky [[function_constant(0)]];
 constexpr sampler linearVolume(coord::normalized,address::clamp_to_edge,filter::linear);
 struct Settings { float4 corner, span, steps, right, up, eye; };
 // Ray-box entry and exit in world units, relative to the lower grid corner.
@@ -32,11 +33,7 @@ float4 march(texture3d<float> density,float3 o,float3 d,float3 sun,constant Sett
     float2 hit=interval(o,d,span);
     float T=1; float3 L=0;
     // Keep the original arithmetic in each specialization to preserve pixel rounding.
-#ifdef EXTRA_SKY
-    float altitude=min(o.y/240.f,1.f);
-#else
-    float altitude=orbit ? screenY : o.y/span.y;
-#endif
+    float altitude=extendedSky ? min(o.y/240.f,1.f) : (orbit ? screenY : o.y/span.y);
     float3 sky=mix(float3(.085,.108,.229),float3(.006,.028,.182),altitude);
     
     for(float t=hit.x;t<hit.y && T>.0001f;t+=s.steps.x) {

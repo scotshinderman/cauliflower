@@ -42,22 +42,39 @@ struct Renderer::Impl {
         check(device!=nil);
         queue=[device newCommandQueue];
         check(queue!=nil);
-        auto text=read(dir+"/Lighting.metal")+"\n"+read(dir+"/Motion.metal");
-        NSError *error=nil;
-        auto lib=[device newLibraryWithSource:[NSString stringWithUTF8String:text.c_str()] options:nil error:&error];
-        check(lib!=nil,error);
-        light=pipeline(lib,@"render");
-        orbit=pipeline(lib,@"orbitRender");
-        auto sky=[device newLibraryWithSource:[@"#define EXTRA_SKY 1\n" stringByAppendingString:[NSString stringWithUTF8String:text.c_str()]] options:nil error:&error];
-        check(sky!=nil,error);
-        extended=pipeline(sky,@"render");
-        flow=pipeline(lib,@"flow");
-        warp=pipeline(lib,@"warp");
+        auto lib=[device newDefaultLibrary];
+        if(lib){
+            light=pipeline(lib,@"render",false);
+            orbit=pipeline(lib,@"orbitRender",false);
+            extended=pipeline(lib,@"render",true);
+            flow=pipeline(lib,@"flow");
+            warp=pipeline(lib,@"warp");
+        }else{
+            auto text=read(dir+"/Lighting.metal")+"\n"+read(dir+"/Motion.metal");
+            NSError *error=nil;
+            lib=[device newLibraryWithSource:[NSString stringWithUTF8String:text.c_str()] options:nil error:&error];
+            check(lib!=nil,error);
+            light=pipeline(lib,@"render",false);
+            orbit=pipeline(lib,@"orbitRender",false);
+            extended=pipeline(lib,@"render",true);
+            flow=pipeline(lib,@"flow");
+            warp=pipeline(lib,@"warp");
+        }
     }
     Pipeline pipeline(id<MTLLibrary> lib,NSString* name) {
         NSError *error=nil;
         auto fn=[lib newFunctionWithName:name];
         check(fn!=nil);
+        auto result=[device newComputePipelineStateWithFunction:fn error:&error];
+        check(result!=nil,error);
+        return result;
+    }
+    Pipeline pipeline(id<MTLLibrary> lib,NSString* name,bool extraSky) {
+        MTLFunctionConstantValues* constants=[MTLFunctionConstantValues new];
+        [constants setConstantValue:&extraSky type:MTLDataTypeBool atIndex:0];
+        NSError *error=nil;
+        auto fn=[lib newFunctionWithName:name constantValues:constants error:&error];
+        check(fn!=nil,error);
         auto result=[device newComputePipelineStateWithFunction:fn error:&error];
         check(result!=nil,error);
         return result;
