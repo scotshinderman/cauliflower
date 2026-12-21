@@ -63,6 +63,8 @@ struct View {
     bool draft = false;
     std::function<bool()> cancelled = {};
     unsigned samples = 0; // Progressive viewer path tracing, zero selects the fast march.
+    float shoulder = -1; // Seed 999 HERO_CLOUD motion, normalized time.
+    bool buds = false; // Grow new surface relief in shoulder material coordinates.
     int transport =
         0; // 0 viewer, 1 single sun, 2 four sun terms, 3 sun + fill before atmosphere, 4 WDAS scene
 };

@@ -52,7 +52,7 @@ struct Renderer::Impl {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
     id<MTLBuffer> pixels;
-    Pipeline light, orbit, extended, flow, warp;
+    Pipeline light, orbit, extended, flow, warp, shoulder;
     Texture rest, target, field;
     Grid grid;
     std::string shaderDir;
@@ -69,6 +69,7 @@ struct Renderer::Impl {
             orbit = pipeline(lib, @"orbitRender", false);
             extended = pipeline(lib, @"render", true);
             flow = pipeline(lib, @"flow");
+            shoulder = pipeline(lib, @"shoulderFlow");
             warp = pipeline(lib, @"warp");
         } else {
 
@@ -83,6 +84,7 @@ struct Renderer::Impl {
             orbit = pipeline(lib, @"orbitRender", false);
             extended = pipeline(lib, @"render", true);
             flow = pipeline(lib, @"flow");
+            shoulder = pipeline(lib, @"shoulderFlow");
             warp = pipeline(lib, @"warp");
         }
     }
@@ -141,10 +143,11 @@ struct Renderer::Impl {
                 bytesPerRow:4 * g.nx
               bytesPerImage:4 * g.nx * g.ny];
     }
-    Texture deform(int frame) {
+    Texture deform(int frame, float time, bool buds) {
+        bool hero = time >= 0;
+        int height = grid.ny + (hero ? 0 : int(std::round(60 / grid.spacing)));
+        if (target && target.height != height) target = field = nil;
         if (!target || !field) {
-            // Keep the image scale fixed and add sixty world units overhead.
-            int height = grid.ny + int(std::round(60 / grid.spacing));
             target = texture(grid.nx, height, grid.nz);
             field = texture((grid.nx + 3) / 4 + 1, (height + 3) / 4 + 1, (grid.nz + 3) / 4 + 1,
                             MTLPixelFormatRGBA16Float);
@@ -152,8 +155,8 @@ struct Renderer::Impl {
         auto cmd = [queue commandBuffer];
         auto enc = [cmd computeCommandEncoder];
         check(enc != nil);
-        simd_float2 params = {frame / 144.f, float(grid.spacing)};
-        [enc setComputePipelineState:flow];
+        simd_float2 params = {hero ? time : frame / 144.f, float(grid.spacing)};
+        [enc setComputePipelineState:(hero ? shoulder : flow)];
         [enc setTexture:field atIndex:0];
         [enc setBytes:&params length:sizeof(params) atIndex:0];
         [enc dispatchThreads:extent(field) threadsPerThreadgroup:MTLSizeMake(8, 4, 4)];
@@ -161,6 +164,8 @@ struct Renderer::Impl {
         [enc setTexture:rest atIndex:0];
         [enc setTexture:field atIndex:1];
         [enc setTexture:target atIndex:2];
+        float growth = hero && buds ? time : 0;
+        [enc setBytes:&growth length:sizeof growth atIndex:0];
         [enc dispatchThreads:extent(target) threadsPerThreadgroup:MTLSizeMake(8, 4, 4)];
         submit(cmd, enc);
         return target;
@@ -170,11 +175,15 @@ struct Renderer::Impl {
     {
         if (!rest || !view.width || view.width > 4096 || view.frame > 144)
             throw std::runtime_error("Invalid view or no volume loaded");
-        if (view.frame < 0) {
+        if (view.shoulder >= 0 && (grid.nx != 864 || grid.ny != 540 || grid.nz != 544 ||
+                                   view.frame >= 0 || view.shoulder > 1))
+            throw std::runtime_error("Shoulder requires the native HERO_CLOUD crop");
+        bool moving = view.frame >= 0 || view.shoulder >= 0;
+        if (!moving) {
             target = nil;
             field = nil;
         }
-        Texture density = view.frame < 0 ? rest : deform(view.frame);
+        Texture density = moving ? deform(view.frame, view.shoulder, view.buds) : rest;
         unsigned height = view.transport == 4 ? view.width * 180 / 333
                                               : view.width * (view.frame < 0 ? 5 : 6.25) / 8;
         simd_uint2 size = {view.width, height};

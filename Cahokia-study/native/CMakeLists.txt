@@ -109,3 +109,7 @@ target_compile_definitions(hero_minute PRIVATE RF_N=384
   RF_SHADER="${PROJECT_BINARY_DIR}/scenes/rf01/all.metal"
   MINUTE_SRC="${CMAKE_CURRENT_SOURCE_DIR}")
 add_dependencies(hero_minute rf01_shaders)
+
+add_executable(hero_shoulder Shoulder.mm)
+target_compile_definitions(hero_shoulder PRIVATE CAHOKIA_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(hero_shoulder PRIVATE cahokia_basic)
