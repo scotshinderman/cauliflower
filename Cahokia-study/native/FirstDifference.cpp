@@ -12,7 +12,7 @@ struct Stats {
     double sum = 0, ref = 0, test = 0, err[5] = {};
     size_t count[5] = {};
 };
-int main(int argc, char **argv) {
+int commandDifference(int argc, char **argv) {
     if (argc != 2)
         return 1;
     fs::path dir = argv[1];

@@ -110,10 +110,10 @@ bool combined(const Flow &flow, const fs::path &dir, const char *xnoise) {
     out.close();
     return out && position.rms() < 2e-6 && matched.rms() < 1e-5;
 }
-int main(int argc, char **argv) {
+int commandFlow(int argc, char **argv) {
     try {
         if (argc != 2 && argc != 3)
-            throw std::runtime_error("billowy_flow capture_dir [xnoise_basis]");
+            throw std::runtime_error("Cahokia flow capture_dir [xnoise_basis]");
         fs::path dir = argv[1];
         Flow flow((dir / "basis.bin").c_str());
         std::cout << std::setprecision(9)

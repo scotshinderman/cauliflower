@@ -60,7 +60,7 @@ static void benchmark(cloud::Renderer &gpu, const std::string &dir, unsigned sec
     }
 }
 
-int main(int argc, char **argv) {
+int commandDisneyTransport(int argc, char **argv) {
     @autoreleasepool {
         if (argc < 3 || argc > 5)
             return 2;
@@ -142,4 +142,5 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
+    return 0;
 }

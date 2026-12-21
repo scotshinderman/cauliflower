@@ -3,7 +3,7 @@
 namespace shape {
 // Sampler for shape_replay.py. Requests contain a stage name and count,
 // plus XYZ for spatial queries. Replies supply scalar or vector samples
-// and ordered scatter streams. generate() writes the same XYZR format as shape_run.
+// and ordered scatter streams. generate() writes the same XYZR format as shape-generate.
 struct Probe {
     bool emit(const Stream &a, size_t) const { return a.gate < .2f; }
     float number() {
@@ -51,7 +51,7 @@ struct Probe {
     }
 };
 } // namespace shape
-int main(int argc, char **argv) {
+int commandShapeProbe(int argc, char **argv) {
     try {
         if (argc != 3)
             throw std::runtime_error("Expected output directory and lift");
@@ -64,4 +64,5 @@ int main(int argc, char **argv) {
         std::cerr << e.what() << "\n";
         return 1;
     }
+    return 0;
 }

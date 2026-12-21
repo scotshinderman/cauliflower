@@ -3,16 +3,14 @@
 The headless C++20 generator implements the Basic Billowy mediocris profile. It generates XYZR particles without a HIP, SDK, Houdini license, precomputed noise, reference geometry, Metal or OpenVDB. The Python wrapper writes JSON Lines. From this directory run
 
 ```sh
-b=/var/tmp/cahokia-native/Cahokia-study/native
-mkdir -p "$b"
-clang++ -std=c++20 -O3 ShapeMain.cpp -o "$b/shape_run"
+cli=/var/tmp/cahokia-native/Cahokia-study/native/Cahokia.app/Contents/MacOS/Cahokia
 python3 shape.py --seed 42 --length 2.4 --width .35 --secdisp .85 --shapeoffset 19
 ```
 
-The existing project build also provides the shape_run target. For C++ only, use a fresh output directory for each run.
+The project build provides the shared Cahokia library and app/CLI. The command below uses the same linked implementation as the viewer.
 
 ```sh
-"$b/shape_run" "$HOME/Downloads/Cahokia-study/Shape/example" 42 2.4 .35 1 19 .85 1 2 3
+"$cli" shape-generate "$HOME/Downloads/Cahokia-study/Shape/example" 42 2.4 .35 1 19 .85 1 2 3
 ```
 
 Arguments after the directory follow the order in shape_cases.py. They are seed, length, width, shapedistort, shapeoffset, secdisp, scalemin, scalemax and secniter. Omitting all nine uses the default profile. Point separation and fusion width are fixed at 0.1 before the final 10× scale. Files shape1.points through shapeN.points contain the flattened, scaled result after each growth pass. Intermediate files use unscaled coordinates. The wrapper writes under ~/Downloads/Cahokia-study/Shape/independent.
@@ -39,4 +37,4 @@ h=/Applications/Houdini/Current/Frameworks/Houdini.framework/Versions/Current/Re
 
 Each case runs twice and checks byte equality of every particle stage. The report uses population statistics and front/top silhouette intersection over union, sampled at 0.1 scene units. The baseline compares two different Houdini radius seeds within the same profile. The first 30 development cases use seeds 1–5. The next 30 change radius seeds within those profiles. Another 20 change the guide offset and dimensions together. Summary percentages average absolute per-case relative errors. Identical geometry is not expected. comparison.html uses depth-tested spheres before Mountain and volume shading.
 
-The [graph viewer](README.md) uses shape_replay.py with the shape_probe target for its point snapshots. Its cached samples and Mountain's local tables are not part of shape_run.
+The [graph viewer](README.md) uses shape_replay.py with the `shape-probe` command for its point snapshots. Its cached samples and Mountain's local tables are not part of `shape-generate`.

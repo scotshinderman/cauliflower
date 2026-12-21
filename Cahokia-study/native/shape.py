@@ -11,7 +11,7 @@ import time
 from shape_cases import DEFAULT, validation_cases
 
 BASE = Path.home() / "Downloads/Cahokia-study/Shape/independent"
-BIN = Path("/var/tmp/cahokia-native/Cahokia-study/native/shape_run")
+BIN = Path("/var/tmp/cahokia-native/Cahokia-study/native/Cahokia.app/Contents/MacOS/Cahokia")
 
 
 def read(path):
@@ -64,12 +64,12 @@ def benchmark(actual, reference, baseline):
 def generate(binary, out, params, repeat):
     cmd = [str(params[key]) for key in DEFAULT]
     start = time.monotonic()
-    subprocess.run([binary,out,*cmd],check=True,stdin=subprocess.DEVNULL)
+    subprocess.run([binary,"shape-generate",out,*cmd],check=True,stdin=subprocess.DEVNULL)
     elapsed = time.monotonic()-start
     path = out/f"shape{params['secniter']}.points"
     if repeat:
         with tempfile.TemporaryDirectory() as tmp:
-            subprocess.run([binary,tmp,*cmd],check=True,stdin=subprocess.DEVNULL)
+            subprocess.run([binary,"shape-generate",tmp,*cmd],check=True,stdin=subprocess.DEVNULL)
             if any(f.read_bytes() != (Path(tmp)/f.name).read_bytes() for f in out.glob("*.points")):
                 raise ValueError(f"Nondeterministic output at {out}")
     return path, elapsed

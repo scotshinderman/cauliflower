@@ -47,10 +47,10 @@ static void curve(fs::path path, const std::vector<float> &samples = {}) {
     }
     out.close();
 }
-int main(int argc, char **argv) {
+int commandSeedNoise(int argc, char **argv) {
     try {
         if (argc != 3)
-            throw std::runtime_error("seed_noise UINT32 NEW_DIRECTORY");
+            throw std::runtime_error("Cahokia seed-noise UINT32 NEW_DIRECTORY");
         uint32_t seed;
         std::string arg = argv[1];
         auto end = arg.data() + arg.size();
@@ -106,4 +106,5 @@ int main(int argc, char **argv) {
         std::cerr << e.what() << "\n";
         return 1;
     }
+    return 0;
 }

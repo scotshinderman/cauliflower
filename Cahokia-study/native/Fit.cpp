@@ -31,7 +31,7 @@ static double distance(const Silhouette &a, const Silhouette &b) {
         n += (a[i] != b[i]) * (i >= 16000 ? 1 : 2);
     return n;
 }
-int main(int argc, char **argv) {
+int commandFit(int argc, char **argv) {
     if (argc != 2)
         return 2;
     std::string path = argv[1];
@@ -51,4 +51,5 @@ int main(int argc, char **argv) {
             std::cout << i << " " << pts.size() << " " << cost << std::endl;
         }
     }
+    return 0;
 }

@@ -1,6 +1,0 @@
-#pragma once
-static constexpr char sparseShader[] = R"MSL(
-@SPARSE_KERNELS@
-@SPARSE_SETTINGS@
-@PREVIEW@
-)MSL";

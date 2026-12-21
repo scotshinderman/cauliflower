@@ -16,7 +16,7 @@ HYTHON = Path("/Applications/Houdini/Current/Frameworks/Houdini.framework/Versio
 
 def evaluate(binary, output, lift, respond):
     """Send only primitive queries to the sampler, never expected particles."""
-    with subprocess.Popen([binary, output, str(lift)], text=True,
+    with subprocess.Popen([binary, "shape-probe", output, str(lift)], text=True,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
             for line in proc.stdout:
@@ -52,7 +52,7 @@ def run(args, lift):
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
     output = BASE / "runs" / stamp
     output.mkdir(parents=True)
-    binary = args.bin_dir / "shape_probe"
+    binary = args.bin_dir / "Cahokia.app/Contents/MacOS/Cahokia"
     ref = BASE / "reference" / str(lift)
     if args.refresh:
         subprocess.run([args.hython, Path(__file__).with_name("capture_shape.py"),
@@ -79,7 +79,7 @@ def run(args, lift):
         # Full chain, including the native shape error at Mountain's input.
         density = output/"density.vdb"
         target = ROOT.parent/"Basic/reference.vdb"
-        cmd = [args.bin_dir/"mountain_run", "native", ROOT/"reference",
+        cmd = [binary, "mountain", "native", ROOT/"reference",
                output/"shape3.points", output/"mountain.points",
                "7", "3", ".4", "2.01234", "8", "0", density, target]
         record["density"] = json.loads(subprocess.check_output(cmd, text=True))
@@ -99,7 +99,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--refresh", action="store_true", help="cook references and primitive samples in hython")
     parser.add_argument("--hython", type=Path, default=HYTHON)
-    parser.add_argument("--bin-dir", type=Path, default=BINARY.parent)
+    parser.add_argument("--bin-dir", type=Path, default=BINARY.parents[3])
     parser.add_argument("--vdb", action="store_true", help="compare the full preset chain")
     parser.add_argument("--lift", type=float, nargs="+", default=[1.0])
     args = parser.parse_args()

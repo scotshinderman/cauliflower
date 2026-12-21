@@ -65,7 +65,7 @@ float terrain(const Sphere &p, float size, float phase) {
 }
 } // namespace
 // Basic HIP comparison window only. Map its preset and seed to a reduced
-// list of spheres in scene units. The graph loads shape_probe results, and
+// list of spheres in scene units. The graph loads shape-probe results, and
 // the independent generator uses shape::generate in ShapeGeometry.hpp.
 Points generate(Parameters settings) {
     Scatter random{std::mt19937(unsigned(settings.seed))};

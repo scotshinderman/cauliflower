@@ -2,7 +2,7 @@
 
 ## Procedural clouds
 
-Start with the [Cahokia graph viewer and pipeline](Cahokia-study/native/README.md). The native chain generates HERO_CLOUD from seeded points, shapes the volume with billows and wisps, and renders it with Metal. Build from this directory using the [native workflow](Cahokia-study/native/BUILD.md#native-workflow). The `cahokia_native` target includes the app and headless tools.
+Start with the [Cahokia graph viewer and pipeline](Cahokia-study/native/README.md). The native chain generates HERO_CLOUD from seeded points, shapes the volume with billows and wisps, and renders it with Metal. Build from this directory using the [native workflow](Cahokia-study/native/BUILD.md#native-workflow). The `cahokia_native` target builds the shared library and app; the app executable also provides the headless command-line interface.
 
 * [Render a VDB and compare sampling modes](Cahokia-study/native/BUILD.md#render-a-volume)
 * [Reproduce the two seed 999 shoulder animations](Cahokia-study/native/BUILD.md#animate-the-shoulder)

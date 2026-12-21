@@ -17,6 +17,7 @@ SHOULDER_TERRAIN = "7 3 0.9 2.01234 8 0".split()
 
 def generate(bin_dir, study, run, seed, native=False, shoulder=False, sparse=False, timings=False):
     started = time.perf_counter()
+    cahokia = bin_dir/'Cahokia.app/Contents/MacOS/Cahokia'
 
     def launch(command, **kwargs):
         # Capture the footprint of each actual worker. Timing only the
@@ -25,8 +26,8 @@ def generate(bin_dir, study, run, seed, native=False, shoulder=False, sparse=Fal
             command = ['/usr/bin/time', '-l', *command]
         subprocess.run(command, **kwargs)
 
-    # seed_noise refuses existing directories, including calibrated assets.
-    launch([bin_dir/'seed_noise', str(seed), run], check=True)
+    # The seed-noise command refuses existing directories, including calibrated assets.
+    launch([cahokia, 'seed-noise', str(seed), run], check=True)
     root = run/'Billowy'
     stages = root/'corrected-chain/chain'
     final = root/'hero/chain'
@@ -42,15 +43,15 @@ def generate(bin_dir, study, run, seed, native=False, shoulder=False, sparse=Fal
             # downstream noise bases, just as it does in the graph.
             shape = SHOULDER_SHAPE if shoulder else []
             terrain = SHOULDER_TERRAIN if shoulder else '7 3 .4 2.01234 8 0'.split()
-            launch([bin_dir/'shape_run', stages, *shape], check=True, stderr=log)
-            launch([bin_dir/'mountain_run', 'native', run/'Mountain/reference',
+            launch([cahokia, 'shape-generate', stages, *shape], check=True, stderr=log)
+            launch([cahokia, 'mountain', 'native', run/'Mountain/reference',
                     stages/'shape3.points', stages/'mountain.points',
                     *terrain, *([] if sparse else [stages/'density.vdb'])],
                    check=True, stderr=log)
             if sparse:
                 if timings:
                     print('setup_s', time.perf_counter() - started, flush=True)
-                launch([bin_dir/'hero_sparse', run], check=True, stderr=log)
+                launch([cahokia, 'sparse-preview', run], check=True, stderr=log)
                 return
             source = stages/'density.vdb'
         steps = ('clip5', 'profile1') if native else ()
@@ -59,21 +60,23 @@ def generate(bin_dir, study, run, seed, native=False, shoulder=False, sparse=Fal
             target = stages/(stage+'.vdb')
             with target.with_suffix('.json').open('w') as out:
                 expected = [] if native else [baseline/target.name]
-                launch([bin_dir/'billowy_run', stage, source, target, *expected],
+                launch([cahokia, 'billowy', stage, source, target, *expected],
                        env=env, stdout=out, stderr=log, check=True)
             source = target
         for stage in ('clips', 'wisps', 'finish'):
             print(stage, file=log, flush=True)
-            launch([bin_dir/'billowy_hero', stage, root, final],
+            launch([cahokia, 'hero', stage, root, final],
                    env=env, stdout=log, stderr=log, check=True)
         if timings:
             print('regenerate_s', time.perf_counter() - started, flush=True)
-        launch([bin_dir/'billowy_preview', '--hero', final/'HERO_CLOUD.vdb'],
+        launch([cahokia, 'billowy-preview', '--hero', final/'HERO_CLOUD.vdb'],
                stdout=log, stderr=log, check=True)
 
 
 def compare(bin_dir, a, b):
-    result = subprocess.check_output([bin_dir/'hero_measure', a, b, 'HERO_CLOUD'], text=True)
+    result = subprocess.check_output(
+        [bin_dir/'Cahokia.app/Contents/MacOS/Cahokia', 'hero-measure', a, b, 'HERO_CLOUD'],
+        text=True)
     row = next(csv.DictReader(result.splitlines()))
     return {key: float(row[key]) for key in ('overlap', 'mass_ratio')}
 
@@ -109,12 +112,13 @@ def contrast(a, b):
 
 
 def report(bin_dir, study, run, seed):
+    cahokia = bin_dir/'Cahokia.app/Contents/MacOS/Cahokia'
     current = study/'hero/chain'
     reference = study/'hero/reference'
     seeded = run/'Billowy/hero/chain'
     # The graph caches VDBs and renders interactively, without PNGs.
     if not (seeded/'HERO_CLOUD.vdb.png').exists():
-        subprocess.run([bin_dir/'billowy_preview', '--hero', seeded/'HERO_CLOUD.vdb'], check=True)
+        subprocess.run([cahokia, 'billowy-preview', '--hero', seeded/'HERO_CLOUD.vdb'], check=True)
     images = [d/'HERO_CLOUD.vdb.png' for d in (current, seeded)]
     for name, crop in [('comparison', None), ('crown', '560:388:360:116'),
                        ('base', '1160:192:64:502')]:
@@ -122,7 +126,7 @@ def report(bin_dir, study, run, seed):
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', images[0], '-i', images[1],
                         '-filter_complex', filt, '-frames:v', '1', run/(name+'.png')], check=True)
     # Match the viewer order for the direct comparison. Both PNGs were
-    # rendered from their VDBs using billowy_preview --hero.
+    # rendered from their VDBs using the billowy-preview --hero command.
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', images[1], '-i',
                     reference/'HERO_CLOUD.vdb.png', '-filter_complex', 'hstack',
                     '-frames:v', '1', run/'seeded-houdini.png'], check=True)

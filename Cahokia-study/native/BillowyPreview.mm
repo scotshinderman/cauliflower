@@ -23,7 +23,7 @@ static void save(const cloud::Image &image, std::string path) {
     if (![png writeToFile:[NSString stringWithUTF8String:path.c_str()] atomically:YES])
         throw std::runtime_error("Cannot write " + path);
 }
-int main(int argc, char **argv) {
+int commandBillowyPreview(int argc, char **argv) {
     @autoreleasepool {
         try {
             if (argc < 2)
@@ -62,4 +62,5 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
+    return 0;
 }

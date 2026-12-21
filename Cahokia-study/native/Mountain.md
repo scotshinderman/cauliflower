@@ -41,7 +41,7 @@ The native worker reads only its basis tables, distribution curves, settings and
 ```sh
 b=/var/tmp/cahokia-native
 cmake -S . -B "$b" -DCAHOKIA=ON -DCMAKE_BUILD_TYPE=Release
-cmake --build "$b" --target mountain_run -j3
+cmake --build "$b" --target Cahokia -j3
 sh Cahokia-study/native/setup_mountain.sh
 ```
 
@@ -50,7 +50,7 @@ The last step is one-time calibration on this installation of Houdini 22.0.508. 
 The raw C++ command can run other points without an expected result. For example, given an XYZR file at /tmp/input.points, run
 
 ```sh
-/var/tmp/cahokia-native/Cahokia-study/native/mountain_run native \
+"$b/Cahokia-study/native/Cahokia.app/Contents/MacOS/Cahokia" mountain native \
   ~/Downloads/Cahokia-study/Mountain/reference /tmp/input.points /tmp/output.points \
   7 3 0.4 2.01234 8 0
 ```

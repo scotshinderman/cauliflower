@@ -53,16 +53,17 @@ void render(const fs::path &input, const fs::path &out, int steps, bool buds) {
 }
 } // namespace
 
-int main(int argc, char **argv) {
+int commandShoulder(int argc, char **argv) {
     @autoreleasepool {
         try {
             bool buds = argc == 5 && std::string_view(argv[4]) == "--buds";
             if (argc != 4 && !buds)
-                throw std::runtime_error("hero_shoulder HERO_CLOUD.vdb OUT intervals [--buds]");
+                throw std::runtime_error("Cahokia shoulder HERO_CLOUD.vdb OUT intervals [--buds]");
             render(argv[1], argv[2], intervals(argv[3]), buds);
         } catch (const std::exception &e) {
             std::cerr << e.what() << std::endl;
             return 1;
         }
     }
+    return 0;
 }

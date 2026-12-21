@@ -82,11 +82,11 @@ void clips(const fs::path &dir, const basic::Mountain &noise, Grid::Ptr source) 
     save(source, dir / "volumenoisefog1.vdb");
 }
 } // namespace hero
-int main(int argc, char **argv) {
+int commandHero(int argc, char **argv) {
     using namespace hero;
     try {
         if (argc != 4)
-            throw std::runtime_error("billowy_hero clips|wisps|finish Billowy_dir output_dir");
+            throw std::runtime_error("Cahokia hero clips|wisps|finish Billowy_dir output_dir");
         fs::path root = argv[2], dir = argv[3];
         fs::create_directories(dir);
         openvdb::initialize();
@@ -104,4 +104,5 @@ int main(int argc, char **argv) {
         std::cerr << e.what() << "\n";
         return 1;
     }
+    return 0;
 }

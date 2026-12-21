@@ -8,7 +8,7 @@ void require(bool ok) {
     if (!ok)
         throw std::runtime_error("Cahokia test failed");
 }
-int main(int argc, char **argv) {
+int commandCoreTests(int argc, char **argv) {
     @autoreleasepool {
         Recipe r = readAssembly(CAHOKIA_DIR "/assembly.txt");
         require(r.parts.size() == 11 && r.parts[3].sx < 0);
@@ -104,4 +104,5 @@ int main(int argc, char **argv) {
         }
         std::cout << "Cahokia checks passed\n";
     }
+    return 0;
 }

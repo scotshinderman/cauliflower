@@ -2,7 +2,7 @@
 #include <fstream>
 #include <iostream>
 // Select one out of eight boundary voxels, with a uniform spatial hash.
-int main(int argc, char **argv) {
+int commandSites(int argc, char **argv) {
     if (argc != 3)
         return 1;
     auto g = basic::fog::read(argv[1]);

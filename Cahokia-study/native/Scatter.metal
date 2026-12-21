@@ -90,6 +90,9 @@ float3 guidedScatter(PreviewDensity density, constant TraceConfig &c,
 // Each 8^3 brick includes the neighboring bricks and one sample of
 // interpolation support. Its bound holds for a flight of up to 8 voxels.
 #ifdef CAHOKIA_SPARSE
+#define CAHOKIA_BRICK_MAX sparseBrickMax
+#define CAHOKIA_START_WALK sparseStartWalk
+#define CAHOKIA_ADVANCE_WALK sparseAdvanceWalk
 // The camera crop starts on block boundaries. Reduce the 512 true samples
 // per brick, then cover the dense tracer's [-9,+16] support conservatively.
 kernel void blockPeaks(texture3d<float, access::read> atlas [[texture(0)]],
@@ -104,7 +107,7 @@ kernel void blockPeaks(texture3d<float, access::read> atlas [[texture(0)]],
     }
     peaks.write(float4(m),b);
 }
-kernel void brickMax(texture3d<float,access::read> peaks [[texture(0)]],
+kernel void CAHOKIA_BRICK_MAX(texture3d<float,access::read> peaks [[texture(0)]],
                      texture3d<float,access::write> major [[texture(1)]],
                      uint3 b [[thread_position_in_grid]]) {
     int3 lo=max(int3(b)-2,0), hi=min(int3(b)+3,int3(108,68,68));
@@ -116,7 +119,10 @@ kernel void brickMax(texture3d<float,access::read> peaks [[texture(0)]],
     major.write(float4(m),b);
 }
 #else
-kernel void brickMax(texture3d<float, access::read> density [[texture(0)]],
+#define CAHOKIA_BRICK_MAX brickMax
+#define CAHOKIA_START_WALK startWalk
+#define CAHOKIA_ADVANCE_WALK advanceWalk
+kernel void CAHOKIA_BRICK_MAX(texture3d<float, access::read> density [[texture(0)]],
                      texture3d<float, access::write> major [[texture(1)]],
                      uint3 b [[thread_position_in_grid]]) {
     int3 n = int3(density.get_width(), density.get_height(), density.get_depth());
@@ -129,7 +135,7 @@ kernel void brickMax(texture3d<float, access::read> density [[texture(0)]],
     major.write(float4(m), b);
 }
 #endif
-kernel void startWalk(device Walk *paths [[buffer(0)]], constant TraceConfig &c [[buffer(1)]],
+kernel void CAHOKIA_START_WALK(device Walk *paths [[buffer(0)]], constant TraceConfig &c [[buffer(1)]],
                       uint i [[thread_position_in_grid]]) {
     Walk w = {};
     w.pixel = i;
@@ -154,7 +160,7 @@ kernel void startWalk(device Walk *paths [[buffer(0)]], constant TraceConfig &c 
     paths[i] = w;
 }
 bool outside(float3 p, float3 n) { return any(p < 0) || any(p >= n); }
-kernel void advanceWalk(
+kernel void CAHOKIA_ADVANCE_WALK(
 #ifdef CAHOKIA_SPARSE
                         texture3d<float> atlas [[texture(0)]], device const int *pages [[buffer(7)]],
 #else

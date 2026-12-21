@@ -16,15 +16,16 @@ From the repository root, after configuration and with the study in Downloads, r
 
 ```sh
 b=/var/tmp/cahokia-native
-cmake --build "$b" --target cahokia_render cahokia_tests -j4
+cmake --build "$b" --target Cahokia -j4
 bin="$b/Cahokia-study/native"
+cli="$bin/Cahokia.app/Contents/MacOS/Cahokia"
 v="$HOME/Downloads/wdas_cloud/wdas_cloud_half.vdb"
 o="$HOME/Downloads/Cahokia-study/Viewer"
 mkdir -p "$o"
-"$bin/cahokia_tests" "$v"
-"$bin/cahokia_render" "$v" "$o/partial" .5 0 72 144
-"$bin/cahokia_render" "$v" "$o/check" 0
-"$bin/cahokia_render" "$v" "$o/masked" 1
+"$cli" test "$v"
+"$cli" assembly-render "$v" "$o/partial" .5 0 72 144
+"$cli" assembly-render "$v" "$o/check" 0
+"$cli" assembly-render "$v" "$o/masked" 1
 python3 Cahokia-study/native/compare.py "$o"
 ```
 
@@ -42,7 +43,7 @@ This study uses the [Disney cloud](https://www.disneyanimation.com/resources/clo
 
 ### Path sampling
 
-The viewer and disney_transport share Scatter.metal. The preview march is unchanged. Set CAHOKIA_SAMPLING in the launch environment to compare these modes.
+The viewer and `disney-transport` command share Scatter.metal. The preview march is unchanged. Set CAHOKIA_SAMPLING in the launch environment to compare these modes.
 
 | Value | Continuation | Sun visibility |
 |---|---|---|
@@ -84,8 +85,8 @@ Use the edited seed 999 volume from [the native workflow](BUILD.md#generate-an-e
 ```sh
 out="$study/Disney-transport/timed-999"
 mkdir -p "$out/reference"
-"$bin/disney_transport" --hero "$out/reference" "$hero" 1024
-"$bin/disney_transport" --timed-hero "$out" "$hero" 15
+"$bin/Cahokia.app/Contents/MacOS/Cahokia" disney-transport --hero "$out/reference" "$hero" 1024
+"$bin/Cahokia.app/Contents/MacOS/Cahokia" disney-transport --timed-hero "$out" "$hero" 15
 python3 "$src/sampling_report.py" "$out" "$out/reference/path.pfm"
 ```
 

@@ -9,6 +9,7 @@ parser.add_argument('--bin-dir',type=Path,default=Path('/var/tmp/cahokia-native/
 parser.add_argument('--report-only',action='store_true')
 args=parser.parse_args()
 root=args.root.resolve()
+cahokia=args.bin_dir/'Cahokia.app/Contents/MacOS/Cahokia'
 dest=root/'corrected-chain'
 ref=dest/'reference'
 chain=dest/'chain'
@@ -41,9 +42,9 @@ for index,(stage,node) in enumerate(STAGES):
     log=chain/(stage+'.json')
     if not args.report_only:
         shutil.copyfile(root/'reference'/(node+'.vdb'),target)
-        line=subprocess.check_output([args.bin_dir/'billowy_run',stage,source,output,target],text=True,env=env)
+        line=subprocess.check_output([cahokia,'billowy',stage,source,output,target],text=True,env=env)
         log.write_text(line)
-        subprocess.run([args.bin_dir/'billowy_preview',target,output],check=True)
+        subprocess.run([cahokia,'billowy-preview',target,output],check=True)
     row=json.loads(log.read_text())
     assert row['stage']==stage
     row.update(node=node,input=str(source),output=str(output),expected=str(target))

@@ -1,5 +1,9 @@
 // One shared topology for the entire shot. A zero page reads as background.
 // Low pages are allocated first so the wind vector field only needs that prefix.
+#include <metal_stdlib>
+using namespace metal;
+#include "NodeCompute.metal"
+
 constant int3 pageBias = int3(512,128,384);
 inline int pageIndex(int3 b) { return (b.x*80+b.y)*96+b.z; }
 inline int localIndex(int3 p) { return ((p.x&7)*8+(p.y&7))*8+(p.z&7); }

@@ -1,3 +1,0 @@
-#pragma once
-// Embed the same MSL in both CLI tools and app-bundled helpers.
-static constexpr char nodeShader[] = R"MSL(@NODE_SHADER@)MSL";

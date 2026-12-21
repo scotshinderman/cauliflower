@@ -16,7 +16,10 @@ cmake --build "$b" --config Release --target cahokia_native -j4
 ctest --test-dir "$b" -C Release -R '^cahokia_core_checks$' --output-on-failure
 bin="$b/Cahokia-study/native/Release"
 open -n "$bin/Cahokia.app"
+"$bin/Cahokia.app/Contents/MacOS/Cahokia" help
 ```
+
+One `libcahokia_core` library contains the native algorithms, UI, and command implementations. The app executable is also the CLI: `Cahokia.app/Contents/MacOS/Cahokia <command> ...`. For example, use `seed-noise`, `shape-generate`, `mountain`, `billowy`, `hero`, and `billowy-preview`; `help` lists the full command set. The viewer dispatches generation stages directly through that same library. Metal stages use compute pipelines and explicit dispatch barriers; point and OpenVDB operations remain host-side.
 
 The first launch can generate seed 42 from scratch. Select a node to inspect its output. Drag to orbit, Shift-drag to pan and scroll to zoom. The app keeps the volume camera when switching stages. Use **Compare → Same node · Preview** to compare a trace with the interactive march.
 
@@ -47,7 +50,7 @@ The native cache root is `~/Downloads/Cahokia-study/Billowy/native/<key>/Billowy
 | Experiment | Motion | How to view |
 |---|---|---|
 | Disney assembly | Two rising pulses deform eleven assembled VDB pieces. | ⌘1, enable **Crown flow** and scrub 0–144. Requires the Disney half VDB. |
-| Native shoulder | The right shoulder swells and turns outward. Three smaller lobes move at different times. The left crown stalls. | Run `hero_shoulder` on the edited seed 999 preset. |
+| Native shoulder | The right shoulder swells and turns outward. Three smaller lobes move at different times. The left crown stalls. | Run the `shoulder` command on the edited seed 999 preset. |
 | Growing billows | Three scales of rounded displacement build up along the moving rim. | Add `--buds` and [encode both comparisons](BUILD.md#animate-the-shoulder). |
 
 The native shots are headless experiments. [Motion.metal](Motion.metal) traces each frame back to the finished 3D cloud and samples that volume once. The existing detail follows the motion without accumulating interpolation blur. The extra billows push the same surface outward on a staggered schedule. They improve the rim, but some stretching remains below the crest. The motion guides are specific to this edited cloud. Neither shot runs the atmospheric solver.
@@ -62,7 +65,7 @@ The graph traces multiply scattered sunlight with the current orthographic camer
 
 ## Generate a cloud
 
-Cahokia starts in **Native** mode with seed 42 and remembers the last successful seed. Enter an integer from 0 to 4294967295 and press Return or click **Generate**. The three input steps prepare seeded tables, shape and Mountain points. **Cancel** stops those helpers. Selecting a volume runs the required Metal passes on the serial render queue. The first full cloud takes longer than a cached node switch.
+Cahokia starts in **Native** mode with seed 42 and remembers the last successful seed. Enter an integer from 0 to 4294967295 and press Return or click **Generate**. The three input steps prepare seeded tables, shape and Mountain points. **Cancel** stops generation after the active stage returns. Selecting a volume runs the required Metal passes on the serial render queue. The first full cloud takes longer than a cached node switch.
 
 ### Edit shape and terrain
 
@@ -105,7 +108,7 @@ Cahokia opens the network by default. Use ⌘N to return to it, ⌘1 for the Dis
 * The Disney reference uses ~/Downloads/wdas_cloud/wdas_cloud_half.vdb. Cloud data © 2017 Disney Enterprises, Inc., [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Preview renders use a rotated and fitted view. The Disney preview loads on demand. The procedural preview reuses one Metal volume texture and discards obsolete renders.
 * For offscreen checks set CAHOKIA_NETWORK_TEST to an existing output directory and run the built Cahokia.app/Contents/MacOS/Cahokia binary. It checks node selection, split layouts, clip outputs and camera changes. Compare moved.png with returned.png and front.png with reset.png using cmp.
 
-For the standalone generator and headless multi-seed comparison see [Cloud Shape Generate](Shape.md).
+For the `shape-generate` command and headless multi-seed comparison see [Cloud Shape Generate](Shape.md).
 
 ## Other windows
 

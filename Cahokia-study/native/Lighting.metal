@@ -7,9 +7,20 @@ using namespace metal;
 constant bool extendedSky = false;
 #else
 typedef texture3d<float> PreviewDensity;
+#ifdef CAHOKIA_MINUTE
+constant bool extendedSky = false;
+#else
 constant bool extendedSky [[function_constant(0)]];
 #endif
+#endif
 constexpr sampler linearVolume(coord::normalized, address::clamp_to_edge, filter::linear);
+#ifdef CAHOKIA_SPARSE
+#define CAHOKIA_RENDER_KERNEL sparseRender
+#define CAHOKIA_ORBIT_KERNEL sparseOrbitRender
+#else
+#define CAHOKIA_RENDER_KERNEL render
+#define CAHOKIA_ORBIT_KERNEL orbitRender
+#endif
 
 // Ray-box entry and exit in world units, relative to the lower grid corner.
 float2 interval(float3 o, float3 d, float3 span) {
@@ -109,7 +120,7 @@ void studioRay(float2 xy, float3 span, thread float3 &o, thread float3 &d) {
     d = float3(-d.z, d.y, d.x);
 }
 
-kernel void render(
+kernel void CAHOKIA_RENDER_KERNEL(
 #ifdef CAHOKIA_SPARSE
                    texture3d<float> atlas [[texture(0)]], device const int *pages [[buffer(4)]],
 #else
@@ -142,7 +153,7 @@ kernel void render(
 }
 
 // Keep fixed-view ray directions compile-time constant for reproducible previews.
-kernel void orbitRender(
+kernel void CAHOKIA_ORBIT_KERNEL(
 #ifdef CAHOKIA_SPARSE
                         texture3d<float> atlas [[texture(0)]], device const int *pages [[buffer(4)]],
 #else

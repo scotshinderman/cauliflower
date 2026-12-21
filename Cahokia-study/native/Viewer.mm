@@ -1,5 +1,6 @@
 #import "HeroWindow.hpp"
 #import "Network.hpp"
+#import "Viewer.hpp"
 #import <QuartzCore/QuartzCore.h>
 #import "Canvas.hpp"
 #import "BasicWindow.hpp"
@@ -30,8 +31,6 @@ NSBitmapImageRep* bitmap(const Image& image){
 }
 NSString* message(const std::exception& e){return [NSString stringWithUTF8String:e.what()];}
 }
-@interface Viewer:NSObject<NSApplicationDelegate,NSWindowDelegate,NSTextFieldDelegate>
-@end
 @implementation Viewer {
     BasicWindow* _basic;
     NetworkWindow* _network;
@@ -411,26 +410,3 @@ NSString* message(const std::exception& e){return [NSString stringWithUTF8String
     }
 }
 @end
-
-int main(){ @autoreleasepool {
-    [NSApplication sharedApplication];
-    [NSApp setActivationPolicy:(getenv("CAHOKIA_HERO_TEST")||getenv("CAHOKIA_SMOKE")||getenv("CAHOKIA_BASIC_TEST")||getenv("CAHOKIA_NETWORK_TEST"))?NSApplicationActivationPolicyAccessory:NSApplicationActivationPolicyRegular];
-    static Viewer* delegate;
-    delegate=[Viewer new];NSApp.delegate=delegate;
-    NSMenu* menu=[NSMenu new];
-    NSMenu* app=[NSMenu new];
-    [app addItemWithTitle:@"Billowy Network…" action:@selector(network:) keyEquivalent:@"n"].target=delegate;
-    [app addItemWithTitle:@"Cloud Assembly…" action:@selector(assembly:) keyEquivalent:@"1"].target=delegate;
-    [app addItemWithTitle:@"Basic HIP Comparison…" action:@selector(basic:) keyEquivalent:@"2"].target=delegate;
-    [app addItemWithTitle:@"Hero Cloud…" action:@selector(hero:) keyEquivalent:@"3"].target=delegate;
-    [app addItemWithTitle:@"Quit Cahokia" action:@selector(terminate:) keyEquivalent:@"q"];
-    [menu addItemWithTitle:@"" action:nil keyEquivalent:@""].submenu=app;
-    NSMenu* edit=[[NSMenu alloc] initWithTitle:@"Edit"];
-    [edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
-    [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
-    [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
-    [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
-    [menu addItemWithTitle:@"Edit" action:nil keyEquivalent:@""].submenu=edit;
-    NSApp.mainMenu=menu;
-    [NSApp run];
-} }

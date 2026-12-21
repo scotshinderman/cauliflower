@@ -1,6 +1,5 @@
 #include "NodeCompute.hpp"
 #include "Hero.hpp"
-#include "NodeSource.hpp"
 #include "BillowyNoise.hpp"
 #include <openvdb/tools/Dense.h>
 #include <openvdb/tree/LeafManager.h>
@@ -33,13 +32,8 @@ struct Device {
     id<MTLLibrary> lib;
     Device() {
         if (!queue) throw std::runtime_error("No Metal compute device");
-        NSError *error = nil;
-        auto options = [MTLCompileOptions new];
-        // Derivatives feed the next octave. Avoid reassociation of the lattice math.
-        options.fastMathEnabled = NO;
-        lib = [gpu newLibraryWithSource:[NSString stringWithUTF8String:nodeShader]
-                               options:options error:&error];
-        if (!lib) throw std::runtime_error(error.localizedDescription.UTF8String);
+        lib = [gpu newDefaultLibrary];
+        if (!lib) throw std::runtime_error("Cahokia default Metal library is unavailable");
     }
     Pipeline pipeline(NSString *name) {
         NSError *error = nil;

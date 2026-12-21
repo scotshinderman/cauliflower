@@ -46,6 +46,7 @@ def main():
     p.add_argument("--reports",type=Path,help="optional separate directory for JSON and HTML")
     args = p.parse_args()
     root = args.root.resolve()
+    cahokia = args.bin_dir/"Cahokia.app/Contents/MacOS/Cahokia"
     reports = args.reports.resolve() if args.reports else root
     reports.mkdir(parents=True,exist_ok=True)
     reference = root/"reference"
@@ -64,7 +65,7 @@ def main():
                 continue
             expected = reference/(node+".vdb")
             output = dest/(stage+".vdb")
-            cmd = [args.bin_dir/"billowy_run","measure" if args.measure else stage,source,output,expected]
+            cmd = [cahokia,"billowy","measure" if args.measure else stage,source,output,expected]
             row = json.loads(subprocess.check_output(cmd,text=True))
             if args.measure:
                 row["measurement_seconds"] = row.pop("seconds")
@@ -82,7 +83,7 @@ def main():
         needed = [f for f in files if any(not png.exists() or png.stat().st_mtime<f.stat().st_mtime
                   for png in [Path(str(f)+ext) for ext in (".png",".slice.png")])]
         if needed:
-            subprocess.run([args.bin_dir/"billowy_preview",*needed],check=True)
+            subprocess.run([cahokia,"billowy-preview",*needed],check=True)
         if reports != root:
             for f in files:
                 for suffix in (".png",".slice.png"):

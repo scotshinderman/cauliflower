@@ -21,10 +21,10 @@ struct Stats {
                   << "}";
     }
 };
-int main(int argc, char **argv) {
+int commandOctave(int argc, char **argv) {
     try {
         if (argc != 3)
-            throw std::runtime_error("billowy_octave basis.bin capture_dir");
+            throw std::runtime_error("Cahokia octave basis.bin capture_dir");
         XNoise4 noise(argv[1]);
         std::filesystem::path dir(argv[2]);
         bool pass = true;

@@ -7,8 +7,6 @@
 #include "Flow.hpp"
 #include "XNoise4.hpp"
 #include "LightingSettings.h"
-#include "NodeSource.hpp"
-#include "SparseSource.hpp"
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -46,12 +44,11 @@ struct CloudGPU {
     }
     CloudGPU() {
         if(!queue) throw std::runtime_error("Metal device required");
-        NSError *err=nil;
-        auto options=[MTLCompileOptions new];
-        options.mathMode=MTLMathModeSafe;
-        auto source=std::string(nodeShader)+"\n"+sparseShader;
-        lib=[gpu newLibraryWithSource:@(source.c_str()) options:options error:&err];
-        if(!lib) throw std::runtime_error(err.localizedDescription.UTF8String);
+        NSURL *url=[NSBundle.mainBundle URLForResource:@"sparse" withExtension:@"metallib"];
+        NSError *error=nil;
+        lib=url ? [gpu newLibraryWithURL:url error:&error] : nil;
+        if(!lib) throw std::runtime_error(error ? error.localizedDescription.UTF8String :
+                                                 "Cahokia sparse Metal library is unavailable");
     }
     // Transfer ownership to the calling scope, avoiding an autoreleased
     // reference that would keep scratch volumes alive through rendering.
@@ -309,8 +306,8 @@ struct CloudGPU {
         return img;
     }
 };
-#ifdef CAHOKIA_GRAPH_SPARSE
 } // namespace
+#ifdef CAHOKIA_GRAPH_SPARSE
 namespace cloud {
 struct SparseGraph {
     CloudGPU gpu;
@@ -364,7 +361,7 @@ SparseBinding graphVolume(SparseCache &session,const std::string &path,GridInfo 
     return b;
 }
 } // namespace cloud
-#else
+#endif
 static void save(const cloud::Image &image, std::string path) {
     auto rgb = image.rgb();
     auto rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
@@ -382,8 +379,7 @@ static void save(const cloud::Image &image, std::string path) {
     if (![png writeToFile:[NSString stringWithUTF8String:path.c_str()] atomically:YES])
         throw std::runtime_error("Cannot write " + path);
 }
-} // namespace
-int main(int argc,char **argv) {
+int commandSparsePreview(int argc,char **argv) {
     @autoreleasepool {
         try {
             if(argc!=2) throw std::runtime_error("Expected a seed run directory");
@@ -406,6 +402,5 @@ int main(int argc,char **argv) {
             return 1;
         }
     }
+    return 0;
 }
-
-#endif

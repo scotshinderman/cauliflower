@@ -14,10 +14,10 @@ static double mass(const billowy::Grid &g) {
     }
     return total;
 }
-int main(int argc, char **argv) {
+int commandBillowy(int argc, char **argv) {
     try {
         if (argc < 4 || argc > 5)
-            throw std::runtime_error("billowy_run STAGE INPUT.vdb OUTPUT.vdb [EXPECTED.vdb]");
+            throw std::runtime_error("Cahokia billowy STAGE INPUT.vdb OUTPUT.vdb [EXPECTED.vdb]");
         using namespace basic::fog;
         std::string stage = argv[1];
         // Reading an OpenVDB file may leave deferred leaf data mapped.
@@ -72,4 +72,5 @@ int main(int argc, char **argv) {
         std::cerr << e.what() << "\n";
         return 1;
     }
+    return 0;
 }

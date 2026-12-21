@@ -2,7 +2,7 @@
 #import <Foundation/Foundation.h>
 #include <iostream>
 #include <stdexcept>
-int main(int argc, char **argv) {
+int commandVerify(int argc, char **argv) {
     @autoreleasepool {
         if (argc != 3)
             return 2;
@@ -38,4 +38,5 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
+    return 0;
 }

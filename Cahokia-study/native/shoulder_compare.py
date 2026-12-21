@@ -1,4 +1,4 @@
-"""Compare hero_shoulder control and --buds frames with the same crop and timing."""
+"""Compare shoulder control and --buds frames with the same crop and timing."""
 import argparse
 from pathlib import Path
 import subprocess

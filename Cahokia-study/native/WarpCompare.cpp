@@ -44,10 +44,10 @@ std::vector<float> read(const fs::path &path, size_t count) {
         throw std::runtime_error("Bad input " + path.string());
     return data;
 }
-int main(int argc, char **argv) {
+int commandWarp(int argc, char **argv) {
     try {
         if (argc != 3)
-            throw std::runtime_error("billowy_warp basis.bin capture_dir");
+            throw std::runtime_error("Cahokia warp basis.bin capture_dir");
         XNoise4 basis(argv[1]);
         fs::path dir = argv[2], sites = dir.parent_path() / "first-pass/surfaceP.bin";
         size_t n = fs::file_size(sites) / 12;

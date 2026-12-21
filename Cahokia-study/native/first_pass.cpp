@@ -15,7 +15,7 @@ static void triple(std::ostream &f, const Vec &p) {
     f << ',' << p.x() << ',' << p.y() << ',' << p.z();
 }
 
-int main(int argc, char **argv) {
+int commandFirstPass(int argc, char **argv) {
     try {
         if (argc != 2)
             throw std::runtime_error("Pass the capture directory");
@@ -86,4 +86,5 @@ int main(int argc, char **argv) {
         std::cerr << e.what() << "\n";
         return 1;
     }
+    return 0;
 }

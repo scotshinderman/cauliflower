@@ -15,6 +15,13 @@ struct Compute {
         library=[device newLibraryWithSource:source options:options error:&error];
         if (!library) throw std::runtime_error(error.localizedDescription.UTF8String);
     }
+    explicit Compute(NSURL *url) {
+        if (!queue) throw std::runtime_error("Metal device unavailable");
+        if (!url) throw std::runtime_error("Metal library URL unavailable");
+        NSError *error=nil;
+        library=[device newLibraryWithURL:url error:&error];
+        if (!library) throw std::runtime_error(error.localizedDescription.UTF8String);
+    }
     id<MTLComputePipelineState> pipeline(NSString *name) {
         NSError *error=nil;
         auto p=[device newComputePipelineStateWithFunction:[library newFunctionWithName:name] error:&error];

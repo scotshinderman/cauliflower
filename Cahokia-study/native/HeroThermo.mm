@@ -273,7 +273,7 @@ void render(const fs::path &dir, const string &which) {
         throw runtime_error("Unknown render branch");
     cloud::Renderer gpu(CAHOKIA_DIR);
     auto v = restore(dir, which == "target");
-    // Identical to disney_transport --hero, including the sample sequence.
+    // Identical to the disney-transport --hero command, including the sample sequence.
     v.grid.spacing = .416666667 * (1225. / 736.) * 4 / 1.62 * 800 / v.grid.nx;
     gpu.upload(std::move(v));
     gpu.studioPath(CAHOKIA_DIR, 1024,
@@ -284,7 +284,7 @@ void render(const fs::path &dir, const string &which) {
         .write((dir / which).string());
 }
 } // namespace
-int main(int argc, char **argv) {
+int commandHeroThermo(int argc, char **argv) {
     @autoreleasepool {
         try {
             if (argc == 4 && std::string(argv[1]) == "--render") {
@@ -297,7 +297,7 @@ int main(int argc, char **argv) {
                 return 0;
             }
             if (argc != 3)
-                throw std::runtime_error("hero_thermo HERO_CLOUD.vdb OUTPUT_DIR");
+                throw std::runtime_error("Cahokia hero-thermo HERO_CLOUD.vdb OUTPUT_DIR");
             fs::create_directories(argv[2]);
             convert(argv[1], argv[2], false);
         } catch (const std::exception &e) {
@@ -305,4 +305,5 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
+    return 0;
 }

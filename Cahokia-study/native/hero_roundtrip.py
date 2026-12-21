@@ -1,4 +1,4 @@
-"""Diagnostics for hero_thermo. No geometry or intensity fitting."""
+"""Diagnostics for the hero-thermo command. No geometry or intensity fitting."""
 from pathlib import Path
 import sys
 import numpy as np

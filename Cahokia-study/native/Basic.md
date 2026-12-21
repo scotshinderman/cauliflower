@@ -26,10 +26,11 @@ b=/var/tmp/cahokia-native
 o="$HOME/Downloads/Cahokia-study/Basic"
 h=/Applications/Houdini/Current/Frameworks/Houdini.framework/Versions/Current/Resources/bin/hython
 "$h" "$s/capture.py" "$o" "$HOME/Downloads/basic_billowy_cloud.hip"
-cmake --build "$b" --target Cahokia basic_check basic_fit -j3
+cmake --build "$b" --target Cahokia -j3
 mkdir -p "$o/check"
-"$b/$s/basic_check" "$o" "$o/check"
-"$b/$s/basic_fit" "$o"
+cli="$b/$s/Cahokia.app/Contents/MacOS/Cahokia"
+"$cli" verify "$o" "$o/check"
+"$cli" fit "$o"
 CAHOKIA_BASIC_TEST="$o" "$b/$s/Cahokia.app/Contents/MacOS/Cahokia"
 ```
 

@@ -21,8 +21,8 @@ struct Engine {
     }
     Buf levels = buf(4 * Z), m = buf(4 * V), p = buf(), spec = buf(2 * V), c = buf();
     const bool bomex;
-    Engine(NSString *source, MTLCompileOptions *opts = nil, bool bm = false) : gpu(source, opts), bomex(bm) {
-        if (bm) {
+    void initializeLevels() {
+        if (bomex) {
             // Hydrostatic reference anchored at the BOMEX surface.
             constexpr double ps = 101500., rd = 287., cp = 1015.;
             double pi0 = pow(ps / 1e5, rd / cp), tv = 300.4 * (1 + .608 * .02245) / pi0;
@@ -44,6 +44,13 @@ struct Engine {
                                              float(1e5 * pow(pi, 1015. / 287))};
         }
     }
+    Engine(NSString *source, MTLCompileOptions *opts = nil, bool bm = false)
+        : gpu(source, opts), bomex(bm) {
+        initializeLevels();
+    }
+    explicit Engine(NSURL *libraryURL) : gpu(libraryURL), bomex(false) {
+        initializeLevels();
+    }
     void begin() {
         cmd = [gpu.queue commandBuffer];
         enc = [cmd computeCommandEncoder];
@@ -61,6 +68,7 @@ struct Engine {
             [enc setBuffer:b offset:0 atIndex:j++];
         [enc setBytes:&param length:4 atIndex:j];
         [enc dispatchThreads:MTLSizeMake(n, 1, 1) threadsPerThreadgroup:MTLSizeMake(width, 1, 1)];
+        [enc memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
     }
     void project(Buf flux) {
         for (int j = 0; j < 4; j++) {

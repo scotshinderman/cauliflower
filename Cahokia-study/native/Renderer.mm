@@ -6,7 +6,6 @@
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
-#include <fstream>
 #include <simd/simd.h>
 #include <stdexcept>
 
@@ -16,12 +15,6 @@ using Pipeline = id<MTLComputePipelineState>;
 using Texture = id<MTLTexture>;
 
 
-std::string read(const std::string &name) {
-    std::ifstream source(name);
-    if (!source)
-        throw std::runtime_error("Missing Metal source " + name);
-    return {std::istreambuf_iterator<char>(source), {}};
-}
 void check(bool ok, NSError *error = nil) {
     if (!ok)
         throw std::runtime_error(error ? error.localizedDescription.UTF8String
@@ -35,17 +28,6 @@ void submit(id<MTLCommandBuffer> cmd, id<MTLComputeCommandEncoder> enc) {
 }
 MTLSize extent(Texture tex) { return MTLSizeMake(tex.width, tex.height, tex.depth); }
 
-std::string lightingSource(const std::string &dir) {
-    auto source = read(dir + "/Lighting.metal");
-    constexpr char settingsInclude[] = "#include \"LightingSettings.h\"";
-    auto offset = source.find(settingsInclude);
-    if (offset == std::string::npos)
-        throw std::runtime_error("Lighting.metal is missing LightingSettings.h");
-    source.replace(offset, sizeof(settingsInclude) - 1, read(dir + "/LightingSettings.h"));
-    constexpr char scatterInclude[] = "#include \"Scatter.metal\"";
-    source.replace(source.find(scatterInclude), sizeof(scatterInclude)-1, read(dir + "/Scatter.metal"));
-    return source;
-}
 } // namespace
 
 // Owned by a single serial worker. Pipelines survive recipe edits. Only a
@@ -60,24 +42,14 @@ struct Renderer::Impl {
     id<MTLLibrary> sparseLibrary;
     Pipeline sparseLight, sparseOrbit;
     Grid grid;
-    std::string shaderDir;
 
-    explicit Impl(const std::string &dir) {
-        shaderDir = dir;
+    explicit Impl(const std::string &) {
         device = MTLCreateSystemDefaultDevice();
         check(device != nil);
         queue = [device newCommandQueue];
         check(queue != nil);
         auto lib = [device newDefaultLibrary];
-        if (!lib) {
-            // CLI and Makefile builds compile the bundled sources at runtime.
-            auto text = lightingSource(dir) + "\n" + read(dir + "/Motion.metal");
-            NSError *error = nil;
-            lib = [device newLibraryWithSource:[NSString stringWithUTF8String:text.c_str()]
-                                       options:nil
-                                         error:&error];
-            check(lib != nil, error);
-        }
+        check(lib != nil);
         light = pipeline(lib, @"render", false);
         orbit = pipeline(lib, @"orbitRender", false);
         extended = pipeline(lib, @"render", true);
@@ -267,8 +239,8 @@ Image Renderer::studioPath(const std::string &dir, unsigned samples,
 void Renderer::bindSparse(const SparseBinding &b) {
     auto &r=*impl;
     if (r.sparseLibrary != b.library) {
-        r.sparseLight=r.pipeline(b.library, @"render");
-        r.sparseOrbit=r.pipeline(b.library, @"orbitRender");
+        r.sparseLight=r.pipeline(b.library, @"sparseRender");
+        r.sparseOrbit=r.pipeline(b.library, @"sparseOrbitRender");
         r.sparseLibrary=b.library;
     }
     r.reset();
@@ -280,10 +252,10 @@ void Renderer::bindSparse(const SparseBinding &b) {
 Image Renderer::trace(View view, std::function<void(unsigned, const Image &)> progress) {
     if (view.width < 8 || view.width > 800 || view.slice >= 0 || !view.samples)
         throw std::runtime_error("Invalid trace view");
-    return walk(impl->shaderDir, view, view.samples, progress, false, true);
+    return walk({}, view, view.samples, progress, false, true);
 }
 
-Image Renderer::walk(const std::string &dir, View view, unsigned samples,
+Image Renderer::walk(const std::string &, View view, unsigned samples,
                      std::function<void(unsigned, const Image &)> progress, bool ground, bool viewer,
                      unsigned firstSample) {
     auto &r = *impl;
@@ -296,17 +268,12 @@ Image Renderer::walk(const std::string &dir, View view, unsigned samples,
     auto tex = r.rest;
     if (!tex || !samples)
         throw std::runtime_error("Missing grid or samples");
-    auto lib = r.pages ? r.sparseLibrary : [r.device newDefaultLibrary];
-    if (!lib) {
-        auto source = lightingSource(dir);
-        NSError *err = nil;
-        lib = [r.device newLibraryWithSource:[NSString stringWithUTF8String:source.c_str()]
-                                    options:nil error:&err];
-        check(lib != nil, err);
-    }
-    auto build = r.pipeline(lib, @"brickMax");
-    auto start = r.pipeline(lib, @"startWalk");
-    auto advance = r.pipeline(lib, @"advanceWalk");
+    auto lib = r.sparseLibrary ?: [r.device newDefaultLibrary];
+    check(lib != nil);
+    bool sparse = r.pages != nil;
+    auto build = r.pipeline(lib, sparse ? @"sparseBrickMax" : @"brickMax");
+    auto start = r.pipeline(lib, sparse ? @"sparseStartWalk" : @"startWalk");
+    auto advance = r.pipeline(lib, sparse ? @"sparseAdvanceWalk" : @"advanceWalk");
     // Physical crop dimensions are independent of atlas packing.
     unsigned nx=r.grid.nx, ny=r.grid.ny, nz=r.grid.nz;
     auto major = r.texture((nx+7)/8,(ny+7)/8,(nz+7)/8);

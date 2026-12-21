@@ -10,11 +10,11 @@ template <class T> T parse(std::string_view s, T lo, T hi) {
         throw std::runtime_error("Invalid shape parameter: " + std::string(s));
     return v;
 }
-int main(int argc, char **argv) {
+int commandShapeGenerate(int argc, char **argv) {
     try {
         if (argc != 2 && argc != 11)
             throw std::runtime_error(
-                "shape_run DIR [seed length width distortion offset lift min max passes]");
+                "Cahokia shape-generate DIR [seed length width distortion offset lift min max passes]");
         shape::Settings c;
         if (argc == 11) {
             c.seed = parse(argv[2], 0, 1000000);
@@ -34,4 +34,5 @@ int main(int argc, char **argv) {
         std::cerr << e.what() << "\n";
         return 1;
     }
+    return 0;
 }

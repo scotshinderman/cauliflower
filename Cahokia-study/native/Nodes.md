@@ -2,7 +2,7 @@
 
 [Viewer](README.md) · [Build and capture](BUILD.md) · [HIP inventory](../Houdini.md)
 
-The graph displays frame-one results. [SeedRun.mm](SeedRun.mm) launches the bundled native tools when Generate requests an uncached seed. [Network.mm](Network.mm) maps graph selections to logical stage names. [Billowy.json](Billowy.json) records wiring and parameters.
+The graph displays frame-one results. [SeedRun.mm](SeedRun.mm) dispatches each uncached generation stage directly through the shared native library; it does not spawn a process. Metal work within a stage is encoded as compute pipelines, while point generation and OpenVDB operations remain host-side. [Network.mm](Network.mm) maps graph selections to logical stage names. [Billowy.json](Billowy.json) records wiring and parameters.
 
 In the graph viewer the native volume paths below identify GPU snapshots. Only the VDB backends write these files. [Sparse.mm](Sparse.mm) evaluates as far as the requested stage group and keeps compact snapshots for the active recipe. Rasterization and the base clip run together. The base split, wind, transport and composite share a pass group. Returning to a generated stage binds its existing atlas. The final sharpening step releases the construction buffers.
 

@@ -20,12 +20,13 @@ fail() { echo "$*" >&2; exit 1; }
 if [ "$mode" != --inventory ]; then
     # A separate single-configuration tree leaves any Xcode builds alone.
     cmake -S ../.. -B "$build" -G "Unix Makefiles" -DCAHOKIA=ON -DCMAKE_BUILD_TYPE=Release
-    cmake --build "$build" -j4 --target Cahokia shape_probe mountain_run billowy_preview hero_measure cahokia_tests
-    "$bin/cahokia_tests"
+    cmake --build "$build" -j4 --target Cahokia
+    "$bin/Cahokia.app/Contents/MacOS/Cahokia" test
     if [ "$mode" = --viewer ]; then
         echo "Open $bin/Cahokia.app to generate a native cloud. No HIP or captures required."
         exit 0
     fi
+    cli="$bin/Cahokia.app/Contents/MacOS/Cahokia"
 fi
 [ -r "$hip" ] || fail "Missing $hip"
 python3 ../hip_inventory.py
@@ -58,11 +59,11 @@ python3 compare_chain.py --bin-dir "$bin"
 hero="$root/hero"
 "$hython" capture_hero.py "$hero"
 for stage in clips wisps finish; do
-    "$bin/billowy_hero" "$stage" "$root" "$hero/chain"
+    "$cli" hero "$stage" "$root" "$hero/chain"
 done
-"$bin/hero_measure" "$hero" > "$hero/metrics.csv"
+"$cli" hero-measure "$hero" > "$hero/metrics.csv"
 for node in cloudclip1 cloudclip2 body volumenoisefog1 cloudwispynoise1 volumewrangle2 vdbcombine4 HERO_CLOUD; do
-    "$bin/billowy_preview" --hero "$hero/reference/$node.vdb" "$hero/chain/$node.vdb"
+    "$cli" billowy-preview --hero "$hero/reference/$node.vdb" "$hero/chain/$node.vdb"
 done
 python3 hero_report.py "$hero"
 if [ -s "$root/seeded/42/Billowy/hero/chain/HERO_CLOUD.vdb" ]; then

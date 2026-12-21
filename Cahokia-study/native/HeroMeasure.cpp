@@ -40,9 +40,9 @@ void compare(const fs::path &reference, const fs::path &candidate, const std::st
               << std::endl;
 }
 } // namespace hero
-int main(int argc, char **argv) {
+int commandHeroMeasure(int argc, char **argv) {
     if (argc != 2 && argc != 4) {
-        std::cerr << "hero_measure ROOT  or  hero_measure REFERENCE_DIR CANDIDATE_DIR STAGE\n";
+        std::cerr << "Cahokia hero-measure ROOT  or  Cahokia hero-measure REFERENCE_DIR CANDIDATE_DIR STAGE\n";
         return 1;
     }
     std::cout << "stage,overlap,mass_ratio\n" << std::setprecision(9);
@@ -59,4 +59,5 @@ int main(int argc, char **argv) {
         std::cerr << e.what() << "\n";
         return 1;
     }
+    return 0;
 }

@@ -11,7 +11,7 @@ import sys
 import time
 
 ROOT = Path.home() / "Downloads/Cahokia-study/Mountain"
-BINARY = Path("/var/tmp/cahokia-native/Cahokia-study/native/mountain_run")
+BINARY = Path("/var/tmp/cahokia-native/Cahokia-study/native/Cahokia.app/Contents/MacOS/Cahokia")
 
 
 def points(path):
@@ -88,7 +88,7 @@ def run(args):
         match = next((k for k, v in settings.items() if v == params), None)
         reference = ref / cases[match]["reference"] if match else None
         output = dest / (name+".points")
-        command = [args.binary, "legacy" if legacy else "native", ref, input_file, output,
+        command = [args.binary, "mountain", "legacy" if legacy else "native", ref, input_file, output,
                    params["element"], params["amplitude"], params["roughness"],
                    params["lacunarity"], params["octaves"], int(params["raw"])]
         files = dict(input=str(input_file), points=str(output))

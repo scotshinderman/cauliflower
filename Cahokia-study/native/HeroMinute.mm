@@ -10,28 +10,12 @@ void readBuffer(fs::path file, Buf b) {
     if (!b || fs::file_size(file)!=b.length || !ifstream(file,ios::binary).read((char*)b.contents,b.length))
         throw runtime_error("bad buffer "+file.string());
 }
-NSString* source(fs::path dir) {
-    auto file=dir/"minute.metal";
-    ofstream out(file);
-    out<<"#define RF_N 384\n#define HERO_MINUTE\n"<<ifstream(RF_SHADER).rdbuf()<<"\n";
-    out<<ifstream(MINUTE_SRC "/Minute.metal").rdbuf()<<"\n";
-    ifstream light(MINUTE_SRC "/Lighting.metal");
-    for(string line;getline(light,line);) {
-        if(line=="#include \"LightingSettings.h\"") out<<ifstream(MINUTE_SRC "/LightingSettings.h").rdbuf();
-        else if(line.find("function_constant(0)")!=string::npos) out<<"constant bool extendedSky=false;";
-        else if(line!="#include \"Scatter.metal\"") out<<line;
-        out<<"\n";
-    }
-    if(!out) throw runtime_error("shader assembly");
-    out.close();
-    return @(file.c_str());
-}
 struct Minute:Engine {
     static constexpr int W=592,D=320;
     Buf a=buf(2*V),m1=buf(4*V),a1=buf(2*V),b=buf(2*V),rz=buf(),params=buf(4);
     Buf stats=buf(4*H),section=buf(4*N*Z),image=buf(4*W*D);
     id<MTLTexture> tex;
-    Minute(fs::path dir):Engine(source(dir)){
+    Minute(fs::path dir):Engine([NSBundle.mainBundle URLForResource:@"minute" withExtension:@"metallib"]){
         readBuffer(dir/"levels.f32",levels);
         auto desc=[MTLTextureDescriptor new];
         desc.textureType=MTLTextureType3D;
@@ -118,7 +102,7 @@ struct Minute:Engine {
         }
     }
 };
-int main(int argc,char**argv) {
+int commandHeroMinute(int argc,char**argv) {
     @autoreleasepool {
         try {
             if(argc<2) return 2;
@@ -131,4 +115,5 @@ int main(int argc,char**argv) {
                     if(argc==2 || key==argv[2]) e.simulate(dir,key,mix,60);
         } catch(const exception& ex){ cerr<<ex.what()<<endl;return 1; }
     }
+    return 0;
 }

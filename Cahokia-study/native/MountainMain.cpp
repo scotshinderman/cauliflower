@@ -8,7 +8,7 @@
 
 // Low-level worker. mountain.py supplies named cases and writes the manifest.
 // Only the reference-independent coefficients and input points enter apply().
-int main(int argc, char **argv) {
+int commandMountain(int argc, char **argv) {
     try {
         if (argc < 11 || argc > 13)
             throw std::runtime_error("Use mountain.py to supply the node inputs");
@@ -51,4 +51,5 @@ int main(int argc, char **argv) {
         std::cerr << e.what() << "\n";
         return 1;
     }
+    return 0;
 }

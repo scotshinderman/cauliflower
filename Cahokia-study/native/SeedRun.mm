@@ -1,10 +1,13 @@
 #import "SeedRun.hpp"
+#import "CommandLine.hpp"
+#include <exception>
+#include <string>
+#include <vector>
 
 @implementation SeedRun {
     NSString *_seed, *_work, *_reuse, *_mountain;
     NSArray<NSString *> *_params;
     NSFileHandle *_log;
-    NSTask *_task;
     NSUInteger _step;
     BOOL _cancelled;
 }
@@ -32,7 +35,7 @@
     return [[self study] stringByAppendingPathComponent:
         [NSString stringWithFormat:@"sparse/%@/Billowy",seed]];
 }
-// Serialized in shape_run argument order, then mountain_run and its seed.
+// Serialized in shape-generate argument order, then mountain and its seed.
 + (NSArray<NSString *> *)parameters:(NSString *)key {
     NSArray *parts = [key componentsSeparatedByString:@","];
     if (parts.count == 17)
@@ -136,10 +139,13 @@
     [self next];
 }
 - (void)finish:(NSString *)error {
+    if (error && _log) {
+        NSData *line = [[error stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
+        [_log writeData:line];
+    }
     [_log closeFile];
     _log = nil;
     NSString *seed = _seed;
-    _task = nil;
     _seed = nil;
     if (error && _work)
         [NSFileManager.defaultManager removeItemAtPath:_work error:nil];
@@ -150,8 +156,6 @@
     if (!_seed)
         return;
     _cancelled = YES;
-    if (_task.running)
-        [_task terminate];
 }
 - (void)next {
     NSString *root = [_work stringByAppendingPathComponent:@"Billowy"];
@@ -193,17 +197,17 @@
         [self finish:nil];
         return;
     }
-    NSString *exe;
+    NSString *operation;
     NSArray *args;
     if (!_step) {
-        exe = @"seed_noise";
+        operation = @"seed-noise";
         args = @[ [_seed componentsSeparatedByString:@","].firstObject, _work ];
     } else if (_step == 1) {
-        exe = @"shape_run";
+        operation = @"shape-generate";
         args = [@[ chain ]
             arrayByAddingObjectsFromArray:[_params subarrayWithRange:NSMakeRange(0, 9)]];
     } else if (_step == 2) {
-        exe = @"mountain_run";
+        operation = @"mountain";
         NSMutableArray *terrain = [NSMutableArray
             arrayWithObjects:@"native",
                              [(_mountain
@@ -217,7 +221,7 @@
         NSArray *stages =
             @[ @"density", @"clip5", @"profile1", @"billowy2", @"billowy3", @"profile3" ];
         NSUInteger i = _step - 2;
-        exe = @"billowy_run";
+        operation = @"billowy";
         args = @[
             stages[i],
             [chain stringByAppendingPathComponent:[stages[i - 1]
@@ -226,7 +230,7 @@
                 stringByAppendingPathComponent:[stages[i] stringByAppendingPathExtension:@"vdb"]]
         ];
     } else {
-        exe = @"billowy_hero";
+        operation = @"hero";
         args = @[ @[ @"clips", @"wisps", @"finish" ][_step - 8], root, hero ];
     }
     // An optional second basis belongs exclusively to Mountain. The
@@ -234,49 +238,58 @@
     BOOL buildingBasis = _step == 2 && !_mountain && _params[15].longLongValue >= 0;
     if (buildingBasis) {
         _mountain = [_work stringByAppendingPathComponent:@"terrain"];
-        exe = @"seed_noise";
+        operation = @"seed-noise";
         args = @[ _params[15], _mountain ];
     }
-    _task = [NSTask new];
-    _task.executableURL = [NSBundle.mainBundle URLForAuxiliaryExecutable:exe];
-    if (!_task.executableURL) {
-        [self finish:[@"Missing helper " stringByAppendingString:exe]];
-        return;
-    }
-    _task.arguments = args;
-    NSMutableDictionary *env = [NSProcessInfo.processInfo.environment mutableCopy];
-    env[@"CAHOKIA_XNOISE_BASIS"] =
-        [_work stringByAppendingPathComponent:@"Mountain/reference/basis.bin"];
-    env[@"CAHOKIA_FLOW_BASIS"] = [root stringByAppendingPathComponent:@"flow/basis.bin"];
-    _task.environment = env;
-    if (_log) {
-        _task.standardOutput = _log;
-        _task.standardError = _log;
-    }
     NSString *label = labels[_step];
-    self.progress([NSString stringWithFormat:@"%lu/%lu  %@", (unsigned long)_step + 1,
-                                             (unsigned long)labels.count, label]);
+    NSString *progress = [NSString stringWithFormat:@"%lu/%lu  %@", (unsigned long)_step + 1,
+                                                           (unsigned long)labels.count, label];
+    self.progress(progress);
+    if (_log) {
+        NSData *line = [[progress stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
+        [_log writeData:line];
+    }
     __weak SeedRun *weak = self;
-    _task.terminationHandler = ^(NSTask *completed) {
-      dispatch_async(dispatch_get_main_queue(), ^{
-        SeedRun *self = weak;
-        if (!self)
-            return;
-        if (self->_cancelled) {
-            [self finish:@"Cancelled"];
-            return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            std::string commandName(operation.UTF8String);
+            std::vector<std::string> storage;
+            storage.reserve(args.count + 1);
+            storage.emplace_back(commandName);
+            for (NSString *argument in args)
+                storage.emplace_back(argument.UTF8String ?: "");
+            std::vector<char *> commandArgs;
+            commandArgs.reserve(storage.size());
+            for (auto &argument : storage)
+                commandArgs.push_back(argument.data());
+            int status = 0;
+            NSString *failureMessage = nil;
+            try {
+                status = cahokiaRunCommand(commandName.c_str(), int(commandArgs.size()),
+                                           commandArgs.data());
+            } catch (const std::exception &exception) {
+                status = 1;
+                failureMessage = [NSString stringWithUTF8String:exception.what()];
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                SeedRun *self = weak;
+                if (!self)
+                    return;
+                if (self->_cancelled) {
+                    [self finish:@"Cancelled"];
+                    return;
+                }
+                if (status) {
+                    NSString *reason = failureMessage
+                        ?: [NSString stringWithFormat:@"failed (%d)", status];
+                    [self finish:[NSString stringWithFormat:@"%@: %@", label, reason]];
+                    return;
+                }
+                if (!buildingBasis)
+                    self->_step++;
+                [self next];
+            });
         }
-        if (completed.terminationStatus) {
-            [self finish:[NSString stringWithFormat:@"%@ failed (%d)", label,
-                                                    completed.terminationStatus]];
-            return;
-        }
-        if (!buildingBasis)
-            self->_step++;
-        [self next];
-      });
-    };
-    if (![_task launchAndReturnError:&error])
-        [self finish:error.localizedDescription];
+    });
 }
 @end

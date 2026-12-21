@@ -2,10 +2,10 @@
 #import <Foundation/Foundation.h>
 #include <iostream>
 
-int main(int argc, char **argv) {
+int commandAssemblyRender(int argc, char **argv) {
     @autoreleasepool {
         if (argc < 4) {
-            std::cerr << "Usage: cahokia_render source.vdb prefix mask [frame ...]\n";
+            std::cerr << "Usage: Cahokia assembly-render source.vdb prefix mask [frame ...]\n";
             return 2;
         }
         try {
@@ -25,4 +25,5 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
+    return 0;
 }
