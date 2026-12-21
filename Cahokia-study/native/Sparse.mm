@@ -19,7 +19,10 @@ using Clock = std::chrono::steady_clock;
 using Path = std::filesystem::path;
 using Params = nodecompute::BillowyParams;
 using Surface = nodecompute::SurfaceParams;
-constexpr unsigned capacity = 128 * 80 * 96;
+using namespace lighting;
+unsigned atlasDepth(unsigned blocks) {
+    return std::max(1u, (blocks + tilesPerLayer - 1) / tilesPerLayer) * tile;
+}
 constexpr unsigned leafVoxelCount = nodecompute::leafVoxelCount;
 
 struct CloudGPU {
@@ -118,7 +121,7 @@ struct CloudGPU {
         if (!graph)
             return;
         @autoreleasepool {
-            Buf visible = alloc(capacity * 4);
+            Buf visible = alloc(pageCount * sizeof(int));
             auto cmd = [queue commandBuffer];
             auto blit = [cmd blitCommandEncoder];
             [blit fillBuffer:visible range:NSMakeRange(0, visible.length) value:0];
@@ -126,8 +129,8 @@ struct CloudGPU {
             [cmd commit];
             simd_uint2 cfg = {length, mode};
             run("visiblePages", n / 2, cfg, {pages, origins, src, visible});
-            constexpr unsigned rowsN = 128 * 80;
-            Buf rows = alloc(rowsN * 4), counts = alloc(8, nullptr, true);
+            constexpr unsigned rowsN = pageRows;
+            Buf rows = alloc(rowsN * sizeof(unsigned)), counts = alloc(sizeof(simd_uint2), nullptr, true);
             run("countRows", rowsN, 0, {visible, rows});
             run("scanRows", 1, rowsN, {rows, counts});
             unsigned blocks = static_cast<unsigned *>(counts.contents)[1];
@@ -137,13 +140,13 @@ struct CloudGPU {
                 std::string(name) == "HERO_CLOUD" ? MTLPixelFormatR32Float : MTLPixelFormatR16Float;
             d.storageMode = MTLStorageModePrivate;
             d.usage = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead;
-            d.width = d.height = 576;
-            d.depth = std::max(1u, (blocks + 4095) / 4096) * 9;
+            d.width = d.height = atlasWidth;
+            d.depth = atlasDepth(blocks);
             auto tex = [gpu newTextureWithDescriptor:d];
             if (!tex)
                 throw std::runtime_error("Cannot allocate stage atlas");
             if (blocks) {
-                Buf compact = alloc(blocks * 16);
+                Buf compact = alloc(blocks * sizeof(simd_int4));
                 run("compactPages", rowsN, 0, {visible, compact, rows});
                 submit("snapshotAtlas", [&](id<MTLComputeCommandEncoder> e) {
                     [e setBytes:&cfg length:sizeof cfg atIndex:0];
@@ -151,7 +154,7 @@ struct CloudGPU {
                     [e setBuffer:compact offset:0 atIndex:2];
                     [e setBuffer:src offset:0 atIndex:3];
                     [e setTexture:tex atIndex:0];
-                    [e dispatchThreads:MTLSizeMake(blocks * 729, 1, 1)
+                    [e dispatchThreads:MTLSizeMake(blocks * tileVolume, 1, 1)
                         threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
                 });
             }
@@ -174,11 +177,11 @@ struct CloudGPU {
         if (!in.eof() || spheres.empty())
             throw std::runtime_error("Expected XYZR spheres");
         unsigned total = unsigned(spheres.size());
-        constexpr unsigned rowCount = 128 * 80;
-        Buf points = alloc(total * 16, spheres.data()), count = alloc(8, nullptr, true);
-        Buf rows = alloc(rowCount * 4);
-        pages = alloc(capacity * 4);
-        run("markPages", capacity, total, {pages, points});
+        constexpr unsigned rowCount = pageRows;
+        Buf points = alloc(total * 16, spheres.data()), count = alloc(sizeof(simd_uint2), nullptr, true);
+        Buf rows = alloc(rowCount * sizeof(unsigned));
+        pages = alloc(pageCount * sizeof(int));
+        run("markPages", pageCount, total, {pages, points});
         run("countRows", rowCount, 0, {pages, rows});
         run("scanRows", 1, rowCount, {rows, count});
         auto sizes = static_cast<unsigned *>(count.contents);
@@ -187,7 +190,7 @@ struct CloudGPU {
         if (!low || n < low)
             throw std::runtime_error("Empty cloud base");
         std::cerr << n / leafVoxelCount << " blocks, " << low / leafVoxelCount << " lower blocks\n";
-        origins = alloc(n / leafVoxelCount * 16);
+        origins = alloc(n / leafVoxelCount * sizeof(simd_int4));
         run("compactPages", rowCount, 0, {pages, origins, rows});
         body = scalar();
         run("rasterCloud", n / 2, total, {origins, points, body});
@@ -289,8 +292,8 @@ struct CloudGPU {
         d.pixelFormat = MTLPixelFormatR32Float;
         d.storageMode = MTLStorageModePrivate;
         d.usage = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead;
-        d.width = d.height = 576;
-        d.depth = ((n / leafVoxelCount + 4095) / 4096) * 9;
+        d.width = d.height = atlasWidth;
+        d.depth = atlasDepth(n / leafVoxelCount);
         atlas = [gpu newTextureWithDescriptor:d];
         if (!atlas)
             throw std::runtime_error("Cannot allocate sparse atlas");
@@ -300,17 +303,17 @@ struct CloudGPU {
             [e setBuffer:origins offset:0 atIndex:1];
             [e setBuffer:body offset:0 atIndex:2];
             [e setTexture:atlas atIndex:0];
-            [e dispatchThreads:MTLSizeMake(n / leafVoxelCount * 729, 1, 1)
+            [e dispatchThreads:MTLSizeMake(n / leafVoxelCount * tileVolume, 1, 1)
                 threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
         });
         body = nil;
         mark("atlas");
     }
     cloud::Image draw(bool slice) {
-        simd_uint2 size = slice ? simd_uint2{864, 540} : simd_uint2{1296, 810};
+        simd_uint2 size = slice ? simd_uint2{cropX, cropY} : simd_uint2{1296, 810};
         Settings settings{};
-        settings.span = {864 * .48f, 540 * .48f, 544 * .48f, 0};
-        settings.steps = {.24f, .48f, slice ? 272.5f / 544 : -1.f, 0};
+        settings.span = {cropX * spacing, cropY * spacing, cropZ * spacing, 0};
+        settings.steps = {spacing / 2, spacing, slice ? (cropZ / 2 + .5f) / cropZ : -1.f, 0};
         size_t bytes = size.x * size.y * 16;
         Buf pixels = alloc(bytes, nullptr, true);
         for (unsigned x = 0; x < size.x; x += 32) {

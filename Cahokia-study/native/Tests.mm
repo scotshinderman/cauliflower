@@ -1,4 +1,5 @@
 #include "Cloud.hpp"
+#include "Sparse.hpp"
 #import <Foundation/Foundation.h>
 #include <cmath>
 #include <iostream>
@@ -52,12 +53,12 @@ int commandCoreTests(int argc, char **argv) {
         View v{48};
         v.samples = 16;
         Image pilot{}, baseline{};
-        for (std::string mode : {"classic", "ratio", "short", "guide", "both", "spatial"}) {
+        for (std::string mode : {"classic", "ratio", "short", "guide", "both", "spatial", "deep"}) {
             setenv("CAHOKIA_SAMPLING", mode.c_str(), 1);
             auto traced = gpu.trace(v, [&](unsigned n, const Image &img) {
                 if (n != 8) return;
                 if (mode == "classic") pilot = img;
-                if (mode == "spatial") require(img.pixels == pilot.pixels);
+                if (mode == "spatial" || mode == "deep") require(img.pixels == pilot.pixels);
             });
             if (mode == "classic") baseline = traced;
             if (mode == "spatial") require(traced.pixels != baseline.pixels);
@@ -69,7 +70,23 @@ int commandCoreTests(int argc, char **argv) {
         require(gpu.trace(v, [](unsigned, const Image &) {}).pixels == baseline.pixels);
         gpu.reset();
         require(!gpu.allocatedBytes());
-        if (argc > 1) {
+        if (argc == 3 && std::string(argv[1]) == "--sparse") {
+            // Run on a developed HERO_CLOUD so some paths reach the interior.
+            SparseCache cache;
+            GridInfo info;
+            gpu.bindSparse(graphVolume(cache, argv[2], info, [] { return false; }));
+            cache.current.reset();
+            auto trace = [&] { return gpu.trace(v, [](unsigned, const Image &) {}); };
+            const auto automatic = trace();
+            setenv("CAHOKIA_SAMPLING", "diffusion", 1);
+            require(automatic.pixels == trace().pixels);
+            setenv("CAHOKIA_SAMPLING", "classic", 1);
+            require(automatic.pixels != trace().pixels);
+            unsetenv("CAHOKIA_SAMPLING");
+            for (const auto &px : automatic.pixels)
+                for (auto value : px)
+                    require(std::isfinite(value) && value >= 0);
+        } else if (argc > 1) {
             Assembly source(argv[1]);
             auto a = source.build(r, Grid::draft());
             auto b = source.build(r, Grid::draft());

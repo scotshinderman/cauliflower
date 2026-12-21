@@ -47,9 +47,11 @@ The viewer and `disney-transport` command share Scatter.metal. The preview march
 
 | Value | Continuation | Sun visibility |
 |---|---|---|
-| classic (default) | HG | binary delta tracking |
+| diffusion (sparse viewer default) | HG for eight bounces, then diffusion where enclosed | binary until the field takes over |
+| classic (dense and studio default) | HG | binary delta tracking |
 | guide | sun and HG mixture | binary delta tracking |
 | spatial | learned two-candidate resampling | binary delta tracking |
+| deep | learned continuations at 16, 24, 40 and 72 collisions | binary delta tracking |
 | ratio | HG | ratio tracking |
 | short | HG | ratio tracking for two candidates, then binary |
 | both | sun and HG mixture | ratio tracking |
@@ -65,6 +67,35 @@ On seed 999 at 64 spp in the studio camera, fractional shadows lowered equal-sam
 `CAHOKIA_SAMPLING=spatial` collects the first four volume continuation directions per pilot path, grouped into 48-voxel cells with 24 direction bins per cell. A bin stores estimated downstream red radiance. The return excludes the direct shadow already resolved at the current vertex. The CPU reduces the pilot records, limits extreme training values and shrinks poorly sampled directions toward the local average. These adjustments affect only the proposal. Training is local to one render and its samples contribute to the image.
 
 After at least eight pilot samples per pixel, the first four collisions each draw two HG candidates. The probability of selecting the first is its score divided by the sum of the two scores, bounded between 0.35 and 0.65. The selected continuation carries a weight of 1/(2p) for its selection probability p. Conditional on the two candidates this gives their arithmetic mean in expectation. Later collisions use ordinary HG. The guide stays fixed after training.
+
+### High-order guiding
+
+`CAHOKIA_SAMPLING=deep` uses the same two-candidate correction and the same 48-voxel cells.
+Only continuations at collisions 16, 24, 40 and 72 change, so the first affected
+sun connection is at order 17. Limiting decisions bounds the product of the
+importance corrections even for paths that survive hundreds of bounces.
+The guide uses a regularized RMS estimate of future red radiance per direction.
+Only training returns are capped at 4. The renderer keeps the full contribution.
+
+For the seed 999 test use the executable and saved run path described in the
+variance section below. Supply a separate 512 × 320 sparse viewer reference.
+The 384 spp sparse reference from `--timed-viewer` starts at sample 16384.
+The four timed pairs use independent ranges starting at 32768, 40960, 49152 and 57344.
+
+```sh
+out="$HOME/Downloads/Cahokia-study/Disney-transport/tracer-999/deep"
+mkdir -p "$out"
+"$app" disney-transport --timed-deep "$out" "$hero" 10
+python3 -B sampling_report.py --deep "$out" "$out/../sparse-2.pfm"
+```
+
+Both methods reuse the same resident sparse atlas and a common classic warm-up.
+Each timer includes sky fill, flight bounds, allocations, pilot samples, histogram
+construction, guiding and accumulation. Training resets each trial. Only batches
+completed before the deadline count. The report checks identical pilot images,
+measures linear RGB noise across the four independent repeats and compares
+against the independent reference. When every run reaches 128 spp, it also
+reports equal-sample noise. The displayed pair uses the first run for each method.
 
 ### Seed 999 shoulder study
 
@@ -95,3 +126,71 @@ For a two-way comparison use `--timed-spatial` in place of `--timed-hero` and a 
 The selected modes run twice, in reverse order on the second trial. Each trial has a separate random sample range disjoint from the first 1024 samples. Volume loading, a shared warm-up and file writes are outside the timer. Each mode pays for pipeline setup, brick bounds, tracing, readback and accumulation. The last completed batch of eight samples per pixel before the deadline supplies the image. A running GPU dispatch may finish slightly later.
 
 The report saves comparison.png, timing.csv and errors.csv. It computes linear RGB RMSE over pixels where reference red exceeds 0.08, excluding the flat sky. The reference is itself noisy. The repeat_noise column estimates noise from the RMS of the two independent images' difference divided by sqrt(2). Neither measure establishes convergence for other cameras, clouds or environments.
+
+## Scattering variance in the sparse viewer
+
+Use an existing seed directory containing the Mountain points and both noise tables.
+The last path component below identifies the stage. The command generates the sparse
+volume from its inputs and does not read a density VDB.
+
+```sh
+key='999,1,2,0.25,1,30,0.75,1,2,3,7,3,0.9,2.01234,8,0,-1'
+hero="$HOME/Downloads/Cahokia-study/Billowy/native/$key/Billowy/hero/chain/HERO_CLOUD.vdb"
+out="$HOME/Downloads/Cahokia-study/Disney-transport/tracer-999/variance"
+mkdir -p "$out"
+"$app" disney-transport --variance "$out" "$hero" 160
+python3 -B variance_report.py "$out"
+```
+
+Here `app` points to the built Cahokia executable. Run the report from this directory
+with NumPy and Pillow. The classic viewer renders its usual image and replays each
+sun connection using a separate random stream. Saving and restoring the original
+stream keeps subsequent collisions and directions unchanged. The two visibility
+estimates share the same scattering vertices, directions and camera jitter.
+
+For each pixel and scattering band the report measures sample variance in linear
+luminance. Half the mean squared difference between paired estimates measures the
+conditional shadow variance. Subtracting this from total variance estimates the
+contribution of the camera and scattering paths. The variance share for band X
+is the sum of pixelwise Cov(X, total) divided by the sum of pixelwise Var(total).
+These shares add to one. Visibility contributes within each band. The deterministic
+sky and fill do not enter the variance. The mask selects pixels whose fill differs
+from clear sky by more than 0.005 in any linear RGB channel. Only the visualization
+pools neighboring variances. A diagnostic run spends extra time replaying shadows,
+so use --timed-viewer for speed comparisons.
+
+### Interior diffusion for the sparse viewer
+
+Select Path trace with a sparse native volume to use diffusion by default.
+Launch with `CAHOKIA_SAMPLING=classic "$app"` for the full random walk. The first eight scattering
+events use classic transport. At each subsequent collision, the tracer checks
+the local RMS transmittance over 26 directions out to 48 density voxels.
+Open directions raise the RMS. Above 0.30 the walk continues explicitly,
+including along thin edges. Otherwise the field supplies sunlight at the
+current collision and all later orders. Sky and fill stay unchanged.
+
+[Diffusion.metal](Diffusion.metal) uses eight coarse cells per resident brick.
+It integrates sunlight with reduced extinction, exchanges directional intensities
+over 26 links for 128 iterations and passes light across empty gaps. The tracer
+interpolates mean radiance, the first angular moment and the escape statistic.
+The fixed iteration count and angular approximation introduce bias. The field
+uses the viewer's fixed sun and grid. Rebuild it when density or lighting changes.
+
+With the same seed 999 inputs as the guiding comparison, run from this directory.
+
+```sh
+out="$HOME/Downloads/Cahokia-study/Disney-transport/tracer-999/diffusion"
+mkdir -p "$out"
+MTL_DEBUG_LAYER=1 "$app" test --sparse "$hero"
+"$app" disney-transport --timed-diffusion "$out" "$hero" 10
+python3 -B sampling_report.py --diffusion "$out" "$out/../sparse-2.pfm"
+```
+
+Each of four alternating pairs shares the resident density and common warm-up.
+Each hybrid timer includes a fresh solve. At 512 × 320 the solve averaged
+0.454 s for 331,304 cells. Mean spp rose from 143.5 to 294.5 and linear RGB
+noise fell from 0.08784 to 0.03336. Against the independent 384 spp reference,
+pixel RMSE fell from 0.10266 to 0.06373. For broad shading the report also
+averages trials and RGB channels over 8 × 8 patches, selecting reference
+patches above row background by 0.02. Patch RMSE rose from 0.00923 to
+0.01049. The reference itself has sampling noise.

@@ -57,7 +57,7 @@ add_custom_command(OUTPUT "${sparse_air}"
   COMMAND "${XCRUN_EXECUTABLE}" -sdk macosx metal -fno-fast-math
           -I "${CMAKE_CURRENT_SOURCE_DIR}" -c
           "${CMAKE_CURRENT_SOURCE_DIR}/SparseLibrary.metal" -o "${sparse_air}"
-  DEPENDS SparseLibrary.metal Sparse.metal NodeCompute.metal Lighting.metal
+  DEPENDS SparseLibrary.metal Sparse.metal Diffusion.metal NodeCompute.metal Lighting.metal
           LightingSettings.h Scatter.metal
   VERBATIM)
 add_custom_command(OUTPUT "${sparse_metallib}"

@@ -4,15 +4,21 @@
 using namespace metal;
 #include "NodeCompute.metal"
 
-constant int3 pageBias = int3(512, 128, 384);
-inline int pageIndex(int3 b) { return (b.x * 80 + b.y) * 96 + b.z; }
+using namespace lighting;
+constant int3 pageBias = int3(biasX, biasY, biasZ);
+constant int3 cropPage = int3(startX + biasX, startY + biasY, startZ + biasZ) / brick;
+constant int3 cropSize = int3(cropX, cropY, cropZ);
+inline int3 pageAt(uint i) {
+    return int3(i / (pagesY * pagesZ), (i / pagesZ) % pagesY, i % pagesZ);
+}
+inline int pageIndex(int3 b) { return (b.x * pagesY + b.y) * pagesZ + b.z; }
 inline int localIndex(int3 p) { return ((p.x & 7) * 8 + (p.y & 7)) * 8 + (p.z & 7); }
 inline int3 voxelAt(uint i, device const int4 *origins) {
     return origins[i / CAHOKIA_LEAF_VOXEL_COUNT].xyz + int3((i >> 6) & 7, (i >> 3) & 7, i & 7);
 }
 inline int addressOf(device const int *pages, int3 p) {
     int3 b = (p + pageBias) >> 3;
-    if (any(b < 0) || any(b >= int3(128, 80, 96)))
+    if (any(b < 0) || any(b >= int3(pagesX, pagesY, pagesZ)))
         return -1;
     return (pages[pageIndex(b)] - 1) * CAHOKIA_LEAF_VOXEL_COUNT + localIndex(p);
 }
@@ -40,7 +46,7 @@ struct Field {
 // hardware interpolation use the same atlas addresses on every run.
 kernel void markPages(constant uint &n, device int *pages, device const float4 *points,
                       uint i [[thread_position_in_grid]]) {
-    int3 p = int3(i / 7680, (i / 96) % 80, i % 96) * 8 - pageBias;
+    int3 p = pageAt(i) * brick - pageBias;
     pages[i] = 0;
     for (uint j = 0; j < n; ++j) {
         float4 s = points[j];
@@ -53,11 +59,11 @@ kernel void markPages(constant uint &n, device int *pages, device const float4 *
     }
 }
 // Rows run along Z. Y-major traversal puts the lower apron first.
-inline uint rowStart(uint row) { return ((row % 128) * 80 + row / 128) * 96; }
+inline uint rowStart(uint row) { return ((row % pagesX) * pagesY + row / pagesX) * pagesZ; }
 kernel void countRows(constant uint &, device const int *pages, device uint *rows,
                       uint row [[thread_position_in_grid]]) {
     uint first = rowStart(row), n = 0;
-    for (uint j = 0; j < 96; ++j)
+    for (uint j = 0; j < pagesZ; ++j)
         n += pages[first + j];
     rows[row] = n;
 }
@@ -65,7 +71,7 @@ kernel void scanRows(constant uint &size, device uint *rows, device uint *count,
                      uint i [[thread_position_in_grid]]) {
     uint total = 0;
     for (uint row = 0; row < size; ++row) {
-        if (row == 27 * 128)
+        if (row == 27 * pagesX)
             count[0] = total; // y=-128 ... 87
         uint n = rows[row];
         rows[row] = total;
@@ -76,10 +82,10 @@ kernel void scanRows(constant uint &size, device uint *rows, device uint *count,
 kernel void compactPages(constant uint &, device int *pages, device int4 *origins,
                          device const uint *rows, uint row [[thread_position_in_grid]]) {
     uint first = rowStart(row), id = rows[row];
-    for (uint j = 0; j < 96; ++j) {
+    for (uint j = 0; j < pagesZ; ++j) {
         if (!pages[first + j])
             continue;
-        origins[id] = int4(int3(row % 128, row / 128, j) * 8 - pageBias, 0);
+        origins[id] = int4(int3(row % pagesX, row / pagesX, j) * brick - pageBias, 0);
         pages[first + j] = ++id;
     }
 }
@@ -399,11 +405,14 @@ kernel void sharpenCloud(constant uint &, device float *body, device const float
 // The extra positive face, edges and corner let the texture unit interpolate
 // through block boundaries. Page zero always means vacuum.
 #define CAHOKIA_SPARSE 1
-inline uint3 atlasBase(uint id) { return uint3(id % 64, (id / 64) % 64, id / 4096) * 9; }
+inline uint3 atlasBase(uint id) {
+    return uint3(id % tilesAcross, (id / tilesAcross) % tilesAcross, id / tilesPerLayer) * tile;
+}
+inline int3 tileOffset(uint k) { return int3(k / (tile * tile), (k / tile) % tile, k % tile); }
 kernel void packAtlas(device const int *pages, device const int4 *origins, device const float *src,
                       texture3d<float, access::write> atlas, uint i [[thread_position_in_grid]]) {
-    uint block = i / 729, k = i % 729;
-    uint3 q = uint3(k / 81, (k / 9) % 9, k % 9);
+    uint block = i / tileVolume, k = i % tileVolume;
+    uint3 q = uint3(tileOffset(k));
     Field field = {pages, src};
     float v = field.get(origins[block].xyz + int3(q));
     atlas.write(float4(v), atlasBase(block) + q);
@@ -412,14 +421,14 @@ struct PreviewDensity {
     texture3d<float> atlas;
     device const int *pages;
     float4 sample(sampler s, float3 uv) const {
-        float3 p = clamp(uv * float3(864, 540, 544) - .5f, 0.f, float3(863, 539, 543)) +
-                   float3(80, 8, 112);
-        int3 b = int3(p) / 8;
+        float3 p = clamp(uv * float3(cropSize) - .5f, 0.f, float3(cropSize - 1)) +
+                   float3(cropPage * brick);
+        int3 b = int3(p) / brick;
         int id = pages[pageIndex(b)] - 1;
         if (id < 0)
             return 0;
-        float3 texel = float3(atlasBase(id)) + (p - float3(b * 8)) + .5f;
-        return atlas.sample(s, texel / float3(576, 576, atlas.get_depth()));
+        float3 texel = float3(atlasBase(id)) + (p - float3(b * brick)) + .5f;
+        return atlas.sample(s, texel / float3(atlas.get_width(), atlas.get_height(), atlas.get_depth()));
     }
 };
 
@@ -434,7 +443,6 @@ inline float displayValue(Field f, int3 p, uint2 cfg) {
         return saturate(.5f - v); // wind distance in voxel units
     return max(0.f, cfg.y == 2 ? 2 * v : v);
 }
-inline int3 tileOffset(uint k) { return int3(k / 81, (k / 9) % 9, k % 9); }
 kernel void visiblePages(constant uint2 &cfg, device const int *pages, device const int4 *origins,
                          device const float *src, device int *visible,
                          uint block [[threadgroup_position_in_grid]],
@@ -445,7 +453,7 @@ kernel void visiblePages(constant uint2 &cfg, device const int *pages, device co
     threadgroup_barrier(mem_flags::mem_threadgroup);
     int3 p = origins[block].xyz;
     Field f = {pages, src};
-    for (uint k = lane; k < 729; k += 256) {
+    for (uint k = lane; k < tileVolume; k += 256) {
         if (displayValue(f, p + tileOffset(k), cfg) > 0) {
             atomic_store_explicit(&occupied, 1, memory_order_relaxed);
             break;
@@ -459,8 +467,8 @@ kernel void visiblePages(constant uint2 &cfg, device const int *pages, device co
 kernel void snapshotAtlas(constant uint2 &cfg, device const int *pages, device const int4 *origins,
                           device const float *src, texture3d<float, access::write> atlas,
                           uint i [[thread_position_in_grid]]) {
-    uint block = i / 729;
-    int3 q = tileOffset(i % 729);
+    uint block = i / tileVolume;
+    int3 q = tileOffset(i % tileVolume);
     Field f = {pages, src};
     float v = displayValue(f, origins[block].xyz + q, cfg);
     atlas.write(float4(v), atlasBase(block) + uint3(q));

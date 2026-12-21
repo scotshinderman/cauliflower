@@ -43,7 +43,7 @@ The native cache root is `~/Downloads/Cahokia-study/Billowy/native/<key>/Billowy
 
 ## Renderer
 
-[HeroVolume.cpp](HeroVolume.cpp) places stages in one 864 × 540 × 544 frame. [Renderer.mm](Renderer.mm) manages the Metal textures, pipelines and per-frame buffers. The preview in [Lighting.metal](Lighting.metal) marches optical depth with four approximate scattering orders and sky visibility probes. The tracer in [Scatter.metal](Scatter.metal) follows multiple scattering events and samples sunlight at each collision. Classic tracking is the default for free flights and sunlight visibility. Spatial guiding learns a directional distribution from the first batches of each render. See [sampling modes](renderer-notes.md#path-sampling).
+[HeroVolume.cpp](HeroVolume.cpp) places stages in one 864 × 540 × 544 frame. [Renderer.mm](Renderer.mm) manages the Metal textures, pipelines and per-frame buffers. The preview in [Lighting.metal](Lighting.metal) marches optical depth with four approximate scattering orders and sky visibility probes. The tracer in [Scatter.metal](Scatter.metal) follows multiple scattering events and samples sunlight at each collision. Sparse native volumes default to eight explicit bounces followed by [interior diffusion](renderer-notes.md#interior-diffusion-for-the-sparse-viewer). Exposed paths keep tracing. Set `CAHOKIA_SAMPLING=classic` to trace throughout. Dense volumes use classic by default. Spatial guiding learns a directional distribution from the first batches of each render. See [sampling modes](renderer-notes.md#path-sampling).
 
 ## Animation studies
 

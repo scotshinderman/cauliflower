@@ -1,5 +1,6 @@
 #include "HeroVolume.hpp"
 #include "Fog.hpp"
+#include "LightingSettings.h"
 #include <filesystem>
 #include <sstream>
 #include <tbb/parallel_for.h>
@@ -26,7 +27,8 @@ Volume heroVolume(const std::string &path, GridInfo *info) {
     auto zero = openvdb::Coord::round(shift);
     if ((zero.asVec3d() - shift).length() > .002)
         throw std::runtime_error("Expected grid-aligned Basic Billowy origin");
-    Grid g{864, 540, 544, .48};
+    using namespace lighting;
+    Grid g{cropX, cropY, cropZ, spacing};
     Volume v{g, std::vector<float>(g.count())};
     auto box = src->evalActiveVoxelBoundingBox();
     if (info) {
@@ -46,7 +48,7 @@ Volume heroVolume(const std::string &path, GridInfo *info) {
         add("Maximum index", box.max());
         add("Background", src->background());
     }
-    auto base = zero + openvdb::Coord(-432, -120, -272);
+    auto base = zero + openvdb::Coord(startX, startY, startZ);
     box.intersect(openvdb::CoordBBox(base, base + openvdb::Coord(g.nx - 1, g.ny - 1, g.nz - 1)));
     if (box.empty())
         throw std::runtime_error("No HERO_CLOUD density in frame");

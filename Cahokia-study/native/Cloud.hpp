@@ -67,6 +67,7 @@ struct View {
     unsigned samples = 0; // Progressive viewer path tracing, zero selects the fast march.
     float shoulder = -1; // Seed 999 HERO_CLOUD motion, normalized time.
     bool buds = false; // Grow new surface relief in shoulder material coordinates.
+    std::string varianceDir; // Optional classic viewer diagnostics. Empty during normal draws.
     int transport =
         0; // 0 viewer, 1 single sun, 2 four sun terms, 3 sun + fill before atmosphere, 4 WDAS scene
 };
@@ -82,7 +83,7 @@ class Renderer {
     void upload(Volume volume);
     void bindSparse(const SparseBinding &);
     Image draw(View);
-    Image trace(View, std::function<void(unsigned, const Image &)>);
+    Image trace(View, std::function<void(unsigned, const Image &)>, unsigned firstSample = 0);
     // Offline WDAS camera. RGB is radiance, alpha is the indirect sunlight
     // coefficient. The ground switch isolates the original preview setup.
     Image studioPath(const std::string &, unsigned, std::function<void(unsigned, const Image &)>,

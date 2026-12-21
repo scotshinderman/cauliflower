@@ -1,5 +1,6 @@
 #include "NetworkVolume.hpp"
 #include "HeroVolume.hpp"
+#include "Sparse.hpp"
 #import <Foundation/Foundation.h>
 #include <charconv>
 #include <chrono>
@@ -60,6 +61,70 @@ static void benchmark(cloud::Renderer &gpu, const std::string &dir, unsigned sec
     }
 }
 
+// Viewer benchmark. Keep graph construction, file I/O and pipeline warmup
+// outside the timer. Both paths include sky fill and rebuilding flight bounds.
+static void benchmarkViewer(const std::string &dir, const std::string &hero, unsigned seconds, const std::string &variant) {
+    bool compareSparse = !variant.empty();
+    using Clock = std::chrono::steady_clock;
+    setenv("CAHOKIA_SAMPLING", "classic", 1);
+    cloud::Renderer dense(CAHOKIA_DIR), sparse(CAHOKIA_DIR);
+    cloud::SparseCache graph;
+    cloud::GridInfo info;
+    auto binding = cloud::graphVolume(graph, hero, info, [] { return false; });
+    sparse.bindSparse(binding);
+    graph.current.reset(); // retain only the final atlas for this comparison
+    if (!compareSparse) dense.upload(cloud::heroVolume(hero));
+    std::ofstream log(dir + "/timing.csv");
+    log.exceptions(std::ios::badbit | std::ios::failbit);
+    log << "mode,trial,seconds,spp,last_batch_s,elapsed_s,density_bytes\n";
+    cloud::View view{512};
+    view.samples = 4;
+    // Only warm the classic kernels. All guide data is local to trace().
+    if (!compareSparse) dense.trace(view, [](unsigned, const cloud::Image &) {});
+    sparse.trace(view, [](unsigned, const cloud::Image &) {});
+    for (unsigned trial = 0; trial < (compareSparse ? 4u : 3u); ++trial) {
+        for (unsigned k = 0; k < 2; ++k) @autoreleasepool {
+            bool second = (k + trial) % 2;
+            bool useAtlas = compareSparse || second;
+            auto &gpu = useAtlas ? sparse : dense;
+            std::string name = useAtlas ? "sparse" : "dense";
+            if (compareSparse) {
+                name = second ? variant : "classic";
+                setenv("CAHOKIA_SAMPLING", name.c_str(), 1);
+            }
+            size_t bytes = useAtlas ? binding.atlas.allocatedSize + binding.pages.allocatedSize
+                                    : gpu.allocatedBytes() - view.width*(view.width*5/8)*16;
+            bool reference = !compareSparse && trial == 2;
+            view.samples = reference ? 384 : 4096;
+            unsigned done = 0;
+            double last = 0;
+            cloud::Image saved{}, pilot{}, matched{};
+            auto start = Clock::now();
+            auto elapsed = [&] { return std::chrono::duration<double>(Clock::now()-start).count(); };
+            view.cancelled = [&] { return !reference && elapsed() >= seconds; };
+            gpu.trace(view, [&](unsigned spp, const cloud::Image &image) {
+                double t = elapsed();
+                if ((reference && spp == view.samples) || (!reference && t <= seconds)) {
+                    if (variant=="deep" && spp == 8) pilot = image;
+                    if (compareSparse && spp == 128) matched = image;
+                    saved = image;
+                    done = spp;
+                    last = t;
+                }
+            }, (trial + (compareSparse ? 4 : 0)) * 8192);
+            double wall = elapsed();
+            if (!done || (!reference && done == view.samples))
+                throw std::runtime_error("Budget outside supported range");
+            log << name << ',' << trial << ',' << (reference ? 0 : seconds) << ',' << done
+                << ',' << last << ',' << wall << ',' << bytes << std::endl;
+            auto stem = dir + "/" + name + "-" + std::to_string(trial);
+            saved.write(stem);
+            if (!pilot.pixels.empty()) pilot.write(stem+"-pilot");
+            if (!matched.pixels.empty()) matched.write(stem+"-128");
+        }
+    }
+}
+
 int commandDisneyTransport(int argc, char **argv) {
     @autoreleasepool {
         if (argc < 3 || argc > 5)
@@ -68,6 +133,25 @@ int commandDisneyTransport(int argc, char **argv) {
             cloud::Renderer gpu(CAHOKIA_DIR);
             std::string dir = argv[2];
             const std::string mode = argv[1];
+            if (mode == "--variance" && argc == 5) {
+                setenv("CAHOKIA_SAMPLING", "classic", 1);
+                cloud::SparseCache cache;
+                cloud::GridInfo info;
+                gpu.bindSparse(cloud::graphVolume(cache, argv[3], info, [] { return false; }));
+                cache.current.reset();
+                cloud::View view{512};
+                view.samples = sampleCount(argv[4]);
+                view.varianceDir = dir;
+                gpu.trace(view, [](unsigned n, const cloud::Image &) {
+                    if (n%32 == 0) std::cout << n << " paired spp" << std::endl;
+                }).write(dir + "/full");
+                return 0;
+            }
+            if ((mode == "--timed-viewer" || mode == "--timed-deep" || mode == "--timed-diffusion") && argc == 5) {
+                benchmarkViewer(dir, argv[3], sampleCount(argv[4]),
+                    mode=="--timed-viewer" ? "" : mode.substr(8));
+                return 0;
+            }
             if (mode == "--hero" || mode == "--timed-hero" || mode == "--timed-spatial") {
                 if (argc != 5)
                     throw std::runtime_error("Use --hero OUT HERO_CLOUD.vdb SAMPLES or "

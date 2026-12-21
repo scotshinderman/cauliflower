@@ -13,6 +13,8 @@ constant bool extendedSky = false;
 constant bool extendedSky [[function_constant(0)]];
 #endif
 #endif
+constant float3 sunVector = float3(-.49f, .86f, -.04f);
+constant constexpr float cloudG = .877f;
 constexpr sampler linearVolume(coord::normalized, address::clamp_to_edge, filter::linear);
 #ifdef CAHOKIA_SPARSE
 #define CAHOKIA_RENDER_KERNEL sparseRender
@@ -73,7 +75,7 @@ float4 march(PreviewDensity density, float3 o, float3 d, float3 sun, constant Se
         float diffuse = .40f * exp(-tau * .009) + .35f * exp(-top * .014) + .25f * exp(-rim * .012);
         float3 diffuseFill = float3(.057, .062, .145) + float3(.054, .054, .085) * diffuse;
         // Approximate successive scatter orders by reducing extinction and HG anisotropy.
-        float direct = 0, weight = 1, g = .877f, extinctionScale = 1;
+        float direct = 0, weight = 1, g = cloudG, extinctionScale = 1;
         for (int k = 0; k < 4; ++k) {
             direct += weight * phase(dot(d, sun), g) * exp(-extinctionScale * tau);
             if (s.corner.w == 1)
@@ -148,7 +150,7 @@ kernel void CAHOKIA_RENDER_KERNEL(
         pixels[id.x + size.x * id.y] = float4(float3(v / 2.2f), 1);
         return;
     }
-    float3 sun = normalize(float3(-.49, .86, -.04));
+    float3 sun = normalize(sunVector);
     pixels[id.x + size.x * id.y] = march(density, o, float3(0, 0, -1), sun, s, 1 - xy.y, false);
 }
 
@@ -170,7 +172,7 @@ kernel void CAHOKIA_ORBIT_KERNEL(
         return;
 
     float2 xy = (float2(id) + .5f) / float2(size);
-    float3 sun = normalize(float3(-.49, .86, -.04));
+    float3 sun = normalize(sunVector);
     float2 plane =
         (float2(xy.x, 1 - xy.y) - .5f - float2(s.right.w, s.up.w)) * s.span.xy / s.steps.w;
     float3 o = .5f * s.span.xyz + plane.x * s.right.xyz + plane.y * s.up.xyz +

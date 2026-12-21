@@ -4,12 +4,16 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <cmath>
+#include <chrono>
+#include <iostream>
+#include <fstream>
 #include <cstring>
 #include <cstdlib>
 #include <simd/simd.h>
 #include <stdexcept>
 
 namespace cloud {
+using namespace lighting;
 namespace {
 using Pipeline = id<MTLComputePipelineState>;
 using Texture = id<MTLTexture>;
@@ -55,6 +59,7 @@ struct Renderer::Impl {
     Pipeline light, orbit, extended, flow, warp, shoulder;
     Texture rest, target, field;
     id<MTLBuffer> pages;
+    unsigned sparseBlocks = 0;
     id<MTLLibrary> sparseLibrary;
     Pipeline sparseLight, sparseOrbit;
     Grid grid;
@@ -92,6 +97,73 @@ struct Renderer::Impl {
         check(result != nil, error);
         return result;
     }
+    // Rebuild for every trial. Only the final angular moments and boundary
+    // statistic are needed after iteration. All scratch storage is private.
+    id<MTLBuffer> solveDiffusion(float extinction, const View &view) {
+        using Clock = std::chrono::steady_clock;
+        auto started = Clock::now();
+        auto cells = size_t(sparseBlocks) * cellsPerBrick;
+        auto scratch = [&](size_t bytes) {
+            auto b = [device newBufferWithLength:bytes options:MTLResourceStorageModePrivate];
+            check(b != nil);
+            return b;
+        };
+        auto origins = scratch(sizeof(simd_int4) * sparseBlocks),
+             links = scratch(cells * directions * sizeof(int));
+        auto medium = scratch(cells * sizeof(Medium)),
+             result = scratch(cells * sizeof(DiffuseCell));
+        const size_t intensityBytes = cells * directions * sizeof(float);
+        auto a = scratch(intensityBytes), b = scratch(intensityBytes);
+        auto run = [&](NSString *name, size_t n, auto bind) {
+            dispatch(queue, pipeline(sparseLibrary, name), MTLSizeMake(n, 1, 1),
+                     MTLSizeMake(128, 1, 1), bind);
+        };
+        run(@"diffusionOrigins", pageCount, [&](auto e) {
+            [e setBuffer:pages offset:0 atIndex:0];
+            [e setBuffer:origins offset:0 atIndex:1];
+        });
+        run(@"diffusionMedium", cells, [&](auto e) {
+            [e setTexture:rest atIndex:0];
+            [e setBuffer:pages offset:0 atIndex:0];
+            [e setBuffer:origins offset:0 atIndex:1];
+            [e setBuffer:medium offset:0 atIndex:2];
+            [e setBuffer:links offset:0 atIndex:3];
+            [e setBytes:&extinction length:sizeof(extinction) atIndex:4];
+        });
+        auto pipe = pipeline(sparseLibrary, @"diffuseLight");
+        constexpr unsigned steps = 128, stepsPerSubmit = 16;
+        static_assert(steps % stepsPerSubmit == 0);
+        for (unsigned base = 0; base < steps; base += stepsPerSubmit)
+            @autoreleasepool {
+                if (view.cancelled && view.cancelled())
+                    return nil;
+                auto cmd = [queue commandBuffer];
+                if (!base) {
+                    auto blit = [cmd blitCommandEncoder];
+                    [blit fillBuffer:a range:NSMakeRange(0, a.length) value:0];
+                    [blit endEncoding];
+                }
+                auto e = [cmd computeCommandEncoder];
+                [e setComputePipelineState:pipe];
+                [e setBuffer:medium offset:0 atIndex:0];
+                [e setBuffer:links offset:0 atIndex:1];
+                [e setBuffer:result offset:0 atIndex:4];
+                for (unsigned k = base; k < base + stepsPerSubmit; ++k) {
+                    unsigned last = k + 1 == steps;
+                    [e setBytes:&last length:sizeof(last) atIndex:5];
+                    [e setBuffer:a offset:0 atIndex:2];
+                    [e setBuffer:b offset:0 atIndex:3];
+                    [e dispatchThreads:MTLSizeMake(cells, 1, 1)
+                        threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+                    std::swap(a, b);
+                }
+                submit(cmd, e);
+            }
+        std::cerr << "diffusion cells " << cells << " solve_s "
+                  << std::chrono::duration<double>(Clock::now() - started).count() << "\n";
+        return result;
+    }
+
     Texture texture(unsigned w, unsigned h, unsigned d,
                     MTLPixelFormat format = MTLPixelFormatR32Float) {
         auto desc = [MTLTextureDescriptor new];
@@ -108,6 +180,7 @@ struct Renderer::Impl {
     }
     void reset() {
         pages = nil;
+        sparseBlocks = 0;
         rest = nil;
         target = nil;
         field = nil;
@@ -126,8 +199,8 @@ struct Renderer::Impl {
                 mipmapLevel:0
                       slice:0
                   withBytes:v.density.data()
-                bytesPerRow:4 * g.nx
-              bytesPerImage:4 * g.nx * g.ny];
+                bytesPerRow:sizeof(float) * g.nx
+              bytesPerImage:sizeof(float) * g.nx * g.ny];
     }
     Texture deform(int frame, float time, bool buds) {
         bool hero = time >= 0;
@@ -166,7 +239,7 @@ struct Renderer::Impl {
     {
         if (!rest || !view.width || view.width > 4096 || view.frame > 144)
             throw std::runtime_error("Invalid view or no volume loaded");
-        if (view.shoulder >= 0 && (grid.nx != 864 || grid.ny != 540 || grid.nz != 544 ||
+        if (view.shoulder >= 0 && (grid.nx != cropX || grid.ny != cropY || grid.nz != cropZ ||
                                    view.frame >= 0 || view.shoulder > 1))
             throw std::runtime_error("Shoulder requires the native HERO_CLOUD crop");
         bool moving = view.frame >= 0 || view.shoulder >= 0;
@@ -253,23 +326,50 @@ Image Renderer::studioPath(const std::string &dir, unsigned samples,
 }
 
 void Renderer::bindSparse(const SparseBinding &b) {
-    auto &r=*impl;
+    auto &r = *impl;
     if (r.sparseLibrary != b.library) {
-        r.sparseLight=r.pipeline(b.library, @"sparseRender");
-        r.sparseOrbit=r.pipeline(b.library, @"sparseOrbitRender");
-        r.sparseLibrary=b.library;
+        r.sparseLight = r.pipeline(b.library, @"sparseRender");
+        r.sparseOrbit = r.pipeline(b.library, @"sparseOrbitRender");
+        r.sparseLibrary = b.library;
     }
     r.reset();
-    r.pages=b.pages;
-    r.rest=b.atlas;
-    r.grid={864,540,544,.48f};
+    r.pages = b.pages;
+    r.sparseBlocks = b.blocks;
+    r.rest = b.atlas;
+    r.grid = {cropX, cropY, cropZ, spacing};
 }
 
-Image Renderer::trace(View view, std::function<void(unsigned, const Image &)> progress) {
+Image Renderer::trace(View view, std::function<void(unsigned, const Image &)> progress,
+                      unsigned firstSample) {
     if (view.width < 8 || view.width > 800 || view.slice >= 0 || !view.samples)
         throw std::runtime_error("Invalid trace view");
-    return walk({}, view, view.samples, progress, false, true);
+    return walk({}, view, view.samples, progress, false, true, firstSample);
 }
+
+namespace {
+// Six rows per pixel. Preserve covariance by accumulating the combined
+// signals per sample, before taking any squares. RGB scaling is applied
+// by the report using the viewer sun and the per-row atmosphere.
+struct Moments {
+    double sum, squares, shadow, cross, replaySum;
+};
+void accumulateOrders(Moments *rows, const ShadowPair &sample, float indirect) {
+    auto signals = [](simd_float4 x) {
+        double higher = double(x.y) + x.z + x.w;
+        return std::array<double,6>{x.x, x.y, x.z, x.w, higher, x.x + higher};
+    };
+    auto a = signals(sample.primary), b = signals(sample.replica);
+    if (std::abs(a[4]-indirect) > 1.e-4*(1+indirect))
+        throw std::runtime_error("Order decomposition mismatch");
+    for (int k=0; k<6; ++k) {
+        rows[k].sum += a[k];
+        rows[k].squares += a[k]*a[k];
+        rows[k].shadow += .5*(a[k]-b[k])*(a[k]-b[k]);
+        rows[k].cross += a[k]*a[5];
+        rows[k].replaySum += b[k];
+    }
+}
+} // namespace
 
 Image Renderer::walk(const std::string &, View view, unsigned samples,
                      std::function<void(unsigned, const Image &)> progress, bool ground, bool viewer,
@@ -284,66 +384,83 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
     auto tex = r.rest;
     if (!tex || !samples)
         throw std::runtime_error("Missing grid or samples");
-    auto lib = r.sparseLibrary ?: [r.device newDefaultLibrary];
+    auto lib = r.pages ? r.sparseLibrary : [r.device newDefaultLibrary];
     check(lib != nil);
     bool sparse = r.pages != nil;
     auto build = r.pipeline(lib, sparse ? @"sparseBrickMax" : @"brickMax");
     auto start = r.pipeline(lib, sparse ? @"sparseStartWalk" : @"startWalk");
     auto advance = r.pipeline(lib, sparse ? @"sparseAdvanceWalk" : @"advanceWalk");
     // Physical crop dimensions are independent of atlas packing.
-    unsigned nx=r.grid.nx, ny=r.grid.ny, nz=r.grid.nz;
-    auto major = r.texture((nx+7)/8,(ny+7)/8,(nz+7)/8);
-    
-    
-    Texture boundsInput=tex;
+    unsigned nx = r.grid.nx, ny = r.grid.ny, nz = r.grid.nz;
+    auto bricks = [](unsigned n) { return (n + brick - 1) / brick; };
+    auto major = r.texture(bricks(nx), bricks(ny), bricks(nz));
+
+    Texture boundsInput = tex;
     if (r.pages) {
-        boundsInput=r.texture((nx+7)/8,(ny+7)/8,(nz+7)/8);
-        dispatch(r.queue,
-                 r.pipeline(lib, @"blockPeaks"),extent(major),MTLSizeMake(4,4,4),
+        boundsInput = r.texture(bricks(nx), bricks(ny), bricks(nz));
+        dispatch(r.queue, r.pipeline(lib, @"blockPeaks"), extent(major), MTLSizeMake(4, 4, 4),
                  [&](auto enc) {
-            [enc setTexture:tex atIndex:0];
-            [enc setTexture:boundsInput atIndex:1];
-            [enc setBuffer:r.pages offset:0 atIndex:7];
-        });
+                     [enc setTexture:tex atIndex:0];
+                     [enc setTexture:boundsInput atIndex:1];
+                     [enc setBuffer:r.pages offset:0 atIndex:7];
+                 });
     }
-    
-    dispatch(r.queue, build, extent(major), MTLSizeMake(4, 4, 4),
-             [&](auto enc) {
+
+    dispatch(r.queue, build, extent(major), MTLSizeMake(4, 4, 4), [&](auto enc) {
         [enc setTexture:boundsInput atIndex:0];
         [enc setTexture:major atIndex:1];
     });
-    
-    const unsigned width = viewer ? view.width : 333, height = viewer ? width*5/8 : 180;
-    const unsigned N = width*height, batch = std::min(8u, 480000u/N);
+
+    const unsigned width = viewer ? view.width : 333, height = viewer ? width * 5 / 8 : 180;
+    const unsigned N = width * height, batch = std::min(8u, 480000u / N);
     auto buffer = [&](size_t bytes) {
         auto b = [r.device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
         check(b != nil);
         return b;
     };
-    auto a = buffer(N * batch * 80), b = buffer(N * batch * 80);
-    auto results = buffer(N * batch * 16), count = buffer(4);
-    struct Config {
-        simd_float4 span;
-        unsigned width, height, first, count, iterations, viewer, ground;
-        float zoom;
-        simd_float4 right, up, eye;
-        unsigned sampling;
-    } c{};
-    // Classic free flights and binary shadow tracking are the default.
+    const size_t paths = size_t(N) * batch;
+    auto a = buffer(paths * sizeof(Walk)), b = buffer(paths * sizeof(Walk));
+    auto results = buffer(paths * sizeof(simd_float4)), count = buffer(sizeof(unsigned));
+    TraceConfig c{};
+    c.span = {float(nx), float(ny), float(nz), float(r.grid.spacing * 1.62)};
+    const bool diagnostic = !view.varianceDir.empty();
+    const bool canDiffuse = viewer && sparse && r.sparseBlocks && !diagnostic;
     const char *env = std::getenv("CAHOKIA_SAMPLING");
-    std::string mode = env ? env : "classic";
-    if (mode == "guide") c.sampling = 1;
-    else if (mode == "ratio") c.sampling = 2;
-    else if (mode == "both") c.sampling = 3;
-    else if (mode == "short") c.sampling = 6;
-    const bool spatial = mode == "spatial";
-    struct Record { unsigned key; float prefix; };
-    struct Bin { double sum = 0; unsigned count = 0; };
-    size_t bins = spatial ? 24*((size_t(nx)+47)/48)*((size_t(ny)+47)/48)*((size_t(nz)+47)/48) : 0;
+    const std::string mode = env && *env ? env : (canDiffuse ? "diffusion" : "classic");
+    if (mode == "guide")
+        c.sampling = guideSun;
+    else if (mode == "ratio")
+        c.sampling = ratioShadow;
+    else if (mode == "both")
+        c.sampling = guideSun | ratioShadow;
+    else if (mode == "short")
+        c.sampling = ratioShadow | shortShadow;
+    else if (mode == "diffusion" && canDiffuse)
+        c.sampling = useDiffusion;
+    // Metal validates the field binding even when the sparse kernel skips it.
+    auto field =
+        c.sampling == useDiffusion ? r.solveDiffusion(c.span.w, view) : buffer(sizeof(DiffuseCell));
+    if (!field)
+        return {};
+    const bool deep = mode == "deep";
+    const bool spatial = deep || mode == "spatial";
+    if (diagnostic && (!viewer || mode != "classic" || samples < 2 || samples > 8192))
+        throw std::runtime_error("Expected classic viewer, 2 to 8192 samples");
+    if (diagnostic)
+        c.sampling = diagnoseShadows;
+    std::vector<Moments> moments(diagnostic ? N * 6 : 0);
+    auto pairs = buffer((diagnostic ? paths : 1) * sizeof(ShadowPair));
+    struct Bin {
+        double sum = 0;
+        unsigned count = 0;
+    };
+    auto cells = [](size_t n) { return (n + guideWidth - 1) / guideWidth; };
+    size_t bins = spatial ? guideBins * cells(nx) * cells(ny) * cells(nz) : 0;
     std::vector<Bin> training(bins);
-    auto records = spatial ? buffer(4*N*batch*sizeof(Record)) : count;
-    auto guide = spatial ? buffer(bins*sizeof(float)) : count;
-    c.span = {float(size_t(nx)),float(size_t(ny)),float(size_t(nz)),float(r.grid.spacing*1.62)};
+    // Metal validates each typed argument even when classic sampling skips
+    // the guide. Keep these bindings independent of the live atomic counter.
+    auto records = buffer((spatial ? guideSlots * paths : 1u) * sizeof(GuideSample));
+    auto guide = buffer(std::max<size_t>(bins, 1) * sizeof(float));
     c.width = width;
     c.height = height;
     c.viewer = viewer;
@@ -359,8 +476,9 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
     std::vector<simd_double4> sum(N, simd_double4{});
     for (unsigned j = 0; j < samples; j += batch) {
         if (spatial) {
-            c.sampling = j < 8 ? 8u : 16u;
-            if (j < 8) std::memset(records.contents, 0, records.length);
+            c.sampling = (j < 8 ? learnSpatial : useSpatial) | (deep ? deepGuide : 0u);
+            if (j < 8)
+                std::memset(records.contents, 0, records.length);
         }
         c.first = firstSample + j;
         c.count = N * std::min(batch, samples - j);
@@ -368,53 +486,69 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
             [enc setBuffer:a offset:0 atIndex:0];
             [enc setBytes:&c length:sizeof(c) atIndex:1];
         });
+        if (diagnostic)
+            std::memset(pairs.contents, 0, c.count * sizeof(ShadowPair));
         unsigned live = c.count;
         while (live) {
-            if (view.cancelled && view.cancelled()) return {};
+            if (view.cancelled && view.cancelled())
+                return {};
             c.iterations = live > 10000 ? 256 : live > 512 ? 1024 : 8192;
             *(unsigned *)count.contents = 0;
             dispatch(r.queue, advance, MTLSizeMake(live, 1, 1), MTLSizeMake(128, 1, 1),
                      [&](auto enc) {
-                [enc setTexture:tex atIndex:0];
-                if (r.pages) [enc setBuffer:r.pages offset:0 atIndex:7];
-                [enc setTexture:major atIndex:1];
-                [enc setBuffer:a offset:0 atIndex:0];
-                [enc setBuffer:b offset:0 atIndex:1];
-                [enc setBuffer:count offset:0 atIndex:2];
-                [enc setBuffer:results offset:0 atIndex:3];
-                [enc setBytes:&c length:sizeof(c) atIndex:4];
-                [enc setBuffer:records offset:0 atIndex:5];
-                [enc setBuffer:guide offset:0 atIndex:6];
-            });
+                         [enc setTexture:tex atIndex:0];
+                         if (r.pages)
+                             [enc setBuffer:r.pages offset:0 atIndex:7];
+                         [enc setTexture:major atIndex:1];
+                         [enc setBuffer:a offset:0 atIndex:0];
+                         [enc setBuffer:b offset:0 atIndex:1];
+                         [enc setBuffer:count offset:0 atIndex:2];
+                         [enc setBuffer:results offset:0 atIndex:3];
+                         [enc setBytes:&c length:sizeof(c) atIndex:4];
+                         [enc setBuffer:records offset:0 atIndex:5];
+                         [enc setBuffer:guide offset:0 atIndex:6];
+                         [enc setBuffer:pairs offset:0 atIndex:8];
+                         if (sparse)
+                             [enc setBuffer:field offset:0 atIndex:9];
+                     });
             live = *(unsigned *)count.contents;
             auto tmp = a;
             a = b;
             b = tmp;
         }
         auto data = (simd_float4 *)results.contents;
+        if (diagnostic) {
+            auto pair = static_cast<const ShadowPair *>(pairs.contents);
+            for (unsigned i = 0; i < c.count; ++i)
+                accumulateOrders(&moments[(i % N) * 6], pair[i], data[i].w);
+        }
         if (spatial && j < 8) {
             // Pilot paths contribute to the image too. Freeze the map before
             // guiding subsequent batches. No training crosses render calls.
-            auto samplesByPath = static_cast<const Record *>(records.contents);
-            for (unsigned i = 0; i < 4*c.count; ++i) {
+            auto samplesByPath = static_cast<const GuideSample *>(records.contents);
+            for (unsigned i = 0; i < guideSlots * c.count; ++i) {
                 auto r = samplesByPath[i];
-                if (!r.key) continue;
-                auto &bin = training.at(r.key-1);
-                bin.sum += std::clamp(data[i/4].x-r.prefix, 0.f, 4.f);
+                if (!r.key)
+                    continue;
+                auto &bin = training.at(r.key - 1);
+                // Score deep directions by RMS future sunlight. A bright late
+                // path can dominate variance even when the mean return is low.
+                double tail = std::clamp(data[i / guideSlots].x - r.prefix, 0.f, 4.f);
+                bin.sum += deep ? tail * tail : tail;
                 ++bin.count;
             }
             if (j + batch >= 8) {
                 auto scores = static_cast<float *>(guide.contents);
-                for (size_t k = 0; k < bins; k += 24) {
+                for (size_t k = 0; k < bins; k += guideBins) {
                     double total = 0, votes = 0;
-                    for (size_t h=k; h<k+24; ++h) {
+                    for (size_t h = k; h < k + guideBins; ++h) {
                         total += training[h].sum;
                         votes += training[h].count;
                     }
                     // Shrink sparse bins toward their cell mean. Clipping
                     // training outliers never clips the rendered radiance.
-                    double prior = (total + .3)/(votes + 1);
-                    for (size_t h=k; h<k+24; ++h)
+                    double prior = (total + .3) / (votes + 1);
+                    for (size_t h = k; h < k + guideBins; ++h)
                         scores[h] = std::sqrt((training[h].sum + 16*prior)/(training[h].count + 16));
                 }
             }
@@ -428,6 +562,14 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
                 image.pixels[i][k] = viewer && k == 3 ? fill.pixels[i][3] :
                 sum[i][k] / done + (viewer ? fill.pixels[i][k] : 0);
         progress(done, image);
+    }
+    if (diagnostic) {
+        static_assert(sizeof(Moments)==5*sizeof(double));
+        std::ofstream file(view.varianceDir+"/moments.bin", std::ios::binary);
+        file.exceptions(std::ios::badbit | std::ios::failbit);
+        file << width << " " << height << " " << samples << "\n";
+        file.write(reinterpret_cast<const char *>(moments.data()), moments.size()*sizeof(Moments));
+        fill.write(view.varianceDir+"/fill");
     }
     return image;
 }
