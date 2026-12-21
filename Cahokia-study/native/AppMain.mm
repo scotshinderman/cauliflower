@@ -1,5 +1,6 @@
 #import "Viewer.hpp"
 #include "CommandLine.hpp"
+#include "MetalCapture.hpp"
 #include <cstring>
 
 int main(int argc, char **argv) {
@@ -7,6 +8,7 @@ int main(int argc, char **argv) {
         return cahokiaCommandLine(argc, argv);
     @autoreleasepool {
         [NSApplication sharedApplication];
+        cloud::capture::scopes(); // Register before the first graph or preview request.
         [NSApp setActivationPolicy:
                    (getenv("CAHOKIA_HERO_TEST") || getenv("CAHOKIA_SMOKE") ||
                     getenv("CAHOKIA_BASIC_TEST") || getenv("CAHOKIA_NETWORK_TEST"))

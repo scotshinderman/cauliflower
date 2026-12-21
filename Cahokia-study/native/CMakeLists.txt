@@ -3,7 +3,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_OBJCXX_STANDARD 20)
 
 set(cahokia_sources
-    Assembly.cpp Recipe.cpp Image.cpp Renderer.mm
+    Assembly.cpp Recipe.cpp Image.cpp Renderer.mm MetalCapture.hpp
     Shapes.cpp Mountain.cpp Fog.cpp HeroVolume.cpp
     NetworkVolume.cpp Shade.cpp Compare.cpp
     Billowy.cpp DensityProfile.cpp HeroTransport.cpp HeroFinish.cpp

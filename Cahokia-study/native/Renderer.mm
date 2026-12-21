@@ -1,6 +1,7 @@
 #include "Sparse.hpp"
 #include "Cloud.hpp"
 #include "LightingSettings.h"
+#include "MetalCapture.hpp"
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <cmath>
@@ -32,19 +33,19 @@ void submit(id<MTLCommandBuffer> cmd, id<MTLComputeCommandEncoder> enc) {
     check(cmd.status == MTLCommandBufferStatusCompleted, cmd.error);
 }
 
-void dispatch(id<MTLCommandQueue> q, Pipeline pipe, MTLSize size, MTLSize group,
-              auto bind)
-{
+void dispatch(id<MTLCommandQueue> q, Pipeline pipe, NSString *label, MTLSize size, MTLSize group,
+              auto bind) {
     @autoreleasepool {
         auto cmd = [q commandBuffer];
+        cmd.label = label;
         auto enc = [cmd computeCommandEncoder];
+        enc.label = label;
         [enc setComputePipelineState:pipe];
         bind(enc);
         [enc dispatchThreads:size threadsPerThreadgroup:group];
         submit(cmd, enc);
     }
 };
-
 
 MTLSize extent(Texture tex) { return MTLSizeMake(tex.width, tex.height, tex.depth); }
 
@@ -65,9 +66,9 @@ struct Renderer::Impl {
     Grid grid;
     
     explicit Impl(const std::string &) {
-        device = MTLCreateSystemDefaultDevice();
+        device = capture::scopes().device;
         check(device != nil);
-        queue = [device newCommandQueue];
+        queue = capture::scopes().preview.queue;
         check(queue != nil);
         auto lib = [device newDefaultLibrary];
         check(lib != nil);
@@ -101,21 +102,26 @@ struct Renderer::Impl {
     // statistic are needed after iteration. All scratch storage is private.
     id<MTLBuffer> solveDiffusion(float extinction, const View &view) {
         using Clock = std::chrono::steady_clock;
+        auto &stage = capture::scopes().diffusion;
+        capture::Region region(stage);
+        auto solveQueue = stage.queue;
         auto started = Clock::now();
         auto cells = size_t(sparseBlocks) * cellsPerBrick;
-        auto scratch = [&](size_t bytes) {
+        auto scratch = [&](NSString *label, size_t bytes) {
             auto b = [device newBufferWithLength:bytes options:MTLResourceStorageModePrivate];
             check(b != nil);
+            b.label = label;
             return b;
         };
-        auto origins = scratch(sizeof(simd_int4) * sparseBlocks),
-             links = scratch(cells * directions * sizeof(int));
-        auto medium = scratch(cells * sizeof(Medium)),
-             result = scratch(cells * sizeof(DiffuseCell));
+        auto origins = scratch(@"Diffusion brick origins", sizeof(simd_int4) * sparseBlocks),
+             links = scratch(@"Diffusion neighbor links", cells * directions * sizeof(int));
+        auto medium = scratch(@"Transmission and sunlight", cells * sizeof(Medium)),
+             result = scratch(@"Radiance, flux and escape", cells * sizeof(DiffuseCell));
         const size_t intensityBytes = cells * directions * sizeof(float);
-        auto a = scratch(intensityBytes), b = scratch(intensityBytes);
+        auto a = scratch(@"Directional intensity A", intensityBytes);
+        auto b = scratch(@"Directional intensity B", intensityBytes);
         auto run = [&](NSString *name, size_t n, auto bind) {
-            dispatch(queue, pipeline(sparseLibrary, name), MTLSizeMake(n, 1, 1),
+            dispatch(solveQueue, pipeline(sparseLibrary, name), name, MTLSizeMake(n, 1, 1),
                      MTLSizeMake(128, 1, 1), bind);
         };
         run(@"diffusionOrigins", pageCount, [&](auto e) {
@@ -137,13 +143,17 @@ struct Renderer::Impl {
             @autoreleasepool {
                 if (view.cancelled && view.cancelled())
                     return nil;
-                auto cmd = [queue commandBuffer];
+                auto cmd = [solveQueue commandBuffer];
+                cmd.label = [NSString stringWithFormat:@"Diffuse light · iterations %u–%u",
+                                                       base + 1, base + stepsPerSubmit];
                 if (!base) {
                     auto blit = [cmd blitCommandEncoder];
+                    blit.label = @"Clear directional intensity A";
                     [blit fillBuffer:a range:NSMakeRange(0, a.length) value:0];
                     [blit endEncoding];
                 }
                 auto e = [cmd computeCommandEncoder];
+                e.label = cmd.label;
                 [e setComputePipelineState:pipe];
                 [e setBuffer:medium offset:0 atIndex:0];
                 [e setBuffer:links offset:0 atIndex:1];
@@ -164,7 +174,7 @@ struct Renderer::Impl {
         return result;
     }
 
-    Texture texture(unsigned w, unsigned h, unsigned d,
+    Texture texture(NSString *label, unsigned w, unsigned h, unsigned d,
                     MTLPixelFormat format = MTLPixelFormatR32Float) {
         auto desc = [MTLTextureDescriptor new];
         desc.textureType = MTLTextureType3D;
@@ -176,6 +186,7 @@ struct Renderer::Impl {
         desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
         auto result = [device newTextureWithDescriptor:desc];
         check(result != nil);
+        result.label = label;
         return result;
     }
     void reset() {
@@ -192,7 +203,7 @@ struct Renderer::Impl {
             throw std::runtime_error("Grid length mismatch");
         if (pages || !rest || grid.nx != g.nx || grid.ny != g.ny || grid.nz != g.nz) {
             reset();
-            rest = texture(g.nx, g.ny, g.nz);
+            rest = texture(@"Dense source density", g.nx, g.ny, g.nz);
         }
         grid = g;
         [rest replaceRegion:MTLRegionMake3D(0, 0, 0, g.nx, g.ny, g.nz)
@@ -205,14 +216,17 @@ struct Renderer::Impl {
     Texture deform(int frame, float time, bool buds) {
         bool hero = time >= 0;
         int height = grid.ny + (hero ? 0 : int(std::round(60 / grid.spacing)));
-        if (target && target.height != height) target = field = nil;
+        if (target && target.height != height)
+            target = field = nil;
         if (!target || !field) {
-            target = texture(grid.nx, height, grid.nz);
-            field = texture((grid.nx + 3) / 4 + 1, (height + 3) / 4 + 1, (grid.nz + 3) / 4 + 1,
-                            MTLPixelFormatRGBA16Float);
+            target = texture(@"Deformed density", grid.nx, height, grid.nz);
+            field = texture(@"Inverse displacement", (grid.nx + 3) / 4 + 1, (height + 3) / 4 + 1,
+                            (grid.nz + 3) / 4 + 1, MTLPixelFormatRGBA16Float);
         }
         auto cmd = [queue commandBuffer];
+        cmd.label = hero ? @"Animate shoulder" : @"Animate assembly";
         auto enc = [cmd computeCommandEncoder];
+        enc.label = @"Compute displacement and warp density";
         check(enc != nil);
         // The inverse field stores world displacements. Warp converts
         // them to texels using this grid's spacing for either animation.
@@ -234,7 +248,7 @@ struct Renderer::Impl {
         submit(cmd, enc);
         return target;
     }
-    
+
     Image draw(View view)
     {
         if (!rest || !view.width || view.width > 4096 || view.frame > 144)
@@ -248,13 +262,16 @@ struct Renderer::Impl {
             field = nil;
         }
         if (moving && pages) throw std::runtime_error("Motion requires dense input");
+        capture::Region region(capture::scopes().preview);
         Texture density = moving ? deform(view.frame, view.shoulder, view.buds) : rest;
         unsigned height = view.transport == 4 ? view.width * 180 / 333
         : view.width * (view.frame < 0 ? 5 : 6.25) / 8;
         simd_uint2 size = {view.width, height};
         size_t bytes = sizeof(simd_float4) * size.x * size.y;
-        if (pixels.length < bytes)
+        if (pixels.length < bytes) {
             pixels = [device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+            pixels.label = @"Preview linear RGBA";
+        }
         check(pixels != nil);
         float step = grid.spacing;
         
@@ -280,13 +297,20 @@ struct Renderer::Impl {
             settings.steps.x *= 4;
             settings.steps.y *= 3;
         }
+        NSString *pass = view.slice >= 0       ? @"Slice"
+                         : view.transport == 5 ? @"Sky and fill"
+                         : view.draft          ? @"Draft preview"
+                                               : @"Preview";
         // Short submissions keep the desktop responsive on integrated GPUs.
         for (unsigned x = 0; x < size.x; x += 32)
             @autoreleasepool {
                 if (view.cancelled && view.cancelled())
                     return {};
                 auto cmd = [queue commandBuffer];
+                cmd.label = [NSString
+                    stringWithFormat:@"%@ · columns %u–%u", pass, x, std::min(x + 32, size.x) - 1];
                 auto enc = [cmd computeCommandEncoder];
+                enc.label = cmd.label;
                 check(enc != nil);
                 bool rotated = settings.steps.w > 0 && view.slice < 0;
                 Pipeline pipe = pages ? (rotated ? sparseOrbit : sparseLight)
@@ -393,34 +417,21 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
     // Physical crop dimensions are independent of atlas packing.
     unsigned nx = r.grid.nx, ny = r.grid.ny, nz = r.grid.nz;
     auto bricks = [](unsigned n) { return (n + brick - 1) / brick; };
-    auto major = r.texture(bricks(nx), bricks(ny), bricks(nz));
-
-    Texture boundsInput = tex;
-    if (r.pages) {
-        boundsInput = r.texture(bricks(nx), bricks(ny), bricks(nz));
-        dispatch(r.queue, r.pipeline(lib, @"blockPeaks"), extent(major), MTLSizeMake(4, 4, 4),
-                 [&](auto enc) {
-                     [enc setTexture:tex atIndex:0];
-                     [enc setTexture:boundsInput atIndex:1];
-                     [enc setBuffer:r.pages offset:0 atIndex:7];
-                 });
-    }
-
-    dispatch(r.queue, build, extent(major), MTLSizeMake(4, 4, 4), [&](auto enc) {
-        [enc setTexture:boundsInput atIndex:0];
-        [enc setTexture:major atIndex:1];
-    });
+    auto major = r.texture(@"Flight extinction bounds", bricks(nx), bricks(ny), bricks(nz));
 
     const unsigned width = viewer ? view.width : 333, height = viewer ? width * 5 / 8 : 180;
     const unsigned N = width * height, batch = std::min(8u, 480000u / N);
-    auto buffer = [&](size_t bytes) {
+    auto buffer = [&](NSString *label, size_t bytes) {
         auto b = [r.device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
         check(b != nil);
+        b.label = label;
         return b;
     };
     const size_t paths = size_t(N) * batch;
-    auto a = buffer(paths * sizeof(Walk)), b = buffer(paths * sizeof(Walk));
-    auto results = buffer(paths * sizeof(simd_float4)), count = buffer(sizeof(unsigned));
+    auto a = buffer(@"Path states A", paths * sizeof(Walk));
+    auto b = buffer(@"Path states B", paths * sizeof(Walk));
+    auto results = buffer(@"Sample radiance", paths * sizeof(simd_float4));
+    auto count = buffer(@"Surviving path count", sizeof(unsigned));
     TraceConfig c{};
     c.span = {float(nx), float(ny), float(nz), float(r.grid.spacing * 1.62)};
     const bool diagnostic = !view.varianceDir.empty();
@@ -438,8 +449,9 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
     else if (mode == "diffusion" && canDiffuse)
         c.sampling = useDiffusion;
     // Metal validates the field binding even when the sparse kernel skips it.
-    auto field =
-        c.sampling == useDiffusion ? r.solveDiffusion(c.span.w, view) : buffer(sizeof(DiffuseCell));
+    auto field = c.sampling == useDiffusion
+                     ? r.solveDiffusion(c.span.w, view)
+                     : buffer(@"Unused diffusion field", sizeof(DiffuseCell));
     if (!field)
         return {};
     const bool deep = mode == "deep";
@@ -449,7 +461,8 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
     if (diagnostic)
         c.sampling = diagnoseShadows;
     std::vector<Moments> moments(diagnostic ? N * 6 : 0);
-    auto pairs = buffer((diagnostic ? paths : 1) * sizeof(ShadowPair));
+    auto pairs = buffer(diagnostic ? @"Paired shadow estimates" : @"Unused shadow pairs",
+                        (diagnostic ? paths : 1) * sizeof(ShadowPair));
     struct Bin {
         double sum = 0;
         unsigned count = 0;
@@ -459,8 +472,10 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
     std::vector<Bin> training(bins);
     // Metal validates each typed argument even when classic sampling skips
     // the guide. Keep these bindings independent of the live atomic counter.
-    auto records = buffer((spatial ? guideSlots * paths : 1u) * sizeof(GuideSample));
-    auto guide = buffer(std::max<size_t>(bins, 1) * sizeof(float));
+    auto records = buffer(spatial ? @"Guide training records" : @"Unused guide records",
+                          (spatial ? guideSlots * paths : 1u) * sizeof(GuideSample));
+    auto guide = buffer(spatial ? @"Directional guide" : @"Unused guide",
+                        std::max<size_t>(bins, 1) * sizeof(float));
     c.width = width;
     c.height = height;
     c.viewer = viewer;
@@ -482,39 +497,68 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
         }
         c.first = firstSample + j;
         c.count = N * std::min(batch, samples - j);
-        dispatch(r.queue, start, MTLSizeMake(c.count, 1, 1), MTLSizeMake(128, 1, 1), [&](auto enc) {
-            [enc setBuffer:a offset:0 atIndex:0];
-            [enc setBytes:&c length:sizeof(c) atIndex:1];
-        });
-        if (diagnostic)
-            std::memset(pairs.contents, 0, c.count * sizeof(ShadowPair));
-        unsigned live = c.count;
-        while (live) {
-            if (view.cancelled && view.cancelled())
-                return {};
-            c.iterations = live > 10000 ? 256 : live > 512 ? 1024 : 8192;
-            *(unsigned *)count.contents = 0;
-            dispatch(r.queue, advance, MTLSizeMake(live, 1, 1), MTLSizeMake(128, 1, 1),
-                     [&](auto enc) {
-                         [enc setTexture:tex atIndex:0];
-                         if (r.pages)
-                             [enc setBuffer:r.pages offset:0 atIndex:7];
-                         [enc setTexture:major atIndex:1];
+        {
+            auto &stage = capture::scopes().tracing;
+            capture::Region region(stage);
+            // Flight bounds are part of the first batch only.
+            if (j == 0) {
+                Texture boundsInput = tex;
+                if (r.pages) {
+                    boundsInput =
+                        r.texture(@"Peak density per brick", bricks(nx), bricks(ny), bricks(nz));
+                    dispatch(stage.queue, r.pipeline(lib, @"blockPeaks"), @"Reduce brick peaks",
+                             extent(major), MTLSizeMake(4, 4, 4), [&](auto enc) {
+                                 [enc setTexture:tex atIndex:0];
+                                 [enc setTexture:boundsInput atIndex:1];
+                                 [enc setBuffer:r.pages offset:0 atIndex:7];
+                             });
+                }
+
+                dispatch(stage.queue, build, @"Build flight bounds", extent(major),
+                         MTLSizeMake(4, 4, 4), [&](auto enc) {
+                             [enc setTexture:boundsInput atIndex:0];
+                             [enc setTexture:major atIndex:1];
+                         });
+            }
+            NSString *batchName =
+                [NSString stringWithFormat:@"Samples %u–%u", c.first + 1, c.first + c.count / N];
+            dispatch(stage.queue, start, [batchName stringByAppendingString:@" · start paths"],
+                     MTLSizeMake(c.count, 1, 1), MTLSizeMake(128, 1, 1), [&](auto enc) {
                          [enc setBuffer:a offset:0 atIndex:0];
-                         [enc setBuffer:b offset:0 atIndex:1];
-                         [enc setBuffer:count offset:0 atIndex:2];
-                         [enc setBuffer:results offset:0 atIndex:3];
-                         [enc setBytes:&c length:sizeof(c) atIndex:4];
-                         [enc setBuffer:records offset:0 atIndex:5];
-                         [enc setBuffer:guide offset:0 atIndex:6];
-                         [enc setBuffer:pairs offset:0 atIndex:8];
-                         if (sparse)
-                             [enc setBuffer:field offset:0 atIndex:9];
+                         [enc setBytes:&c length:sizeof(c) atIndex:1];
                      });
-            live = *(unsigned *)count.contents;
-            auto tmp = a;
-            a = b;
-            b = tmp;
+            if (diagnostic)
+                std::memset(pairs.contents, 0, c.count * sizeof(ShadowPair));
+            unsigned live = c.count;
+            while (live) {
+                if (view.cancelled && view.cancelled())
+                    return {};
+                c.iterations = live > 10000 ? 256 : live > 512 ? 1024 : 8192;
+                *(unsigned *)count.contents = 0;
+                NSString *label =
+                    [NSString stringWithFormat:@"%@ · advance %u paths", batchName, live];
+                dispatch(stage.queue, advance, label, MTLSizeMake(live, 1, 1),
+                         MTLSizeMake(128, 1, 1), [&](auto enc) {
+                             [enc setTexture:tex atIndex:0];
+                             if (r.pages)
+                                 [enc setBuffer:r.pages offset:0 atIndex:7];
+                             [enc setTexture:major atIndex:1];
+                             [enc setBuffer:a offset:0 atIndex:0];
+                             [enc setBuffer:b offset:0 atIndex:1];
+                             [enc setBuffer:count offset:0 atIndex:2];
+                             [enc setBuffer:results offset:0 atIndex:3];
+                             [enc setBytes:&c length:sizeof(c) atIndex:4];
+                             [enc setBuffer:records offset:0 atIndex:5];
+                             [enc setBuffer:guide offset:0 atIndex:6];
+                             [enc setBuffer:pairs offset:0 atIndex:8];
+                             if (sparse)
+                                 [enc setBuffer:field offset:0 atIndex:9];
+                         });
+                live = *(unsigned *)count.contents;
+                auto tmp = a;
+                a = b;
+                b = tmp;
+            }
         }
         auto data = (simd_float4 *)results.contents;
         if (diagnostic) {

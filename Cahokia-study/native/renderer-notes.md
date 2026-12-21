@@ -194,3 +194,20 @@ pixel RMSE fell from 0.10266 to 0.06373. For broad shading the report also
 averages trials and RGB channels over 8 × 8 patches, selecting reference
 patches above row background by 0.02. Patch RMSE rose from 0.00923 to
 0.01049. The reference itself has sampling noise.
+
+### Xcode GPU captures
+
+Run Cahokia with GPU Frame Capture enabled for Metal. Open the Metal capture
+popover, choose a scope and arm the capture before triggering the operation.
+Idle windows submit no frames. [MetalCapture.hpp](MetalCapture.hpp) registers
+four persistent queue scopes at startup.
+
+| Scope | Trigger and extent |
+|---|---|
+| Cloud Generation | Regenerate with a new seed or select an uncooked sparse node. Captures the missing stages through the requested node. Cache hits skip this scope. |
+| Preview Rendering (default) | With Path trace off, reset the camera to capture one image including all strips. A drag may capture a draft. The sky and fill pass also uses this scope. |
+| Diffusion | Start Path trace on a sparse native volume using default sampling. Captures field construction and all solver iterations. |
+| Path Tracing | Start or continue a trace. Captures the next progressive batch including all continuation dispatches. The first batch also builds flight bounds. |
+
+A cancelled operation closes its scope early. Let the render finish without
+moving the camera when inspecting a complete pass.
