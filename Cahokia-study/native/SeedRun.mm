@@ -8,6 +8,14 @@
     NSUInteger _step;
     BOOL _cancelled;
 }
++ (BOOL)sparse {
+#ifdef CAHOKIA_GRAPH_SPARSE
+    NSString *backend = NSProcessInfo.processInfo.environment[@"CAHOKIA_NODES"];
+    return !backend.length || [backend isEqual:@"sparse"];
+#else
+    return NO;
+#endif
+}
 + (NSString *)study {
     NSString *test = NSProcessInfo.processInfo.environment[@"CAHOKIA_NETWORK_TEST"];
     if (test.length && getenv("CAHOKIA_NATIVE_TEST"))
@@ -15,8 +23,14 @@
     return [@"~/Downloads/Cahokia-study/Billowy" stringByExpandingTildeInPath];
 }
 + (NSString *)rootForSeed:(NSString *)seed {
-    return [[self study]
-        stringByAppendingPathComponent:[NSString stringWithFormat:@"native/%@/Billowy", seed]];
+    NSString *legacy = [[self study] stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"native/%@/Billowy",seed]];
+    // A previous VDB cook can supply the same points and tables directly.
+    if (![self sparse] || [NSFileManager.defaultManager isReadableFileAtPath:
+            [legacy stringByAppendingPathComponent:@"corrected-chain/chain/mountain.points"]])
+        return legacy;
+    return [[self study] stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"sparse/%@/Billowy",seed]];
 }
 // Serialized in shape_run argument order, then mountain_run and its seed.
 + (NSArray<NSString *> *)parameters:(NSString *)key {
@@ -34,6 +48,15 @@
 + (BOOL)ready:(NSString *)seed {
     NSString *root = [self rootForSeed:seed];
     NSString *stages = [root stringByAppendingPathComponent:@"corrected-chain/chain"];
+    if ([self sparse]) {
+        for (NSString *path in @[
+            [stages stringByAppendingPathComponent:[self shapeFile:seed]],
+            [stages stringByAppendingPathComponent:@"mountain.points"],
+            [root stringByAppendingPathComponent:@"flow/basis.bin"],
+            [root.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Mountain/reference/basis.bin"]
+        ]) if (![NSFileManager.defaultManager isReadableFileAtPath:path]) return NO;
+        return YES;
+    }
     for (NSString *name in @[
              [self shapeFile:seed], @"mountain.points", @"density.vdb", @"clip5.vdb",
              @"profile1.vdb"
@@ -160,6 +183,7 @@
         @"Noise tables", @"Cloud shape", @"Mountain + fog", @"Clip base", @"First profile",
         @"Large lobes", @"Fine detail", @"Density profile", @"Base and body", @"Wisps", @"Composite"
     ];
+    if (SeedRun.sparse) labels = @[@"Noise tables", @"Cloud shape", @"Mountain points"];
     if (_step == labels.count) {
         NSString *dest = [SeedRun rootForSeed:_seed].stringByDeletingLastPathComponent;
         if (![fm moveItemAtPath:_work toPath:dest error:&error]) {
@@ -187,7 +211,7 @@
                              points, [chain stringByAppendingPathComponent:@"mountain.points"],
                              nil];
         [terrain addObjectsFromArray:[_params subarrayWithRange:NSMakeRange(9, 6)]];
-        [terrain addObject:[chain stringByAppendingPathComponent:@"density.vdb"]];
+        if (!SeedRun.sparse) [terrain addObject:[chain stringByAppendingPathComponent:@"density.vdb"]];
         args = terrain;
     } else if (_step <= 7) {
         NSArray *stages =

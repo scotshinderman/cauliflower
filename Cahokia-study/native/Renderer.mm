@@ -1,8 +1,10 @@
+#include "Sparse.hpp"
 #include "Cloud.hpp"
 #include "LightingSettings.h"
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <cmath>
+#include <cstring>
 #include <cstdlib>
 #include <fstream>
 #include <simd/simd.h>
@@ -54,6 +56,9 @@ struct Renderer::Impl {
     id<MTLBuffer> pixels;
     Pipeline light, orbit, extended, flow, warp, shoulder;
     Texture rest, target, field;
+    id<MTLBuffer> pages;
+    id<MTLLibrary> sparseLibrary;
+    Pipeline sparseLight, sparseOrbit;
     Grid grid;
     std::string shaderDir;
 
@@ -64,15 +69,7 @@ struct Renderer::Impl {
         queue = [device newCommandQueue];
         check(queue != nil);
         auto lib = [device newDefaultLibrary];
-        if (lib) {
-            light = pipeline(lib, @"render", false);
-            orbit = pipeline(lib, @"orbitRender", false);
-            extended = pipeline(lib, @"render", true);
-            flow = pipeline(lib, @"flow");
-            shoulder = pipeline(lib, @"shoulderFlow");
-            warp = pipeline(lib, @"warp");
-        } else {
-
+        if (!lib) {
             // CLI and Makefile builds compile the bundled sources at runtime.
             auto text = lightingSource(dir) + "\n" + read(dir + "/Motion.metal");
             NSError *error = nil;
@@ -80,13 +77,13 @@ struct Renderer::Impl {
                                        options:nil
                                          error:&error];
             check(lib != nil, error);
-            light = pipeline(lib, @"render", false);
-            orbit = pipeline(lib, @"orbitRender", false);
-            extended = pipeline(lib, @"render", true);
-            flow = pipeline(lib, @"flow");
-            shoulder = pipeline(lib, @"shoulderFlow");
-            warp = pipeline(lib, @"warp");
         }
+        light = pipeline(lib, @"render", false);
+        orbit = pipeline(lib, @"orbitRender", false);
+        extended = pipeline(lib, @"render", true);
+        flow = pipeline(lib, @"flow");
+        shoulder = pipeline(lib, @"shoulderFlow");
+        warp = pipeline(lib, @"warp");
     }
 
     Pipeline pipeline(id<MTLLibrary> lib, NSString *name) {
@@ -122,6 +119,7 @@ struct Renderer::Impl {
         return result;
     }
     void reset() {
+        pages = nil;
         rest = nil;
         target = nil;
         field = nil;
@@ -131,7 +129,7 @@ struct Renderer::Impl {
         auto g = v.grid;
         if (g.count() != v.density.size())
             throw std::runtime_error("Grid length mismatch");
-        if (!rest || grid.nx != g.nx || grid.ny != g.ny || grid.nz != g.nz) {
+        if (pages || !rest || grid.nx != g.nx || grid.ny != g.ny || grid.nz != g.nz) {
             reset();
             rest = texture(g.nx, g.ny, g.nz);
         }
@@ -155,6 +153,8 @@ struct Renderer::Impl {
         auto cmd = [queue commandBuffer];
         auto enc = [cmd computeCommandEncoder];
         check(enc != nil);
+        // The inverse field stores world displacements. Warp converts
+        // them to texels using this grid's spacing for either animation.
         simd_float2 params = {hero ? time : frame / 144.f, float(grid.spacing)};
         [enc setComputePipelineState:(hero ? shoulder : flow)];
         [enc setTexture:field atIndex:0];
@@ -164,8 +164,11 @@ struct Renderer::Impl {
         [enc setTexture:rest atIndex:0];
         [enc setTexture:field atIndex:1];
         [enc setTexture:target atIndex:2];
-        float growth = hero && buds ? time : 0;
-        [enc setBytes:&growth length:sizeof growth atIndex:0];
+        // The original shoulder shot used half the computed displacement.
+        // Keep that amplitude independent of grid width and sampling scale.
+        const float amplitude = hero ? .5f : 1.f;
+        simd_float2 warpParams = {hero && buds ? time : 0.f, float(grid.spacing) / amplitude};
+        [enc setBytes:&warpParams length:sizeof(warpParams) atIndex:0];
         [enc dispatchThreads:extent(target) threadsPerThreadgroup:MTLSizeMake(8, 4, 4)];
         submit(cmd, enc);
         return target;
@@ -183,6 +186,7 @@ struct Renderer::Impl {
             target = nil;
             field = nil;
         }
+        if (moving && pages) throw std::runtime_error("Motion requires dense input");
         Texture density = moving ? deform(view.frame, view.shoulder, view.buds) : rest;
         unsigned height = view.transport == 4 ? view.width * 180 / 333
                                               : view.width * (view.frame < 0 ? 5 : 6.25) / 8;
@@ -223,9 +227,11 @@ struct Renderer::Impl {
                 auto cmd = [queue commandBuffer];
                 auto enc = [cmd computeCommandEncoder];
                 check(enc != nil);
-                [enc setComputePipelineState:(view.frame >= 0                          ? extended
-                                              : settings.steps.w > 0 && view.slice < 0 ? orbit
-                                                                                       : light)];
+                bool rotated = settings.steps.w > 0 && view.slice < 0;
+                Pipeline pipe = pages ? (rotated ? sparseOrbit : sparseLight)
+                                      : (view.frame >= 0 ? extended : rotated ? orbit : light);
+                [enc setComputePipelineState:pipe];
+                if (pages) [enc setBuffer:pages offset:0 atIndex:4];
                 [enc setTexture:density atIndex:0];
                 [enc setBuffer:pixels offset:0 atIndex:0];
                 [enc setBytes:&settings length:sizeof(settings) atIndex:1];
@@ -251,8 +257,24 @@ void Renderer::reset() { impl->reset(); }
 Image Renderer::draw(View v) { return impl->draw(v); }
 // Compile the offline kernels separately so the live preview stays small.
 Image Renderer::studioPath(const std::string &dir, unsigned samples,
-                           std::function<void(unsigned, const Image &)> progress, bool ground) {
-    return walk(dir, {}, samples, progress, ground, false);
+                           std::function<void(unsigned, const Image &)> progress, bool ground,
+                           unsigned firstSample, std::function<bool()> cancelled) {
+    View view;
+    view.cancelled = std::move(cancelled);
+    return walk(dir, view, samples, progress, ground, false, firstSample);
+}
+
+void Renderer::bindSparse(const SparseBinding &b) {
+    auto &r=*impl;
+    if (r.sparseLibrary != b.library) {
+        r.sparseLight=r.pipeline(b.library, @"render");
+        r.sparseOrbit=r.pipeline(b.library, @"orbitRender");
+        r.sparseLibrary=b.library;
+    }
+    r.reset();
+    r.pages=b.pages;
+    r.rest=b.atlas;
+    r.grid={864,540,544,.48f};
 }
 
 Image Renderer::trace(View view, std::function<void(unsigned, const Image &)> progress) {
@@ -262,7 +284,8 @@ Image Renderer::trace(View view, std::function<void(unsigned, const Image &)> pr
 }
 
 Image Renderer::walk(const std::string &dir, View view, unsigned samples,
-                     std::function<void(unsigned, const Image &)> progress, bool ground, bool viewer) {
+                     std::function<void(unsigned, const Image &)> progress, bool ground, bool viewer,
+                     unsigned firstSample) {
     auto &r = *impl;
     Image fill{};
     if (viewer) {
@@ -273,7 +296,7 @@ Image Renderer::walk(const std::string &dir, View view, unsigned samples,
     auto tex = r.rest;
     if (!tex || !samples)
         throw std::runtime_error("Missing grid or samples");
-    auto lib = [r.device newDefaultLibrary];
+    auto lib = r.pages ? r.sparseLibrary : [r.device newDefaultLibrary];
     if (!lib) {
         auto source = lightingSource(dir);
         NSError *err = nil;
@@ -284,8 +307,9 @@ Image Renderer::walk(const std::string &dir, View view, unsigned samples,
     auto build = r.pipeline(lib, @"brickMax");
     auto start = r.pipeline(lib, @"startWalk");
     auto advance = r.pipeline(lib, @"advanceWalk");
-    auto major = r.texture(unsigned((tex.width+7)/8), unsigned((tex.height+7)/8),
-                           unsigned((tex.depth+7)/8));
+    // Physical crop dimensions are independent of atlas packing.
+    unsigned nx=r.grid.nx, ny=r.grid.ny, nz=r.grid.nz;
+    auto major = r.texture((nx+7)/8,(ny+7)/8,(nz+7)/8);
     auto dispatch = [&](Pipeline pipe, MTLSize size, MTLSize group, auto bind) {
         @autoreleasepool {
             auto cmd = [r.queue commandBuffer];
@@ -296,8 +320,17 @@ Image Renderer::walk(const std::string &dir, View view, unsigned samples,
             submit(cmd, enc);
         }
     };
+    Texture boundsInput=tex;
+    if (r.pages) {
+        boundsInput=r.texture((nx+7)/8,(ny+7)/8,(nz+7)/8);
+        dispatch(r.pipeline(lib, @"blockPeaks"),extent(major),MTLSizeMake(4,4,4),[&](auto enc) {
+            [enc setTexture:tex atIndex:0];
+            [enc setTexture:boundsInput atIndex:1];
+            [enc setBuffer:r.pages offset:0 atIndex:7];
+        });
+    }
     dispatch(build, extent(major), MTLSizeMake(4, 4, 4), [&](auto enc) {
-        [enc setTexture:tex atIndex:0];
+        [enc setTexture:boundsInput atIndex:0];
         [enc setTexture:major atIndex:1];
     });
     const unsigned width = viewer ? view.width : 333, height = viewer ? width*5/8 : 180;
@@ -316,17 +349,21 @@ Image Renderer::walk(const std::string &dir, View view, unsigned samples,
         simd_float4 right, up, eye;
         unsigned sampling;
     } c{};
-    // A/B controls apply to both the viewer and headless studio renderer.
-    // Use fractional shadows by default. Sun guidance remains opt-in
-    // because this proposal raised variance slightly on seed 999.
-    c.sampling = 2;
-    if (const char *mode = std::getenv("CAHOKIA_SAMPLING")) {
-        if (std::string(mode) == "classic") c.sampling = 0;
-        else if (std::string(mode) == "guide") c.sampling = 1;
-        else if (std::string(mode) == "both") c.sampling = 3;
-        else if (std::string(mode) == "short") c.sampling = 6;
-    }
-    c.span = {float(tex.width),float(tex.height),float(tex.depth),float(r.grid.spacing*1.62)};
+    // Classic free flights and binary shadow tracking are the default.
+    const char *env = std::getenv("CAHOKIA_SAMPLING");
+    std::string mode = env ? env : "classic";
+    if (mode == "guide") c.sampling = 1;
+    else if (mode == "ratio") c.sampling = 2;
+    else if (mode == "both") c.sampling = 3;
+    else if (mode == "short") c.sampling = 6;
+    const bool spatial = mode == "spatial";
+    struct Record { unsigned key; float prefix; };
+    struct Bin { double sum = 0; unsigned count = 0; };
+    size_t bins = spatial ? 24*((size_t(nx)+47)/48)*((size_t(ny)+47)/48)*((size_t(nz)+47)/48) : 0;
+    std::vector<Bin> training(bins);
+    auto records = spatial ? buffer(4*N*batch*sizeof(Record)) : count;
+    auto guide = spatial ? buffer(bins*sizeof(float)) : count;
+    c.span = {float(size_t(nx)),float(size_t(ny)),float(size_t(nz)),float(r.grid.spacing*1.62)};
     c.width = width;
     c.height = height;
     c.viewer = viewer;
@@ -341,7 +378,11 @@ Image Renderer::walk(const std::string &dir, View view, unsigned samples,
     image.pixels.resize(N);
     std::vector<simd_double4> sum(N, simd_double4{});
     for (unsigned j = 0; j < samples; j += batch) {
-        c.first = j;
+        if (spatial) {
+            c.sampling = j < 8 ? 8u : 16u;
+            if (j < 8) std::memset(records.contents, 0, records.length);
+        }
+        c.first = firstSample + j;
         c.count = N * std::min(batch, samples - j);
         dispatch(start, MTLSizeMake(c.count, 1, 1), MTLSizeMake(128, 1, 1), [&](auto enc) {
             [enc setBuffer:a offset:0 atIndex:0];
@@ -354,12 +395,15 @@ Image Renderer::walk(const std::string &dir, View view, unsigned samples,
             *(unsigned *)count.contents = 0;
             dispatch(advance, MTLSizeMake(live, 1, 1), MTLSizeMake(128, 1, 1), [&](auto enc) {
                 [enc setTexture:tex atIndex:0];
+                if (r.pages) [enc setBuffer:r.pages offset:0 atIndex:7];
                 [enc setTexture:major atIndex:1];
                 [enc setBuffer:a offset:0 atIndex:0];
                 [enc setBuffer:b offset:0 atIndex:1];
                 [enc setBuffer:count offset:0 atIndex:2];
                 [enc setBuffer:results offset:0 atIndex:3];
                 [enc setBytes:&c length:sizeof(c) atIndex:4];
+                [enc setBuffer:records offset:0 atIndex:5];
+                [enc setBuffer:guide offset:0 atIndex:6];
             });
             live = *(unsigned *)count.contents;
             auto tmp = a;
@@ -367,6 +411,33 @@ Image Renderer::walk(const std::string &dir, View view, unsigned samples,
             b = tmp;
         }
         auto data = (simd_float4 *)results.contents;
+        if (spatial && j < 8) {
+            // Pilot paths contribute to the image too. Freeze the map before
+            // guiding subsequent batches. No training crosses render calls.
+            auto samplesByPath = static_cast<const Record *>(records.contents);
+            for (unsigned i = 0; i < 4*c.count; ++i) {
+                auto r = samplesByPath[i];
+                if (!r.key) continue;
+                auto &bin = training.at(r.key-1);
+                bin.sum += std::clamp(data[i/4].x-r.prefix, 0.f, 4.f);
+                ++bin.count;
+            }
+            if (j + batch >= 8) {
+                auto scores = static_cast<float *>(guide.contents);
+                for (size_t k = 0; k < bins; k += 24) {
+                    double total = 0, votes = 0;
+                    for (size_t h=k; h<k+24; ++h) {
+                        total += training[h].sum;
+                        votes += training[h].count;
+                    }
+                    // Shrink sparse bins toward their cell mean. Clipping
+                    // training outliers never clips the rendered radiance.
+                    double prior = (total + .3)/(votes + 1);
+                    for (size_t h=k; h<k+24; ++h)
+                        scores[h] = std::sqrt((training[h].sum + 16*prior)/(training[h].count + 16));
+                }
+            }
+        }
         for (unsigned i = 0; i < c.count; i++)
             for (int k = 0; k < 4; k++)
                 sum[i % N][k] += data[i][k];

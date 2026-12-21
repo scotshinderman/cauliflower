@@ -10,6 +10,10 @@ struct TraceConfig {
     uint sampling;
 };
 constant uint guideSun = 1u, ratioShadow = 2u, shortShadow = 4u;
+constant uint learnSpatial = 8u, useSpatial = 16u;
+// One record for each of the first four continuation directions.
+// Key zero means the path never reached this volume collision.
+struct GuideSample { uint key; float prefix; };
 struct Walk {
     float3 p, d, shadow;
     float sun, pending, weight;
@@ -36,10 +40,34 @@ float3 scatterHG(float3 d, thread uint &rng) {
     float3 u = normalize(cross(d, abs(d.y) < .9f ? float3(0, 1, 0) : float3(1, 0, 0)));
     return normalize(mu * d + sqrt(1 - mu * mu) * (cos(theta) * u + sin(theta) * cross(d, u)));
 }
+// A coarse directional histogram per 48-voxel cell. Each octant has
+// three equal-area sectors, distinguished by the dominant axis.
+uint spatialBin(float3 p, float3 d, float3 span) {
+    uint3 cell = uint3(p) / 48u, dims = (uint3(span)+47u)/48u;
+    uint index = (cell.z*dims.y + cell.y)*dims.x + cell.x;
+    float3 a = abs(d);
+    uint axis = a.x >= max(a.y,a.z) ? 0u : (a.y >= a.z ? 1u : 2u);
+    uint octant = uint(d.x > 0) + 2u*uint(d.y > 0) + 4u*uint(d.z > 0);
+    return 24u*index + 3u*octant + axis;
+}
+
+// Resample two physical HG candidates using the learned return. Given
+// both candidates, selecting i with probability p_i and weighting by
+// 1/(2*p_i) preserves the mean of the two physical samples exactly.
+float3 spatialScatter(thread Walk &w, float3 span, device const float *guide) {
+    float3 a = scatterHG(w.d,w.rng);
+    float3 b = scatterHG(w.d,w.rng);
+    float x = guide[spatialBin(w.p,a,span)], y = guide[spatialBin(w.p,b,span)];
+    float prob = clamp(x/(x+y), .35f, .65f);
+    bool first = uniform01(w.rng) < prob;
+    w.weight *= .5f/(first ? prob : 1-prob);
+    return first ? a : b;
+}
+
 // At early collisions, mix the physical HG lobe with an HG lobe about
 // the sun. Probe the local sunward optical depth to avoid guiding inside
 // opaque cores. These probes affect only the proposal, never the lighting.
-float3 guidedScatter(texture3d<float> density, constant TraceConfig &c,
+float3 guidedScatter(PreviewDensity density, constant TraceConfig &c,
                      float3 sun, thread Walk &w) {
     float3 d = w.d;
     if (!(c.sampling & guideSun) || w.order > 5)
@@ -61,6 +89,33 @@ float3 guidedScatter(texture3d<float> density, constant TraceConfig &c,
 }
 // Each 8^3 brick includes the neighboring bricks and one sample of
 // interpolation support. Its bound holds for a flight of up to 8 voxels.
+#ifdef CAHOKIA_SPARSE
+// The camera crop starts on block boundaries. Reduce the 512 true samples
+// per brick, then cover the dense tracer's [-9,+16] support conservatively.
+kernel void blockPeaks(texture3d<float, access::read> atlas [[texture(0)]],
+                       texture3d<float, access::write> peaks [[texture(1)]],
+                       device const int *pages [[buffer(7)]], uint3 b [[thread_position_in_grid]]) {
+    int id=pages[pageIndex(int3(b)+int3(10,1,14))]-1;
+    float m=0;
+    if(id>=0) {
+        uint3 base=atlasBase(id);
+        for(uint j=0;j<512;++j)
+            m=max(m,atlas.read(base+uint3(j/64,(j/8)%8,j%8)).x);
+    }
+    peaks.write(float4(m),b);
+}
+kernel void brickMax(texture3d<float,access::read> peaks [[texture(0)]],
+                     texture3d<float,access::write> major [[texture(1)]],
+                     uint3 b [[thread_position_in_grid]]) {
+    int3 lo=max(int3(b)-2,0), hi=min(int3(b)+3,int3(108,68,68));
+    float m=0;
+    for(int z=lo.z;z<hi.z;++z)
+        for(int y=lo.y;y<hi.y;++y)
+            for(int x=lo.x;x<hi.x;++x)
+                m=max(m,peaks.read(uint3(x,y,z)).x);
+    major.write(float4(m),b);
+}
+#else
 kernel void brickMax(texture3d<float, access::read> density [[texture(0)]],
                      texture3d<float, access::write> major [[texture(1)]],
                      uint3 b [[thread_position_in_grid]]) {
@@ -73,6 +128,7 @@ kernel void brickMax(texture3d<float, access::read> density [[texture(0)]],
                 m = max(m, density.read(uint3(x, y, z)).x);
     major.write(float4(m), b);
 }
+#endif
 kernel void startWalk(device Walk *paths [[buffer(0)]], constant TraceConfig &c [[buffer(1)]],
                       uint i [[thread_position_in_grid]]) {
     Walk w = {};
@@ -98,12 +154,22 @@ kernel void startWalk(device Walk *paths [[buffer(0)]], constant TraceConfig &c 
     paths[i] = w;
 }
 bool outside(float3 p, float3 n) { return any(p < 0) || any(p >= n); }
-kernel void advanceWalk(texture3d<float> density [[texture(0)]],
+kernel void advanceWalk(
+#ifdef CAHOKIA_SPARSE
+                        texture3d<float> atlas [[texture(0)]], device const int *pages [[buffer(7)]],
+#else
+                        texture3d<float> density [[texture(0)]],
+#endif
                         texture3d<float, access::read> major [[texture(1)]],
                         device const Walk *input [[buffer(0)]], device Walk *output [[buffer(1)]],
                         device atomic_uint *counter [[buffer(2)]],
                         device float4 *result [[buffer(3)]], constant TraceConfig &c [[buffer(4)]],
+                        device GuideSample *records [[buffer(5)]],
+                        device const float *guide [[buffer(6)]],
                         uint i [[thread_position_in_grid]]) {
+#ifdef CAHOKIA_SPARSE
+    PreviewDensity density={atlas,pages};
+#endif
     Walk w = input[i];
     float3 n = c.span.xyz;
     float3 sun = c.viewer ? normalize(float3(-.49,.86,-.04)) : studioSun();
@@ -148,6 +214,13 @@ kernel void advanceWalk(texture3d<float> density [[texture(0)]],
             result[w.pixel] = float4(w.sun * E + w.weight * sky, w.indirect);
             return;
         }
+        // After resolving the shadow, exclude all light already collected.
+        // In training mode shadowHits is a one-step flag, also across compaction.
+        if ((c.sampling & learnSpatial) && !shadow && w.shadowHits) {
+            uint slot = w.pixel*4u + w.order-1u;
+            records[slot] = GuideSample{1u + spatialBin(p,d,n), w.sun*E.x};
+            w.shadowHits = 0;
+        }
         float bound = major.read(uint3(p) / 8).x;
         float step = bound > 0 ? -log(uniform01(w.rng)) / (c.span.w * bound) : 9.f;
         p += min(step, 8.f) * d;
@@ -178,7 +251,11 @@ kernel void advanceWalk(texture3d<float> density [[texture(0)]],
                 w.shadow = p;
                 w.shadowHits = 0;
                 w.pending = w.weight * phase(dot(d, sun), .877f);
-                w.d = guidedScatter(density, c, sun, w);
+                if ((c.sampling & learnSpatial) && w.order <= 4) w.shadowHits = 1;
+                if ((c.sampling & useSpatial) && w.order <= 4)
+                    w.d = spatialScatter(w,n,guide);
+                else
+                    w.d = guidedScatter(density, c, sun, w);
             }
         }
     }

@@ -2,7 +2,11 @@
 
 [Viewer](README.md) · [Build and capture](BUILD.md) · [HIP inventory](../Houdini.md)
 
-The graph displays frame-one results. [SeedRun.mm](SeedRun.mm) launches the bundled native tools when Generate requests an uncached seed. [Network.mm](Network.mm) maps node names to files and handles selection. [Billowy.json](Billowy.json) records wiring and parameters. Selecting a node reads its saved data without cooking the graph.
+The graph displays frame-one results. [SeedRun.mm](SeedRun.mm) launches the bundled native tools when Generate requests an uncached seed. [Network.mm](Network.mm) maps graph selections to logical stage names. [Billowy.json](Billowy.json) records wiring and parameters.
+
+In the graph viewer the native volume paths below identify GPU snapshots. Only the VDB backends write these files. [Sparse.mm](Sparse.mm) evaluates as far as the requested stage group and keeps compact snapshots for the active recipe. Rasterization and the base clip run together. The base split, wind, transport and composite share a pass group. Returning to a generated stage binds its existing atlas. The final sharpening step releases the construction buffers.
+
+[Lighting.metal](Lighting.metal) and [Scatter.metal](Scatter.metal) use the same page table, voxel coordinates and filtered sampler. For path tracing the Metal kernels reduce each 8³ tile to its maximum density and bound the neighboring tiles for a flight of up to eight voxels. No dense density copy or CPU readback is needed. The VDB node descriptions below document the reference implementation. GPU distance reconstruction uses the iterative solver in [Sparse.metal](Sparse.metal).
 
 ## Point source and handoff
 
@@ -25,7 +29,7 @@ The default path uses [ShapeNative.hpp](ShapeNative.hpp) for the editable guides
 
 ## Density and billows
 
-For native runs, replace the leading Billowy directory below with `Billowy/native/<seed>/Billowy`. The previous comparison lives under `Billowy/seeded/<seed>/Billowy` from billowy2 onward.
+For native runs, replace the leading Billowy directory below with `Billowy/native/<key>/Billowy`. The previous comparison lives under `Billowy/seeded/<seed>/Billowy` from billowy2 onward.
 
 Each row reads scalar density and writes a new density grid on the same transform under `Billowy/corrected-chain/chain`.
 
@@ -36,7 +40,7 @@ Each row reads scalar density and writes a new density grid on the same transfor
 | cloudbillowynoise3 | billowy2 → billowy3 | Add finer detail in one pass using warped noise and approximate cellular erosion. |
 | cloudadjustdensityprofile3 | billowy3 → profile3 | Restore the 0.5 interior while retaining the displaced outer fog. |
 
-[Flow.hpp](Flow.hpp) offsets the coarse pass’s sampling coordinates. [Warp.hpp](Warp.hpp) accumulates eight octaves of [4D noise](XNoise4.hpp) and bends the next sample with the gradient. [BillowyNoise.hpp](BillowyNoise.hpp) converts the noise to a scalar offset. The fine pass skips flow. The calibrated tables are reusable across positions and come from the local Houdini installation.
+[Flow.hpp](Flow.hpp) offsets the coarse pass’s sampling coordinates. [Warp.hpp](Warp.hpp) accumulates eight octaves of [4D noise](XNoise4.hpp) and bends the next sample with the gradient. [BillowyNoise.hpp](BillowyNoise.hpp) converts the noise to a scalar offset. The fine pass skips flow. Native generation uses the seed tables above. Only the optional calibrated comparison uses tables exported from Houdini.
 
 ## Splitting and rejoining the cloud
 

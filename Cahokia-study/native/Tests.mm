@@ -26,6 +26,18 @@ int main(int argc, char **argv) {
         require(original[1] == 255 && original[2] == 255 && soft[0] == original[0]);
         require(soft[1] < soft[2] && soft[2] < 255 && dark[0] < original[0]);
         require(highlights.rgb() == original);
+        Image ramp{2,1,{{.02f,.18f,.36f,1.f},{.6f,1.f,2.f,1.f}}};
+        auto ungraded = ramp.displayRgb(0,0);
+        require(ungraded == ramp.rgb());
+        auto previous = ungraded;
+        for (float f : {.25f,.5f,.75f,1.f}) {
+            auto graded = ramp.displayRgb(0,f);
+            require(graded[0] == ungraded[0]);
+            for (size_t i=1; i<graded.size(); ++i) require(graded[i] < previous[i]);
+            previous = graded;
+        }
+        require(previous[3] < previous[4] && previous[4] < previous[5]);
+        require(ramp.displayRgb(0,0) == ungraded);
         Renderer gpu(CAHOKIA_DIR);
         Grid g{32, 20, 16, .5};
         for (float d : {0.f, .15f}) {
@@ -39,14 +51,22 @@ int main(int argc, char **argv) {
         // through the same renderer used by the interactive viewer.
         View v{48};
         v.samples = 16;
-        for (auto mode : {"classic", "ratio", "short", "guide", "both"}) {
-            setenv("CAHOKIA_SAMPLING", mode, 1);
-            auto traced = gpu.trace(v, [](unsigned, const Image &) {});
+        Image pilot{}, baseline{};
+        for (std::string mode : {"classic", "ratio", "short", "guide", "both", "spatial"}) {
+            setenv("CAHOKIA_SAMPLING", mode.c_str(), 1);
+            auto traced = gpu.trace(v, [&](unsigned n, const Image &img) {
+                if (n != 8) return;
+                if (mode == "classic") pilot = img;
+                if (mode == "spatial") require(img.pixels == pilot.pixels);
+            });
+            if (mode == "classic") baseline = traced;
+            if (mode == "spatial") require(traced.pixels != baseline.pixels);
             require(traced.pixels.size() == 48*30);
             for (const auto& px : traced.pixels)
                 for (auto value : px) require(std::isfinite(value) && value >= 0);
         }
         unsetenv("CAHOKIA_SAMPLING");
+        require(gpu.trace(v, [](unsigned, const Image &) {}).pixels == baseline.pixels);
         gpu.reset();
         require(!gpu.allocatedBytes());
         if (argc > 1) {

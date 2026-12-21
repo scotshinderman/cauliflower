@@ -1,6 +1,14 @@
 # Cloud tools on Metal
 
-For the procedural cloud, start with the [Cahokia graph viewer](Cahokia-study/native/README.md) and [build instructions](Cahokia-study/native/BUILD.md). The atmospheric solver below builds separately.
+## Procedural clouds
+
+Start with the [Cahokia graph viewer and pipeline](Cahokia-study/native/README.md). The native chain generates HERO_CLOUD from seeded points, shapes the volume with billows and wisps, and renders it with Metal. Build from this directory using the [native workflow](Cahokia-study/native/BUILD.md#native-workflow). The `cahokia_native` target includes the app and headless tools.
+
+* [Render a VDB and compare sampling modes](Cahokia-study/native/BUILD.md#render-a-volume)
+* [Reproduce the two seed 999 shoulder animations](Cahokia-study/native/BUILD.md#animate-the-shoulder)
+* [Optional Disney and Houdini reference workflows](Cahokia-study/README.md)
+
+The atmospheric models below run independently of the procedural graph.
 
 ## RF01 and BOMEX
 
@@ -12,7 +20,7 @@ Use macOS with a Metal GPU, Xcode command line tools, CMake 3.20 or later and Py
 
 ```sh
 b=/var/tmp/cloudsim-$(id -u)/weno
-cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B "$b" -DCAHOKIA=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build "$b" -j 3
 ctest --test-dir "$b" --output-on-failure
 open "$b/scenes/rf01/RF01.app"

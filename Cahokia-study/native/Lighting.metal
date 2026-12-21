@@ -1,7 +1,14 @@
+#ifndef CAHOKIA_SPARSE
 #include "LightingSettings.h"
+#endif
 #include <metal_stdlib>
 using namespace metal;
+#ifdef CAHOKIA_SPARSE
+constant bool extendedSky = false;
+#else
+typedef texture3d<float> PreviewDensity;
 constant bool extendedSky [[function_constant(0)]];
+#endif
 constexpr sampler linearVolume(coord::normalized, address::clamp_to_edge, filter::linear);
 
 // Ray-box entry and exit in world units, relative to the lower grid corner.
@@ -22,7 +29,7 @@ float phase(float mu, float g) {
     return (1 - g * g) / (4 * M_PI_F * pow(1 + g * g - 2 * g * mu, 1.5f));
 }
 // Optical depth uses the same 1.62 extinction scale as the primary ray.
-float sunDepth(texture3d<float> density, float3 p, float3 span, float3 sun, float step) {
+float sunDepth(PreviewDensity density, float3 p, float3 span, float3 sun, float step) {
     float end = interval(p, sun, span).y, tau = 0;
     for (float l = 0; l < end && tau < 440; l += step) {
         float dl = min(step, end - l);
@@ -31,7 +38,7 @@ float sunDepth(texture3d<float> density, float3 p, float3 span, float3 sun, floa
     return tau;
 }
 
-float4 march(texture3d<float> density, float3 o, float3 d, float3 sun, constant Settings &s,
+float4 march(PreviewDensity density, float3 o, float3 d, float3 sun, constant Settings &s,
              float screenY, bool orbit) {
     bool studio = s.corner.w == 4;
     float3 span = s.span.xyz;
@@ -102,9 +109,18 @@ void studioRay(float2 xy, float3 span, thread float3 &o, thread float3 &d) {
     d = float3(-d.z, d.y, d.x);
 }
 
-kernel void render(texture3d<float> density [[texture(0)]], device float4 *pixels [[buffer(0)]],
+kernel void render(
+#ifdef CAHOKIA_SPARSE
+                   texture3d<float> atlas [[texture(0)]], device const int *pages [[buffer(4)]],
+#else
+                   texture3d<float> density [[texture(0)]],
+#endif
+                   device float4 *pixels [[buffer(0)]],
                    constant Settings &s [[buffer(1)]], constant uint2 &size [[buffer(2)]],
                    constant uint &xOffset [[buffer(3)]], uint2 id [[thread_position_in_grid]]) {
+#ifdef CAHOKIA_SPARSE
+    PreviewDensity density={atlas,pages};
+#endif
     id.x += xOffset;
     if (any(id >= size))
         return;
@@ -126,10 +142,18 @@ kernel void render(texture3d<float> density [[texture(0)]], device float4 *pixel
 }
 
 // Keep fixed-view ray directions compile-time constant for reproducible previews.
-kernel void orbitRender(texture3d<float> density [[texture(0)]],
+kernel void orbitRender(
+#ifdef CAHOKIA_SPARSE
+                        texture3d<float> atlas [[texture(0)]], device const int *pages [[buffer(4)]],
+#else
+                        texture3d<float> density [[texture(0)]],
+#endif
                         device float4 *pixels [[buffer(0)]], constant Settings &s [[buffer(1)]],
                         constant uint2 &size [[buffer(2)]], constant uint &xOffset [[buffer(3)]],
                         uint2 id [[thread_position_in_grid]]) {
+#ifdef CAHOKIA_SPARSE
+    PreviewDensity density={atlas,pages};
+#endif
     id.x += xOffset;
     if (any(id >= size))
         return;

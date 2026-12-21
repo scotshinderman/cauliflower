@@ -2,6 +2,7 @@
 
 // One frame-one Basic Billowy cook at a time. All callbacks run on the main queue.
 @interface SeedRun : NSObject
++ (BOOL)sparse;
 + (NSString *)study;
 + (NSString *)rootForSeed:(NSString *)seed;
 + (BOOL)ready:(NSString *)seed;

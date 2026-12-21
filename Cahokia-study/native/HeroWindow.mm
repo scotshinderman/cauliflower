@@ -1,5 +1,8 @@
 #import "HeroWindow.hpp"
 #include "HeroVolume.hpp"
+#ifdef CAHOKIA_GRAPH_SPARSE
+#include "Sparse.hpp"
+#endif
 #import "SeedRun.hpp"
 #include <algorithm>
 #include <atomic>
@@ -64,6 +67,11 @@
     NSTextField *_status;
     dispatch_queue_t _queue;
     std::unique_ptr<cloud::Renderer> _gpu;
+#ifdef CAHOKIA_GRAPH_SPARSE
+    // Both panes have the same serial worker. A point selection may release
+    // a renderer without invalidating its recipe's stage cache.
+    std::shared_ptr<cloud::SparseCache> _graph;
+#endif
     std::atomic_uint64_t _ticket;
     cloud::View _view;
     BOOL _testing;
@@ -79,6 +87,9 @@
     if (!(self = [super init]))
         return nil;
     _queue = queue;
+#ifdef CAHOKIA_GRAPH_SPARSE
+    _graph=std::make_shared<cloud::SparseCache>();
+#endif
     _status = status;
     _testing = testing;
     _canvas = [HeroCanvas new];
@@ -118,7 +129,7 @@
     [box addSubview:_samples];
     return box;
 }
-- (void)showTone:(NSButton *)sender {
+- (void)prepareToneControls {
     if (!_tonePanel) {
         _tonePanel = [NSPopover new];
         _tonePanel.behavior = NSPopoverBehaviorTransient;
@@ -134,6 +145,7 @@
         _filmic.frame = NSMakeRect(16,58,240,22);
         _exposure.continuous = _filmic.continuous = YES;
         _exposure.accessibilityLabel = @"Exposure in stops";
+        _filmic.toolTip = @"Compress tones above middle gray and recover bright cloud detail.";
         _filmic.accessibilityLabel = @"Filmic highlight compression";
         auto reset = [NSButton buttonWithTitle:@"Reset display" target:self action:@selector(resetTone:)];
         reset.frame = NSMakeRect(126,12,132,30);
@@ -142,6 +154,9 @@
         _tonePanel.contentViewController = controller;
         [self toneChanged:nil];
     }
+}
+- (void)showTone:(NSButton *)sender {
+    [self prepareToneControls];
     [_tonePanel showRelativeToRect:sender.bounds ofView:sender preferredEdge:NSRectEdgeMinY];
 }
 - (void)resetTone:(id)sender {
@@ -152,7 +167,7 @@
     if (!_linear) return nil;
     const auto &img = *_linear;
     bool slice = _view.slice >= 0;
-    auto rgb = img.rgb(slice ? 0 : _ev, slice ? 0 : _amount);
+    auto rgb = img.displayRgb(slice ? 0 : _ev, slice ? 0 : _amount);
     auto rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
         pixelsWide:img.width pixelsHigh:img.height bitsPerSample:8 samplesPerPixel:3
         hasAlpha:NO isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
@@ -176,6 +191,12 @@
     [self applyExposure:ev filmic:amount];
     [_follower applyExposure:ev filmic:amount];
 }
+// Drive the actual slider action in the offscreen viewer regression test.
+- (void)testFilmic:(float)value {
+    [self prepareToneControls];
+    _filmic.floatValue = value;
+    [_filmic sendAction:_filmic.action to:_filmic.target];
+}
 - (void)setTraceSamples:(unsigned)samples {
     _trace.state = samples ? NSControlStateValueOn : NSControlStateValueOff;
     if (samples) [_samples selectItemWithTag:samples];
@@ -189,6 +210,9 @@
 }
 - (void)linkCameraTo:(HeroPreview *)follower {
     _follower = follower;
+#ifdef CAHOKIA_GRAPH_SPARSE
+    follower->_graph=_graph;
+#endif
     // Input on either pane goes through one camera to avoid accumulated drift.
     __weak HeroPreview *leader = self;
     __weak HeroPreview *weak = follower;
@@ -252,6 +276,12 @@
     _view.zoom = std::clamp(float(_view.zoom * factor), .3f, 8.f);
     [self redraw];
 }
+- (void)purgeStages {
+#ifdef CAHOKIA_GRAPH_SPARSE
+    // The active renderer retains its bound texture across a pressure purge.
+    dispatch_async(_queue, ^{ self->_graph->current.reset(); });
+#endif
+}
 - (void)stop {
     _path = nil;
     ++_ticket;
@@ -299,9 +329,20 @@
                       NSBundle.mainBundle.resourcePath.fileSystemRepresentation);
               if (![path isEqual:self->_resident]) {
                   cloud::GridInfo info;
-                  auto volume = cloud::heroVolume(path.fileSystemRepresentation, &info);
                   self->_resident = nil;
-                  self->_gpu->upload(std::move(volume));
+#ifdef CAHOKIA_GRAPH_SPARSE
+                  if (SeedRun.sparse && ([path hasPrefix:[SeedRun.study stringByAppendingString:@"/sparse/"]] ||
+                                         [path hasPrefix:[SeedRun.study stringByAppendingString:@"/native/"]])) {
+                      auto stage=cloud::graphVolume(*self->_graph,path.fileSystemRepresentation,info,
+                          [self,token]{ return token!=self->_ticket; });
+                      if (!stage.atlas) return;
+                      self->_gpu->bindSparse(stage);
+                  } else
+#endif
+                  {
+                      auto volume = cloud::heroVolume(path.fileSystemRepresentation, &info);
+                      self->_gpu->upload(std::move(volume));
+                  }
                   auto rows = [NSMutableArray array];
                   for (auto &[key, value] : info)
                       [rows addObject:@[
@@ -440,7 +481,8 @@
 }
 - (void)showPath:(NSString *)path {
     if (!path) {
-        NSString *seed = _testing ? @"42" : SeedRun.defaultSeed;
+        NSString *testKey = NSProcessInfo.processInfo.environment[@"CAHOKIA_HERO_TEST_KEY"];
+        NSString *seed = _testing ? (testKey ?: @"42") : SeedRun.defaultSeed;
         NSString *root = [SeedRun ready:seed] ? [SeedRun rootForSeed:seed] : SeedRun.study;
         path = [root stringByAppendingPathComponent:@"hero/chain/HERO_CLOUD.vdb"];
     }
@@ -460,6 +502,7 @@
 }
 - (void)windowWillClose:(NSNotification *)n {
     [_preview stop];
+    [_preview purgeStages];
 }
 - (void)check:(NSBitmapImageRep *)rep {
     auto dir = [NSString stringWithUTF8String:getenv("CAHOKIA_HERO_TEST")];
@@ -471,9 +514,15 @@
     switch (_step++) {
     case 0: {
         // Tone changes reuse the completed frame and reset byte-for-byte.
-        [_preview applyExposure:-1 filmic:1];
+        for (int percent : {50, 100}) {
+            [_preview testFilmic:percent / 100.f];
+            NSBitmapImageRep *graded = (NSBitmapImageRep *)_preview.canvas.image.representations.firstObject;
+            auto filename = [NSString stringWithFormat:@"filmic-%d.png", percent];
+            if (![[graded representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+                    writeToFile:[dir stringByAppendingPathComponent:filename] atomically:YES]) exit(3);
+        }
         auto altered = _preview.canvas.image.TIFFRepresentation;
-        [_preview applyExposure:0 filmic:0];
+        [_preview resetTone:nil];
         if ([altered isEqual:_preview.canvas.image.TIFFRepresentation]) exit(4);
         ((HeroCanvas *)_preview.canvas).moveCamera(-.16, -.07, NO);
         break;

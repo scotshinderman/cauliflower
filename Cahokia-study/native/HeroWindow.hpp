@@ -19,6 +19,7 @@
 - (NSView *)traceControls;
 - (void)setTraceSamples:(unsigned)samples;
 - (void)stop;
+- (void)purgeStages;
 - (void)reset:(id)sender;
 - (void)moveX:(CGFloat)x y:(CGFloat)y pan:(BOOL)pan;
 - (void)zoom:(CGFloat)factor;

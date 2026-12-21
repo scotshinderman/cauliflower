@@ -101,12 +101,13 @@ float3 growShoulder(float3 p, float t) {
 
 kernel void warp(texture3d<float> rest [[texture(0)]], texture3d<half> field [[texture(1)]],
                  texture3d<float, access::write> target [[texture(2)]],
-                 constant float &growth [[buffer(0)]],
+                 constant float2 &params [[buffer(0)]],
                  uint3 id [[thread_position_in_grid]]) {
     constexpr sampler interp(coord::pixel, address::clamp_to_edge, filter::linear);
     constexpr sampler vacuum(coord::pixel, address::clamp_to_zero, filter::linear);
     float3 p = float3(id) + .5f;
     float3 delta = float3(field.sample(interp, p * .25f + .5f).xyz);
+    float growth = params.x, displacementScale = params.y;
     if (growth > 0) {
         // Convert the backtraced position to VDB coordinates before growth.
         float3 restP = (p + delta/.48f - float3(432.5,120.5,272.5))*.05f;
@@ -117,7 +118,7 @@ kernel void warp(texture3d<float> rest [[texture(0)]], texture3d<half> field [[t
         if (id.y < rest.get_height())
             d = rest.read(id).x;
     } else {
-        d = rest.sample(vacuum, p + delta / (rest.get_width() == 800 ? .48f : .96f)).x;
+        d = rest.sample(vacuum, p + delta / displacementScale).x;
     }
     target.write(float4(d), id);
 }

@@ -2,6 +2,9 @@
 #include "HeroVolume.hpp"
 #import <Foundation/Foundation.h>
 #include <charconv>
+#include <chrono>
+#include <cstdlib>
+#include <array>
 #include <fstream>
 #include <string_view>
 #include <iostream>
@@ -13,6 +16,50 @@ static unsigned sampleCount(std::string_view arg) {
         throw std::runtime_error("Expected 1 to 65536 samples per pixel");
     return n;
 }
+// One upload and a warm-up outside the timer. Each timed call includes
+// pipeline setup, majorant construction, path tracing and accumulation.
+// Only complete batches before the deadline count. Write files afterwards.
+static void benchmark(cloud::Renderer &gpu, const std::string &dir, unsigned seconds, bool spatial) {
+    using Clock = std::chrono::steady_clock;
+    const std::vector<std::string> modes = spatial
+        ? std::vector<std::string>{"classic", "spatial"}
+        : std::vector<std::string>{"classic", "guide", "short", "ratio", "both"};
+    setenv("CAHOKIA_SAMPLING", "classic", 1);
+    std::ofstream log(dir + "/timing.csv");
+    log.exceptions(std::ios::badbit | std::ios::failbit);
+    log << "trial,mode,budget_s,spp,last_batch_s,elapsed_s\n";
+    gpu.studioPath(CAHOKIA_DIR, 8, [](unsigned, const cloud::Image &) {});
+    for (int trial = 0; trial < 2; ++trial) {
+        for (size_t j = 0; j < modes.size(); ++j) @autoreleasepool {
+            // Reverse the second pass to mitigate order and thermal effects.
+            std::string mode = modes[trial ? modes.size()-1-j : j];
+            setenv("CAHOKIA_SAMPLING", mode.c_str(), 1);
+            unsigned count = 0;
+            double last = 0;
+            cloud::Image frame{};
+            auto start = Clock::now();
+            auto elapsed = [&] { return std::chrono::duration<double>(Clock::now()-start).count(); };
+            auto capture = [&](unsigned spp, const cloud::Image &image) {
+                double t = elapsed();
+                if (t <= seconds) {
+                    frame = image;
+                    count = spp;
+                    last = t;
+                }
+            };
+            // Disjoint sample ranges from the saved 1024 spp reference.
+            gpu.studioPath(CAHOKIA_DIR, 30000, capture, true, 2048 + 30000*trial,
+                           [&] { return elapsed() >= seconds; });
+            double wall = elapsed();
+            if (!count || count == 30000)
+                throw std::runtime_error("Choose a budget between one batch and 30000 spp");
+            frame.write(dir + "/" + mode + "-" + std::to_string(trial));
+            log << trial << ',' << mode << ',' << seconds << ',' << count << ','
+                << last << ',' << wall << std::endl;
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc < 3 || argc > 5)
@@ -21,13 +68,19 @@ int main(int argc, char **argv) {
             cloud::Renderer gpu(CAHOKIA_DIR);
             std::string dir = argv[2];
             const std::string mode = argv[1];
-            if (mode == "--hero") {
-                if (argc != 5) throw std::runtime_error("Use --hero OUT HERO_CLOUD.vdb SAMPLES");
+            if (mode == "--hero" || mode == "--timed-hero" || mode == "--timed-spatial") {
+                if (argc != 5)
+                    throw std::runtime_error("Use --hero OUT HERO_CLOUD.vdb SAMPLES or "
+                                             "--timed-spatial OUT HERO_CLOUD.vdb SECONDS");
                 auto v = cloud::heroVolume(argv[3]);
                 // Match the Disney preview's horizontal window. Keep the same
                 // native crop and uniform scale for both studio renderers.
                 v.grid.spacing = .416666667 * (1225. / 736.) * 4 / 1.62 * 800 / v.grid.nx;
                 gpu.upload(std::move(v));
+                if (mode != "--hero") {
+                    benchmark(gpu, dir, sampleCount(argv[4]), mode == "--timed-spatial");
+                    return 0;
+                }
                 cloud::View view{666};
                 view.transport = 4;
                 gpu.draw(view).write(dir + "/studio");

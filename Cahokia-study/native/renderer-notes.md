@@ -1,6 +1,8 @@
 # Cahokia renderer
 
-The native targets use the lighting of the Downloads study and the deformation of Experiment 1. The original preview and RF01/BOMEX targets are separate. Configure the project with `cmake -S . -B /var/tmp/cahokia-native -DCAHOKIA=ON -DCMAKE_BUILD_TYPE=Release`. The default is on when the project has found OpenVDB.
+[Native build and render commands](BUILD.md#native-workflow) · [Graph viewer](README.md) · [Sampling modes](#path-sampling)
+
+The procedural cloud and the Disney assembly share the Cahokia renderer. The atmospheric solvers have separate display and rendering code. CMake enables Cahokia by default and requires OpenVDB when enabled.
 
 ## Basic Billowy preview
 
@@ -44,9 +46,10 @@ The viewer and disney_transport share Scatter.metal. The preview march is unchan
 
 | Value | Continuation | Sun visibility |
 |---|---|---|
-| classic | HG | binary delta tracking |
+| classic (default) | HG | binary delta tracking |
 | guide | sun and HG mixture | binary delta tracking |
-| ratio (default) | HG | ratio tracking |
+| spatial | learned two-candidate resampling | binary delta tracking |
+| ratio | HG | ratio tracking |
 | short | HG | ratio tracking for two candidates, then binary |
 | both | sun and HG mixture | ratio tracking |
 
@@ -56,32 +59,38 @@ The analytic guide tests four sunward points to estimate local optical depth at 
 
 On seed 999 at 64 spp in the studio camera, fractional shadows lowered equal-sample error but took more time. Compare equal-time results before choosing a mode for a sequence.
 
+### Spatial guiding
+
+`CAHOKIA_SAMPLING=spatial` collects the first four volume continuation directions per pilot path, grouped into 48-voxel cells with 24 direction bins per cell. A bin stores estimated downstream red radiance. The return excludes the direct shadow already resolved at the current vertex. The CPU reduces the pilot records, limits extreme training values and shrinks poorly sampled directions toward the local average. These adjustments affect only the proposal. Training is local to one render and its samples contribute to the image.
+
+After at least eight pilot samples per pixel, the first four collisions each draw two HG candidates. The probability of selecting the first is its score divided by the sum of the two scores, bounded between 0.35 and 0.65. The selected continuation carries a weight of 1/(2p) for its selection probability p. Conditional on the two candidates this gives their arithmetic mean in expectation. Later collisions use ordinary HG. The guide stays fixed after training.
+
 ### Seed 999 shoulder study
 
-Build the headless `hero_shoulder` target. The input is the native seed 999 HERO_CLOUD from the default three-generation recipe. The animation is specific to that layout. From the repository root with the Xcode build directory in `b`, run
+The [reproduction commands](BUILD.md#animate-the-shoulder) use the edited seed 999 preset. Both passes render the fixed 1152 × 720 viewer camera with zero exposure offset and 75% filmic highlight compression. The interval count includes neither hold. For 96 intervals the renderer writes 97 frames and verifies the first against the static linear image.
 
-```sh
-cmake --build "$b" --config Release --target hero_shoulder
-key=999,1,2,0.25,1,30,0.75,1,2,3,7,3,0.9,2.01234,8,0,-1
-hero="$HOME/Downloads/Cahokia-study/Billowy/native/$key/Billowy/hero/chain/HERO_CLOUD.vdb"
-out="$HOME/Downloads/Cahokia-study/Shoulder-999"
-"$b/Cahokia-study/native/Release/hero_shoulder" "$hero" "$out/frames" 96
-ffmpeg -framerate 24 -i "$out/frames/%04d.ppm" -vf 'tpad=start_mode=clone:start=10:stop_mode=clone:stop=22' -c:v libx264 -crf 13 -pix_fmt yuv420p "$out/shoulder.mp4"
-```
-
-The final argument counts intervals. The first of 97 frames must match the static linear render exactly. Output uses the viewer preview, zero exposure offset and 75% filmic highlight compression.
-
-The shoulderFlow kernel in Motion.metal uses four selected Mountain positions as guides. The right group expands and curls toward the camera, with staggered pulses for its three smaller lobes. The adjacent crown briefly lifts and stalls. Each frame traces a 3D coordinate field back to the original volume using 24 midpoint steps. The renderer samples the finished density once through that map. This carries both scales of billowy detail and the final sharpening along with the lobes. No graph recook occurs and the field cannot generate fresh surface detail. Large stretches can enlarge the original features.
+The shoulderFlow kernel in Motion.metal uses four selected Mountain positions as guides. The right group expands and curls toward the camera, with staggered pulses for its three smaller lobes. The adjacent crown briefly lifts and stalls. Each frame traces a 3D coordinate field back to the original volume using 24 midpoint steps. The renderer samples the finished density once through that map. This carries both scales of billowy detail and the final sharpening along with the lobes. The baseline reuses the finished volume and carries existing detail only. The shot applies half the computed displacement to preserve its original amplitude. Disney assembly motion uses full displacement. Large stretches can enlarge the original features.
 
 #### Growing fine billows on the moving shoulder
-
-Use the same seed 999 input and output directory as above. Keep the original frames for the control. Pillow and ffmpeg are needed for the labeled comparisons.
-
-```sh
-"$b/Cahokia-study/native/Release/hero_shoulder" "$hero" "$out/buds" 96 --buds
-python3 Cahokia-study/native/shoulder_compare.py "$out"
-```
 
 The optional pass operates after the inverse shoulder motion and before sampling the original fog. It projects the rest direction from inside the shoulder onto a plane facing up and forward. Three staggered layers of rounded caps expand in that chart. Fine relief grows more strongly on the larger caps. Position and onset come from a stable site hash, so no frame changes the population. The first frame has zero added displacement. A radial remap pulls existing density outward while preserving the original angular ordering and rolling motion.
 
 The maximum displacement in the chart is 1.18 scene units. Its inner fade extends over 2 units, so the maximum inward slope of the displacement is 0.885. This keeps the inverse radial map increasing. The remap preserves existing connections in the continuous field, although occlusion and voxel sampling can still hide or reveal features. It does not create separate cloud particles or model condensation.
+
+### Equal-time sampling test
+
+Use the edited seed 999 volume from [the native workflow](BUILD.md#generate-an-exact-native-input). Run this test while the GPU is idle. The final argument to --timed-hero is the budget in seconds per mode per trial. Use a Python environment with NumPy and Pillow.
+
+```sh
+out="$study/Disney-transport/timed-999"
+mkdir -p "$out/reference"
+"$bin/disney_transport" --hero "$out/reference" "$hero" 1024
+"$bin/disney_transport" --timed-hero "$out" "$hero" 15
+python3 "$src/sampling_report.py" "$out" "$out/reference/path.pfm"
+```
+
+For a two-way comparison use `--timed-spatial` in place of `--timed-hero` and a new output directory. The guide starts empty on each run. Allocating buffers, tracing pilot paths, reducing their observations and using the learned distribution are all inside the timer. The same report script detects the pair.
+
+The selected modes run twice, in reverse order on the second trial. Each trial has a separate random sample range disjoint from the first 1024 samples. Volume loading, a shared warm-up and file writes are outside the timer. Each mode pays for pipeline setup, brick bounds, tracing, readback and accumulation. The last completed batch of eight samples per pixel before the deadline supplies the image. A running GPU dispatch may finish slightly later.
+
+The report saves comparison.png, timing.csv and errors.csv. It computes linear RGB RMSE over pixels where reference red exceeds 0.08, excluding the flat sky. The reference is itself noisy. The repeat_noise column estimates noise from the RMS of the two independent images' difference divided by sqrt(2). Neither measure establishes convergence for other cameras, clouds or environments.

@@ -113,3 +113,43 @@ add_dependencies(hero_minute rf01_shaders)
 add_executable(hero_shoulder Shoulder.mm)
 target_compile_definitions(hero_shoulder PRIVATE CAHOKIA_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(hero_shoulder PRIVATE cahokia_basic)
+
+# Viewer and headless procedural workflow, without the capture probes or LES.
+add_custom_target(cahokia_native DEPENDS
+    Cahokia cahokia_tests cahokia_render billowy_preview disney_transport hero_shoulder)
+
+# Keep node MSL separate from the app's default preview library. Both
+# headless and bundled helpers run the same embedded shader source.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS NodeCompute.metal)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/NodeCompute.metal" NODE_SHADER)
+configure_file(NodeSource.hpp.in NodeSource.hpp @ONLY)
+add_library(cahokia_compute STATIC NodeCompute.mm)
+target_include_directories(cahokia_compute PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_options(cahokia_compute PRIVATE -fobjc-arc)
+target_link_libraries(cahokia_compute PRIVATE OpenVDB::openvdb "-framework Metal" "-framework Foundation")
+set_property(TARGET cahokia_compute PROPERTY NO_SYSTEM_FROM_IMPORTED ON)
+foreach(node_target IN ITEMS billowy_run billowy_hero)
+  target_compile_definitions(${node_target} PRIVATE CAHOKIA_NODE_METAL=1)
+  target_link_libraries(${node_target} PRIVATE cahokia_compute)
+endforeach()
+
+# Compile the same preview integrator against the sparse field sampler.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS Sparse.metal Lighting.metal LightingSettings.h Scatter.metal)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/Sparse.metal" SPARSE_KERNELS)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/LightingSettings.h" SPARSE_SETTINGS)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/Lighting.metal" PREVIEW)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/Scatter.metal" SPARSE_SCATTER)
+string(REPLACE "#include \"Scatter.metal\"" "${SPARSE_SCATTER}" PREVIEW "${PREVIEW}")
+configure_file(SparseSource.hpp.in SparseSource.hpp @ONLY)
+add_executable(hero_sparse Sparse.mm)
+# The renderer retains atlas bindings after cache eviction. Xcode needs
+# per-file ARC flags for Objective-C++ in the mixed C++ library.
+set_source_files_properties(Sparse.mm Renderer.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+target_include_directories(hero_sparse PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(hero_sparse PRIVATE cahokia_core "-framework Cocoa" "-framework Metal")
+add_dependencies(cahokia_native hero_sparse)
+
+target_sources(Cahokia PRIVATE Sparse.mm)
+target_include_directories(Cahokia PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(Cahokia PRIVATE CAHOKIA_GRAPH_SPARSE=1)
+target_link_libraries(Cahokia PRIVATE "-framework Metal")

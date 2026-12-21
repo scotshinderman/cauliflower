@@ -2,6 +2,137 @@
 
 Keep the app, CLI sources, Metal shaders, recipes and build configuration under ~/dev/cauliflower/Cahokia-study. The active project is native. The parent and Experiment1 contain the historical assembly scripts. All three share the output root ~/Downloads/Cahokia-study. Use /var/tmp for builds. The HIP and Disney VDB remain external inputs in Downloads.
 
+## Native workflow
+
+Start at the repository root. The native app and command-line tools require macOS with Metal, Xcode and the Metal compiler, Python 3, CMake 3.20+ and OpenVDB. Install missing command-line dependencies with `brew install cmake openvdb ffmpeg`. Only movie encoding and some optional reports need ffmpeg. The labeled movie comparison also needs Pillow.
+
+```sh
+cd ~/dev/cauliflower
+b=/var/tmp/cahokia-xcode
+cmake -S . -B "$b" -G Xcode -DCAHOKIA=ON
+cmake --build "$b" --config Release --target cahokia_native -j4
+ctest --test-dir "$b" -C Release -R '^cahokia_core_checks$' --output-on-failure
+bin="$b/Cahokia-study/native/Release"
+src="$PWD/Cahokia-study/native"
+study="$HOME/Downloads/Cahokia-study"
+open -n "$bin/Cahokia.app"
+```
+
+The `cahokia_native` target builds the viewer, its five bundled generation helpers, core tests, assembly renderer, volume preview, studio transport tool and shoulder renderer. To build only the viewer and helpers use `--target Cahokia`. With Unix Makefiles use a separate build tree and omit `/Release` from `bin`. The older comparison recipes below use that layout.
+
+### Generate an exact native input
+
+Keep the variables above in the same shell. The animation uses shape lift 0.75 and Mountain roughness 0.9. Plain seed 999 uses 1 and 0.4 respectively. This command reproduces the edited viewer key, reusing a completed run if present.
+
+```sh
+key=999,1,2,0.25,1,30,0.75,1,2,3,7,3,0.9,2.01234,8,0,-1
+hero="$study/Billowy/native/$key/Billowy/hero/chain/HERO_CLOUD.vdb"
+if [ ! -s "$hero" ]; then
+    python3 -B "$src/seeded_chain.py" --native 999 --shoulder --bin-dir "$bin"
+fi
+open -n "$bin/Cahokia.app" --args --saved-run "$key"
+```
+
+For a default cloud use `python3 -B "$src/seeded_chain.py" --native 43 --bin-dir "$bin"` with an unused seed. The CLI refuses an existing output directory. To rebuild independently of an existing cache, pass `--study "$study/verify/Billowy"`. The CLI writes the final path to stdout and stage details to `progress.log` under the run key. The viewer reads the standard cache root.
+
+### Sparse Metal preview
+
+Build the top-level `cahokia_native` target for the particle workers and `hero_sparse`.
+Use a fresh study directory for each comparison. These commands recreate the edited seed 999 shot.
+
+```sh
+out="$HOME/Downloads/Cahokia-study/compare-$(date +%Y%m%d-%H%M%S)"
+CAHOKIA_NODES=metal /usr/bin/time -l python3 -B "$src/seeded_chain.py" --native 999 --shoulder --timings --bin-dir "$bin" --study "$out"
+/usr/bin/time -l python3 -B "$src/seeded_chain.py" --native 999 --shoulder --timings --sparse --bin-dir "$bin" --study "$out"
+ffmpeg -v error -i "$out"/native/*/Billowy/hero/chain/HERO_CLOUD.vdb.png -i "$out"/sparse/*/Billowy/hero/chain/HERO_CLOUD.png -filter_complex hstack -frames:v 1 "$out/pair.png"
+grep 'peak memory footprint' "$out"/*/*/progress.log
+```
+
+The last outer `real` measurement includes the full chain and both PNGs. For sparse generation add
+`setup_s` to the worker's `regenerate_s` (excludes process startup). Use the largest worker footprint in each
+progress log. Python's own footprint misses private GPU allocations. The two workflows have different
+outputs on disk. The reference CLI stores VDB stages. Sparse mode saves the seeded tables, points, log, preview and slice.
+
+[The Metal driver](Sparse.mm) consumes the Mountain points and seeded tables.
+[Sparse.metal](Sparse.metal) builds a fixed page map over 1024 × 640 × 768 possible voxels and
+compacts 8³ blocks around particles with extra space for displacement and lower fog transport.
+The host reads two block counts to size private buffers. Density, gradients, history, transport and
+filtering stay on Metal until the shared preview integrator returns RGBA pixels. A 9³ atlas tile
+adds the neighboring faces, edges and corner needed for trilinear interpolation of each 8³ block.
+
+The CLI uses a fixed camera. The top-level graph viewer defaults to sparse rendering with
+orbit, pan, zoom, slice and path tracing. Launch it with the saved seed 999 preset using
+
+```sh
+"$bin/Cahokia.app/Contents/MacOS/Cahokia" --saved-run '999,1,2,0.25,1,30,0.75,1,2,3,7,3,0.9,2.01234,8,0,-1'
+```
+
+The viewer reuses saved points from the native cache or stores new inputs under
+`Billowy/sparse/<key>`. Both preview and path tracing bind the selected stage's
+same Metal atlas. The tracer reduces block maxima on the GPU and expands those
+bounds by two blocks for eight-voxel flights and trilinear support. To run the
+graph smoke test, set `CAHOKIA_NETWORK_TEST` to a fresh output folder and
+`CAHOKIA_NATIVE_TEST=1 CAHOKIA_SPARSE_TEST=1` and run the executable without arguments.
+
+The grid has a fixed Basic Billowy extent. GPU distance
+reinitialization uses subvoxel crossings and iterative Eikonal updates, with half-precision wind
+offsets and a finite halo. Expect small differences at density boundaries. Check the center slice
+as well as the lit image before relying on a new preset.
+
+### Metal node acceleration
+
+The top-level CMake build embeds [NodeCompute.metal](NodeCompute.metal) into the two node executables. The same executables run inside the app. Set `CAHOKIA_NODES=metal` for GPU-assisted generation. Set `CAHOKIA_NODES=cpu` for OpenVDB/TBB. With no override, the graph viewer uses the sparse pipeline and the CLI VDB workers use OpenVDB/TBB. The legacy standalone build remains CPU-only for generation. These settings are independent of the renderer and path sampler.
+
+```sh
+CAHOKIA_NODES=metal "$bin/Cahokia.app/Contents/MacOS/Cahokia"
+```
+
+Choose a new seed or edited parameter set. The viewer cache key describes the recipe, so existing hits skip processing regardless of backend. For an isolated comparison use the variables above and fresh output directories.
+
+```sh
+cmake --build "$b" --config Release --target hero_measure
+for backend in cpu metal; do
+    CAHOKIA_NODES="$backend" python3 -B "$src/seeded_chain.py" --native 999 --shoulder \
+        --bin-dir "$bin" --study "$study/compare-$backend"
+done
+"$bin/hero_measure" "$study/compare-cpu/native/$key/Billowy/hero/chain" \
+    "$study/compare-metal/native/$key/Billowy/hero/chain" HERO_CLOUD
+```
+
+The GPU path needs the native flow and 4D basis tables generated by the chain. It dispatches active OpenVDB leaves in chunks and reads dense shared buffers over the current field bounds. OpenVDB still builds the signed distances, expands and prunes topology and writes the volumes. Wisps use three velocity components and two alternating scalar grids. These allocations can exceed device limits for large recipes. The CPU path remains the reference for numerical comparisons. Floating-point derivatives can diverge locally over eight warped octaves.
+
+### Render a volume
+
+```sh
+"$bin/billowy_preview" --hero "$hero"
+out="$study/studio-999"
+mkdir -p "$out"
+CAHOKIA_SAMPLING=classic "$bin/disney_transport" --hero "$out" "$hero" 64
+open "$out/path.ppm"
+```
+
+The first command writes a shaded PNG and a slice PNG beside the VDB. The second renders the same native input using the Disney studio camera. It saves `studio` and `path` as linear PFM and display-encoded PPM pairs. The final argument is samples per pixel. Use a separate output directory per [sampling mode](renderer-notes.md#path-sampling). The studio and viewer cameras and environments differ. Compare sampling modes within one setup.
+
+### Animate the shoulder
+
+Run after the edited input step. Pick a fresh shot directory when changing interval counts. For a quick smoke test replace 96 with 2 in both invocations.
+
+```sh
+shot="$HOME/Downloads/Shoulder-999"
+"$bin/hero_shoulder" "$hero" "$shot/frames" 96
+"$bin/hero_shoulder" "$hero" "$shot/buds" 96 --buds
+python3 -m venv "$b/movie-env"
+"$b/movie-env/bin/python" -m pip install 'Pillow>=9.1'
+"$b/movie-env/bin/python" "$src/shoulder_compare.py" "$shot"
+open "$shot/shoulder-pair.mp4" "$shot/rim-pair.mp4"
+```
+
+The two sets of 97 PPM frames use about 460 MiB together. The renderer checks the initial linear image against the static preview. The comparison script checks the frame numbering and matching first images. It writes a 24 fps overview, a slower 16 fps crop and final-frame PNGs. Both use the same front camera, lighting and 75% filmic highlight setting. See [animation details](renderer-notes.md#seed-999-shoulder-study).
+
+## Optional references and historical workflows
+
+The sections below cover the HIP inventory, reference recooks, noise probes, studio comparisons and the paused atmospheric experiments. None is required for native generation or animation.
+
 ## Recover a deleted Downloads folder
 
 Run from any directory with Xcode tools, CMake and Homebrew OpenVDB. Only inventory and full mode need `~/Downloads/basic_billowy_cloud.hip`. Full mode also needs a licensed Houdini installation and ffmpeg. The Disney pane reads the separately downloaded `~/Downloads/wdas_cloud/wdas_cloud_half.vdb`.

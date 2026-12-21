@@ -4,18 +4,26 @@
 #include <fstream>
 #include <stdexcept>
 namespace cloud {
-std::vector<unsigned char> Image::rgb(float stops, float filmic) const {
+static std::vector<unsigned char> encode(const Image &img, float stops, float filmic, bool viewer) {
     const float gain = 2.2f * std::exp2(stops);
     std::vector<unsigned char> bytes;
-    bytes.reserve(pixels.size() * 3);
-    for (const auto &pixel : pixels)
+    bytes.reserve(img.pixels.size() * 3);
+    for (const auto &pixel : img.pixels)
         for (int c = 0; c < 3; c++) {
             float linear = pixel[c] * gain;
             if (!std::isfinite(linear) || linear < 0)
                 throw std::runtime_error("Invalid radiance");
-            // Smooth highlight shoulder starting at half display white.
-            // Blend in linear light, before the sRGB transfer and clipping.
-            if (filmic > 0 && linear > .5f) {
+            // Blend two displayable endpoints. Blending raw HDR values
+            // before clipping left bright pixels stuck at white for most
+            // of the slider travel. The rational curve joins at middle gray
+            // with unit slope and approaches white asymptotically.
+            constexpr float knee = .18f;
+            if (viewer && filmic > 0 && linear > knee) {
+                float excess = linear - knee;
+                float soft = knee + (1-knee) * (excess / (1-knee+excess));
+                float clipped = std::min(linear, 1.f);
+                linear = clipped + filmic * (soft - clipped);
+            } else if (!viewer && filmic > 0 && linear > .5f) {
                 float shoulder = 1.f - .5f * std::exp(-2.f * (linear - .5f));
                 linear += filmic * (shoulder - linear);
             }
@@ -24,6 +32,12 @@ std::vector<unsigned char> Image::rgb(float stops, float filmic) const {
             bytes.push_back(std::lround(255 * std::clamp(srgb, 0.f, 1.f)));
         }
     return bytes;
+}
+std::vector<unsigned char> Image::rgb(float stops, float filmic) const {
+    return encode(*this, stops, filmic, false);
+}
+std::vector<unsigned char> Image::displayRgb(float stops, float filmic) const {
+    return encode(*this, stops, std::clamp(filmic, 0.f, 1.f), true);
 }
 void Image::write(const std::string &path) const {
     auto bytes = rgb();

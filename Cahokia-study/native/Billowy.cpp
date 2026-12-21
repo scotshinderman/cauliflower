@@ -1,4 +1,7 @@
 #include "Billowy.hpp"
+#ifdef CAHOKIA_NODE_METAL
+#include "NodeCompute.hpp"
+#endif
 #include "BillowyNoise.hpp"
 #include <iostream>
 #include <openvdb/tools/FastSweeping.h>
@@ -68,38 +71,45 @@ static Grid::Ptr execute(const Grid &input, bool detail, Grid::Ptr *surface) {
         if (surface)
             *surface = sdf;
         auto memory = makeHistory(*next, k + 1 < passes);
-        openvdb::tree::LeafManager<Grid::TreeType> leaves(next->tree());
-        leaves.foreach ([&](auto &leaf, size_t) {
-            auto density = source.getConstAccessor(), dist = sdf->getConstAccessor();
-            auto prior = (history ? *history : source).getConstAccessor();
-            auto *saved = memory->tree().probeLeaf(leaf.origin());
-            for (auto it = leaf.beginValueOn(); it; ++it) {
-                auto coord = it.getCoord();
-                Vec3d p = coord.asVec3d();
-                Vec3d s = p * (detail ? 1. : .5);
-                float d = Box::sample(dist, s);
-                float value = *it;
-                if (std::abs(d) <= reach + 3 * dx || value > 0) {
-                    Vec3d normal = gradient(dist, s);
-                    // Closest point and displacement use index units here.
-                    // Only the noise coordinates are converted to world space.
-                    if (normal.normalize() && std::isfinite(d) && std::abs(d) < 1000) {
-                        Vec3d cpt = p - normal * (d / dx);
-                        Vec3d w = source.indexToWorld(cpt);
-                        float prev = history ? Box::sample(prior, cpt) : 1.f;
-                        float amount = noise(V{float(w.x()), float(w.y()), float(w.z()), 0}) * prev;
-                        // Pull density from behind the surface for positive amounts.
-                        // The signed noise is dimensionless. Amplitude is in scene units.
-                        value = Box::sample(density, p - normal * (amount * noise.amplitude / dx));
-                        if (saved)
-                            saved->setValueOnly(it.pos(), (amount + prev) * .5f);
+#ifdef CAHOKIA_NODE_METAL
+        if (nodegpu::enabled()) {
+            nodegpu::billow(source, *sdf, history.get(), *next, *memory, k, detail);
+        } else
+#endif
+        {
+            openvdb::tree::LeafManager<Grid::TreeType> leaves(next->tree());
+            leaves.foreach ([&](auto &leaf, size_t) {
+                auto density = source.getConstAccessor(), dist = sdf->getConstAccessor();
+                auto prior = (history ? *history : source).getConstAccessor();
+                auto *saved = memory->tree().probeLeaf(leaf.origin());
+                for (auto it = leaf.beginValueOn(); it; ++it) {
+                    auto coord = it.getCoord();
+                    Vec3d p = coord.asVec3d();
+                    Vec3d s = p * (detail ? 1. : .5);
+                    float d = Box::sample(dist, s);
+                    float value = *it;
+                    if (std::abs(d) <= reach + 3 * dx || value > 0) {
+                        Vec3d normal = gradient(dist, s);
+                        // Closest point and displacement use index units here.
+                        // Only the noise coordinates are converted to world space.
+                        if (normal.normalize() && std::isfinite(d) && std::abs(d) < 1000) {
+                            Vec3d cpt = p - normal * (d / dx);
+                            Vec3d w = source.indexToWorld(cpt);
+                            float prev = history ? Box::sample(prior, cpt) : 1.f;
+                            float amount = noise(V{float(w.x()), float(w.y()), float(w.z()), 0}) * prev;
+                            // Pull density from behind the surface for positive amounts.
+                            // The signed noise is dimensionless. Amplitude is in scene units.
+                            value = Box::sample(density, p - normal * (amount * noise.amplitude / dx));
+                            if (saved)
+                                saved->setValueOnly(it.pos(), (amount + prev) * .5f);
+                        }
                     }
+                    it.setValue(value);
+                    if (value == 0)
+                        it.setValueOff();
                 }
-                it.setValue(value);
-                if (value == 0)
-                    it.setValueOff();
-            }
-        });
+            });
+        }
         next->tree().prune();
         current = std::move(next);
         history = std::move(memory);

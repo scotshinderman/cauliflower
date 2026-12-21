@@ -518,7 +518,11 @@ static const struct {
     [_cook cancel];
     return YES;
 }
+- (void)purgeStages {
+    [_preview purgeStages];
+}
 - (void)windowWillClose:(NSNotification *)note {
+    [self purgeStages];
     [_cook cancel];
     [_preview stop];
     [_reference stop];
@@ -791,7 +795,9 @@ static const struct {
         _job.toolTip = nil;
         if (!_test)
             [NSUserDefaults.standardUserDefaults setObject:seed forKey:@"BillowySeed"];
-        if (_test && _pairedLaunch && getenv("CAHOKIA_NODE_TEST")) {
+        if (_test && getenv("CAHOKIA_SPARSE_TEST") && _step==6) {
+            [self showResult:nil];
+        } else if (_test && _pairedLaunch && getenv("CAHOKIA_NODE_TEST")) {
             if (_view.selectedSegment != 0 || !NSEqualRects(_savedFrame, _left.frame) ||
                 _tabs.selectedSegment != 1 || _canvas.selected != _step - 2)
                 exit(17);
@@ -831,7 +837,8 @@ static const struct {
     NSString *root = SeedRun.study;
     if (!source)
         return nil;
-    BOOL native = [source hasPrefix:[root stringByAppendingString:@"/native/"]];
+    BOOL native = [source hasPrefix:[root stringByAppendingString:@"/native/"]] ||
+                  [source hasPrefix:[root stringByAppendingString:@"/sparse/"]];
     NSString *chain = [source stringByAppendingPathComponent:@"corrected-chain/chain"];
     NSString *hero =
         [source stringByAppendingPathComponent:capture ? @"hero/reference" : @"hero/chain"];
@@ -965,7 +972,11 @@ static const struct {
             _referenceStatus.stringValue = @"No volume";
     }
     _a.stringValue = disney ? _b.stringValue : name;
-    if (file && [file hasPrefix:[SeedRun.study stringByAppendingString:@"/native/"]])
+    if (file && SeedRun.sparse && ![_activeRoot isEqual:SeedRun.study]) {
+        _a.stringValue = [NSString stringWithFormat:@"%@   ·   Sparse Metal %@",name,_seedField.stringValue];
+        if ([name isEqual:@"vdbfromparticles1"])
+            detail = @"Particle fog · Sparse Metal rasterization";
+    } else if (file && [file hasPrefix:[SeedRun.study stringByAppendingString:@"/native/"]])
         _a.stringValue =
             [NSString stringWithFormat:@"%@   ·   Native %@", name,
                                        [_lastSeed componentsSeparatedByString:@","].firstObject];
@@ -1258,6 +1269,30 @@ static const struct {
     }
 }
 - (void)verify:(NSBitmapImageRep *)rep {
+    if (getenv("CAHOKIA_SPARSE_TEST")) {
+        NSLog(@"Sparse graph test %d %@", _step, _stage);
+        [self save:rep name:[NSString stringWithFormat:@"stage-%d.png",_step]];
+        switch (_step++) {
+        case 0: _savedFrame=_left.frame; [_preview moveX:-.12 y:.04 pan:NO]; break;
+        case 1: _canvas.choose(2); break;
+        case 2: _canvas.choose(12); break;
+        case 3: _canvas.choose(16); break;
+        case 4: [_preview setTraceSamples:8]; break;
+        case 5:
+            [_preview setTraceSamples:0];
+            _tabs.selectedSegment=1;
+            _canvas.choose(1);
+            _fields[11].stringValue=@"0.6";
+            [self startSeed:nil];
+            break;
+        case 6:
+            if (_cook.running || ![_lastSeed containsString:@",0.6,"]) return;
+            if (!NSEqualRects(_savedFrame,_left.frame)) exit(31);
+            exit(0);
+        default: exit(32);
+        }
+        return;
+    }
     if (_stageRows.count < 9 || _canvas.nodes.count != 28)
         exit(4);
     NSLog(@"Graph step %d %@", _step, _stage);

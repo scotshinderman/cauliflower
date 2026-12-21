@@ -6,11 +6,27 @@ import math
 import os
 from pathlib import Path
 import subprocess
+import time
 
 
-def generate(bin_dir, study, run, seed, native=False):
+# Same parameter order and cache key as SeedRun.mm. The two edited
+# parameters in the recorded shot are shape lift and Mountain roughness.
+SHOULDER_SHAPE = "1 2 0.25 1 30 0.75 1 2 3".split()
+SHOULDER_TERRAIN = "7 3 0.9 2.01234 8 0".split()
+
+
+def generate(bin_dir, study, run, seed, native=False, shoulder=False, sparse=False, timings=False):
+    started = time.perf_counter()
+
+    def launch(command, **kwargs):
+        # Capture the footprint of each actual worker. Timing only the
+        # Python driver misses private Metal resources on unified memory.
+        if timings:
+            command = ['/usr/bin/time', '-l', *command]
+        subprocess.run(command, **kwargs)
+
     # seed_noise refuses existing directories, including calibrated assets.
-    subprocess.run([bin_dir/'seed_noise', str(seed), run], check=True)
+    launch([bin_dir/'seed_noise', str(seed), run], check=True)
     root = run/'Billowy'
     stages = root/'corrected-chain/chain'
     final = root/'hero/chain'
@@ -24,11 +40,18 @@ def generate(bin_dir, study, run, seed, native=False):
         if native:
             # Keep the guide preset fixed. This seed drives Mountain and both
             # downstream noise bases, just as it does in the graph.
-            subprocess.run([bin_dir/'shape_run', stages], check=True, stderr=log)
-            subprocess.run([bin_dir/'mountain_run', 'native', run/'Mountain/reference',
-                            stages/'shape3.points', stages/'mountain.points',
-                            '7', '3', '.4', '2.01234', '8', '0', stages/'density.vdb'],
-                           check=True, stderr=log)
+            shape = SHOULDER_SHAPE if shoulder else []
+            terrain = SHOULDER_TERRAIN if shoulder else '7 3 .4 2.01234 8 0'.split()
+            launch([bin_dir/'shape_run', stages, *shape], check=True, stderr=log)
+            launch([bin_dir/'mountain_run', 'native', run/'Mountain/reference',
+                    stages/'shape3.points', stages/'mountain.points',
+                    *terrain, *([] if sparse else [stages/'density.vdb'])],
+                   check=True, stderr=log)
+            if sparse:
+                if timings:
+                    print('setup_s', time.perf_counter() - started, flush=True)
+                launch([bin_dir/'hero_sparse', run], check=True, stderr=log)
+                return
             source = stages/'density.vdb'
         steps = ('clip5', 'profile1') if native else ()
         for stage in (*steps, 'billowy2', 'billowy3', 'profile3'):
@@ -36,15 +59,17 @@ def generate(bin_dir, study, run, seed, native=False):
             target = stages/(stage+'.vdb')
             with target.with_suffix('.json').open('w') as out:
                 expected = [] if native else [baseline/target.name]
-                subprocess.run([bin_dir/'billowy_run', stage, source, target, *expected],
-                               env=env, stdout=out, stderr=log, check=True)
+                launch([bin_dir/'billowy_run', stage, source, target, *expected],
+                       env=env, stdout=out, stderr=log, check=True)
             source = target
         for stage in ('clips', 'wisps', 'finish'):
             print(stage, file=log, flush=True)
-            subprocess.run([bin_dir/'billowy_hero', stage, root, final],
-                           env=env, stdout=log, stderr=log, check=True)
-        subprocess.run([bin_dir/'billowy_preview', '--hero', final/'HERO_CLOUD.vdb'],
-                       stdout=log, stderr=log, check=True)
+            launch([bin_dir/'billowy_hero', stage, root, final],
+                   env=env, stdout=log, stderr=log, check=True)
+        if timings:
+            print('regenerate_s', time.perf_counter() - started, flush=True)
+        launch([bin_dir/'billowy_preview', '--hero', final/'HERO_CLOUD.vdb'],
+               stdout=log, stderr=log, check=True)
 
 
 def compare(bin_dir, a, b):
@@ -134,15 +159,28 @@ if __name__ == '__main__':
     parser.add_argument('--study', type=Path, default=Path.home()/'Downloads/Cahokia-study/Billowy')
     parser.add_argument('--report-only', action='store_true')
     parser.add_argument('--native', action='store_true', help='Generate particles and all VDBs without any reference files')
+    parser.add_argument('--shoulder', action='store_true',
+                        help='Use the edited seed 999 animation preset with --native')
+    parser.add_argument('--timings', action='store_true', help='Record wall time and macOS worker footprints')
+    parser.add_argument('--sparse', action='store_true', help='GPU-resident native preview without VDB intermediates')
     args = parser.parse_args()
+    if args.sparse and (not args.native or args.report_only):
+        parser.error('--sparse requires --native and a new run')
+    if args.shoulder and (not args.native or args.seed != 999):
+        parser.error('--shoulder requires --native 999')
     if not 0 <= args.seed <= 4294967295:
         parser.error('Expected an unsigned 32-bit seed')
-    run = args.study/('native' if args.native else 'seeded')/str(args.seed)
+    key = str(args.seed)
+    if args.shoulder:
+        key = ','.join([key, *SHOULDER_SHAPE, *SHOULDER_TERRAIN, '-1'])
+    # Preview-only runs must never shadow a complete VDB graph cache.
+    backend = 'sparse' if args.sparse else ('native' if args.native else 'seeded')
+    run = args.study/backend/key
     if not args.report_only:
-        generate(args.bin_dir, args.study, run, args.seed, args.native)
+        generate(args.bin_dir, args.study, run, args.seed, args.native, args.shoulder, args.sparse, args.timings)
     if int((run/'seed.txt').read_text()) != args.seed:
         parser.error('Seed mismatch')
     if args.native:
-        print(run/'Billowy/hero/chain/HERO_CLOUD.vdb')
+        print(run/'Billowy/hero/chain'/('HERO_CLOUD.png' if args.sparse else 'HERO_CLOUD.vdb'))
     else:
         report(args.bin_dir, args.study, run, args.seed)

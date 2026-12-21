@@ -283,12 +283,14 @@ NSString* message(const std::exception& e){return [NSString stringWithUTF8String
     _file=nil;[self select:output];[_graph fit];
 }
 -(void)pressure{
+    [_network purgeStages];
     dispatch_async(_queue,^{
         self->_engine->purge();
         dispatch_async(dispatch_get_main_queue(),^{ self->_memory.stringValue=@"Released under memory pressure"; });
     });
 }
 -(void)clear:(id)sender{
+    [_network purgeStages];
     ++_serial;
     _status.stringValue=@"Releasing working memory…";
     dispatch_async(_queue,^{
