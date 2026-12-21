@@ -21,6 +21,11 @@ int main(int argc, char **argv) {
             rejected = true;
         }
         require(rejected);
+        Image highlights{1,1,{{.1f,.6f,1.f,1.f}}};
+        auto original = highlights.rgb(), soft = highlights.rgb(0,1), dark = highlights.rgb(-2);
+        require(original[1] == 255 && original[2] == 255 && soft[0] == original[0]);
+        require(soft[1] < soft[2] && soft[2] < 255 && dark[0] < original[0]);
+        require(highlights.rgb() == original);
         Renderer gpu(CAHOKIA_DIR);
         Grid g{32, 20, 16, .5};
         for (float d : {0.f, .15f}) {
@@ -30,6 +35,18 @@ int main(int argc, char **argv) {
             for (auto &color : img.pixels)
                 require(std::abs(color[3] - expected) < .001);
         }
+        // Exercise continuation PDFs, shadow visibility and path compaction
+        // through the same renderer used by the interactive viewer.
+        View v{48};
+        v.samples = 16;
+        for (auto mode : {"classic", "ratio", "short", "guide", "both"}) {
+            setenv("CAHOKIA_SAMPLING", mode, 1);
+            auto traced = gpu.trace(v, [](unsigned, const Image &) {});
+            require(traced.pixels.size() == 48*30);
+            for (const auto& px : traced.pixels)
+                for (auto value : px) require(std::isfinite(value) && value >= 0);
+        }
+        unsetenv("CAHOKIA_SAMPLING");
         gpu.reset();
         require(!gpu.allocatedBytes());
         if (argc > 1) {

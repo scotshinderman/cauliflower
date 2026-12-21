@@ -53,6 +53,14 @@
 
 @implementation HeroPreview {
     HeroCanvas *_canvas;
+    NSButton *_trace;
+    NSPopUpButton *_samples;
+    NSPopover *_tonePanel;
+    NSSlider *_exposure, *_filmic;
+    NSTextField *_evLabel, *_filmLabel;
+    float _ev, _amount;
+    // Main thread only. Keep HDR data so adjusting exposure recovers highlights.
+    std::shared_ptr<const cloud::Image> _linear;
     NSTextField *_status;
     dispatch_queue_t _queue;
     std::unique_ptr<cloud::Renderer> _gpu;
@@ -85,6 +93,99 @@
 }
 - (NSImageView *)canvas {
     return _canvas;
+}
+- (NSView *)traceControls {
+    NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(0,0,219,28)];
+    _trace = [NSButton checkboxWithTitle:@"Path trace" target:self action:@selector(traceChanged:)];
+    _trace.frame = NSMakeRect(0,3,102,22);
+    _trace.toolTip = @"Trace sunlight in the active volume. Uncheck to cancel and restore the preview.";
+    _samples = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(99,0,88,28) pullsDown:NO];
+    for (NSNumber *n in @[@8,@32,@64,@128,@256,@512,@1024]) {
+        [_samples addItemWithTitle:[NSString stringWithFormat:@"%@ spp",n]];
+        _samples.lastItem.tag = n.integerValue;
+    }
+    [_samples selectItemWithTag:64];
+    _samples.target = self;
+    _samples.action = @selector(traceChanged:);
+    _samples.toolTip = @"Samples per pixel. Higher counts reduce grain and take longer.";
+    auto tone = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"sun.max"
+                      accessibilityDescription:@"Exposure and filmic highlights"]
+                      target:self action:@selector(showTone:)];
+    tone.frame = NSMakeRect(188,0,31,28);
+    tone.toolTip = @"Exposure and filmic highlights";
+    [box addSubview:tone];
+    [box addSubview:_trace];
+    [box addSubview:_samples];
+    return box;
+}
+- (void)showTone:(NSButton *)sender {
+    if (!_tonePanel) {
+        _tonePanel = [NSPopover new];
+        _tonePanel.behavior = NSPopoverBehaviorTransient;
+        auto controller = [NSViewController new];
+        auto panel = [[NSView alloc] initWithFrame:NSMakeRect(0,0,272,174)];
+        _evLabel = [NSTextField labelWithString:@""];
+        _filmLabel = [NSTextField labelWithString:@""];
+        _evLabel.frame = NSMakeRect(16,139,240,20);
+        _filmLabel.frame = NSMakeRect(16,83,240,20);
+        _exposure = [NSSlider sliderWithValue:0 minValue:-4 maxValue:4 target:self action:@selector(toneChanged:)];
+        _filmic = [NSSlider sliderWithValue:0 minValue:0 maxValue:1 target:self action:@selector(toneChanged:)];
+        _exposure.frame = NSMakeRect(16,114,240,22);
+        _filmic.frame = NSMakeRect(16,58,240,22);
+        _exposure.continuous = _filmic.continuous = YES;
+        _exposure.accessibilityLabel = @"Exposure in stops";
+        _filmic.accessibilityLabel = @"Filmic highlight compression";
+        auto reset = [NSButton buttonWithTitle:@"Reset display" target:self action:@selector(resetTone:)];
+        reset.frame = NSMakeRect(126,12,132,30);
+        for (NSView *item in @[_evLabel,_filmLabel,_exposure,_filmic,reset]) [panel addSubview:item];
+        controller.view = panel;
+        _tonePanel.contentViewController = controller;
+        [self toneChanged:nil];
+    }
+    [_tonePanel showRelativeToRect:sender.bounds ofView:sender preferredEdge:NSRectEdgeMinY];
+}
+- (void)resetTone:(id)sender {
+    _exposure.floatValue = _filmic.floatValue = 0;
+    [self toneChanged:nil];
+}
+- (NSBitmapImageRep *)presentLinear {
+    if (!_linear) return nil;
+    const auto &img = *_linear;
+    bool slice = _view.slice >= 0;
+    auto rgb = img.rgb(slice ? 0 : _ev, slice ? 0 : _amount);
+    auto rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
+        pixelsWide:img.width pixelsHigh:img.height bitsPerSample:8 samplesPerPixel:3
+        hasAlpha:NO isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+        bytesPerRow:img.width*3 bitsPerPixel:24];
+    if (!rep) return nil;
+    memcpy(rep.bitmapData,rgb.data(),rgb.size());
+    auto picture = [[NSImage alloc] initWithSize:rep.size];
+    [picture addRepresentation:rep];
+    _canvas.image = picture;
+    return rep;
+}
+- (void)applyExposure:(float)ev filmic:(float)amount {
+    _ev = ev;
+    _amount = amount;
+    if (_view.slice < 0) [self presentLinear];
+}
+- (void)toneChanged:(id)sender {
+    float ev = _exposure.floatValue, amount = _filmic.floatValue;
+    _evLabel.stringValue = [NSString stringWithFormat:@"Exposure    %+.2f EV",ev];
+    _filmLabel.stringValue = [NSString stringWithFormat:@"Filmic highlights    %.0f%%",100*amount];
+    [self applyExposure:ev filmic:amount];
+    [_follower applyExposure:ev filmic:amount];
+}
+- (void)setTraceSamples:(unsigned)samples {
+    _trace.state = samples ? NSControlStateValueOn : NSControlStateValueOff;
+    if (samples) [_samples selectItemWithTag:samples];
+    [self traceChanged:nil];
+}
+- (void)traceChanged:(id)sender {
+    unsigned samples = _trace.state ? unsigned(_samples.selectedTag) : 0;
+    if (_view.samples == samples) return;
+    _view.samples = samples;
+    if (_path && _view.slice < 0) [self redraw];
 }
 - (void)linkCameraTo:(HeroPreview *)follower {
     _follower = follower;
@@ -121,13 +222,16 @@
         return;
     _path = [path copy];
     _view.slice = depth;
+    _linear.reset();
     _canvas.image = nil;
     [self redraw];
 }
 - (void)reset:(id)sender {
     auto depth = _view.slice;
+    auto samples = _view.samples;
     _view = cloud::View{};
     _view.slice = depth;
+    _view.samples = samples;
     [self redraw];
 }
 - (void)moveX:(CGFloat)x y:(CGFloat)y pan:(BOOL)pan {
@@ -151,6 +255,7 @@
 - (void)stop {
     _path = nil;
     ++_ticket;
+    _linear.reset();
     _canvas.image = nil;
     dispatch_async(_queue, ^{
       self->_gpu.reset();
@@ -166,7 +271,7 @@
     _status.stringValue = [NSString stringWithFormat:@"%.0f%%   ·   Rendering…", 100 * _view.zoom];
     if (!_testing)
         [self render:token draft:YES];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, _testing ? 0 : 200 * NSEC_PER_MSEC),
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, _testing ? 0 : (_view.samples ? 350 : 200) * NSEC_PER_MSEC),
                    dispatch_get_main_queue(), ^{
                      if (token == self->_ticket)
                          [self render:token draft:NO];
@@ -179,7 +284,8 @@
         return;
 
     cloud::View snapshot = _view;
-    snapshot.width = draft ? 320 : 1296;
+    bool trace = !draft && snapshot.slice < 0 && snapshot.samples;
+    snapshot.width = draft ? 320 : (trace ? 512 : 1296);
     snapshot.draft = draft;
     // Drop queued stale frames. Let an in-flight small preview finish while
     // dragging, but interrupt full renders between Metal submissions.
@@ -211,37 +317,40 @@
               cloud::View camera = snapshot;
               if (!draft)
                   camera.cancelled = [self, token] { return token != self->_ticket; };
-              auto img = self->_gpu->draw(camera);
-              if (img.pixels.empty())
-                  return;
-              auto rgb = img.rgb();
-              auto rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
-                                                                 pixelsWide:img.width
-                                                                 pixelsHigh:img.height
-                                                              bitsPerSample:8
-                                                            samplesPerPixel:3
-                                                                   hasAlpha:NO
-                                                                   isPlanar:NO
-                                                             colorSpaceName:NSDeviceRGBColorSpace
-                                                                bytesPerRow:img.width * 3
-                                                               bitsPerPixel:24];
-              if (!rep)
-                  throw std::runtime_error("Image allocation failed");
-              memcpy(rep.bitmapData, rgb.data(), rgb.size());
-              dispatch_async(dispatch_get_main_queue(), ^{
-                if (token != self->_ticket &&
-                    (!draft || ![path isEqual:self->_path] || snapshot.slice != self->_view.slice))
-                    return;
-                auto picture = [[NSImage alloc] initWithSize:rep.size];
-                [picture addRepresentation:rep];
-                self->_canvas.image = picture;
-                if (!draft) {
-                    self->_status.stringValue =
-                        [NSString stringWithFormat:@"%.0f%%   ·   Metal", 100 * snapshot.zoom];
-                    if (self.completed)
-                        self.completed(rep, rows, path);
-                }
-              });
+              auto publish = [=](unsigned done, const cloud::Image &img) {
+                  @autoreleasepool {
+                  if (token != self->_ticket && !draft) return;
+                  if (img.pixels.empty())
+                      return;
+                  auto frame = std::make_shared<const cloud::Image>(img);
+                  dispatch_async(dispatch_get_main_queue(), ^{
+                    if (token != self->_ticket &&
+                        (!draft || ![path isEqual:self->_path] || snapshot.slice != self->_view.slice))
+                        return;
+                    self->_linear = frame;
+                    NSBitmapImageRep *rep = nil;
+                    try { rep = [self presentLinear]; }
+                    catch (const std::exception &err) { NSLog(@"Display failed: %s",err.what()); }
+                    if (!rep) {
+                        self->_linear.reset();
+                        self->_status.stringValue = @"Unable to display image";
+                        return;
+                    }
+                    if (!draft) {
+                        self->_status.stringValue = trace ?
+                            [NSString stringWithFormat:@"%.0f%%   ·   Path trace   %u / %u spp",
+                                100 * snapshot.zoom,done,snapshot.samples] :
+                            [NSString stringWithFormat:@"%.0f%%   ·   Metal", 100 * snapshot.zoom];
+                        if (self.completed && (!trace || done == snapshot.samples))
+                            self.completed(rep, rows, path);
+                    }
+                  });
+                  }
+              };
+              if (trace)
+                  self->_gpu->trace(camera, publish);
+              else
+                  publish(0, self->_gpu->draw(camera));
           } catch (const std::exception &e) {
               auto error = [NSString stringWithUTF8String:e.what()];
               dispatch_async(dispatch_get_main_queue(), ^{
@@ -308,7 +417,11 @@
     }
     auto hint = [NSTextField
         labelWithString:@"Drag to orbit    ·    Shift-drag to pan    ·    Scroll or pinch to zoom"];
-    hint.frame = NSMakeRect(16, 14, 420, 20);
+    auto controls = [_preview traceControls];
+    controls.frame = NSMakeRect(16,10,219,28);
+    [root addSubview:controls];
+    hint.stringValue = @"Drag to orbit · Shift-drag to pan";
+    hint.frame = NSMakeRect(243,14,194,20);
     hint.font = [NSFont systemFontOfSize:12];
     hint.textColor = NSColor.secondaryLabelColor;
     [root addSubview:hint];
@@ -356,9 +469,15 @@
                                              atomically:YES])
         exit(3);
     switch (_step++) {
-    case 0:
+    case 0: {
+        // Tone changes reuse the completed frame and reset byte-for-byte.
+        [_preview applyExposure:-1 filmic:1];
+        auto altered = _preview.canvas.image.TIFFRepresentation;
+        [_preview applyExposure:0 filmic:0];
+        if ([altered isEqual:_preview.canvas.image.TIFFRepresentation]) exit(4);
         ((HeroCanvas *)_preview.canvas).moveCamera(-.16, -.07, NO);
         break;
+    }
     case 1:
         ((HeroCanvas *)_preview.canvas).moveCamera(.08, -.04, YES);
         break;

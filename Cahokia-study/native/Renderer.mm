@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <simd/simd.h>
 #include <stdexcept>
@@ -39,6 +40,8 @@ std::string lightingSource(const std::string &dir) {
     if (offset == std::string::npos)
         throw std::runtime_error("Lighting.metal is missing LightingSettings.h");
     source.replace(offset, sizeof(settingsInclude) - 1, read(dir + "/LightingSettings.h"));
+    constexpr char scatterInclude[] = "#include \"Scatter.metal\"";
+    source.replace(source.find(scatterInclude), sizeof(scatterInclude)-1, read(dir + "/Scatter.metal"));
     return source;
 }
 } // namespace
@@ -52,8 +55,10 @@ struct Renderer::Impl {
     Pipeline light, orbit, extended, flow, warp;
     Texture rest, target, field;
     Grid grid;
+    std::string shaderDir;
 
     explicit Impl(const std::string &dir) {
+        shaderDir = dir;
         device = MTLCreateSystemDefaultDevice();
         check(device != nil);
         queue = [device newCommandQueue];
@@ -67,7 +72,7 @@ struct Renderer::Impl {
             warp = pipeline(lib, @"warp");
         } else {
 
-            assert(false && "Metal source not compiled into the app bundle");
+            // CLI and Makefile builds compile the bundled sources at runtime.
             auto text = lightingSource(dir) + "\n" + read(dir + "/Motion.metal");
             NSError *error = nil;
             lib = [device newLibraryWithSource:[NSString stringWithUTF8String:text.c_str()]
@@ -237,21 +242,41 @@ void Renderer::reset() { impl->reset(); }
 Image Renderer::draw(View v) { return impl->draw(v); }
 // Compile the offline kernels separately so the live preview stays small.
 Image Renderer::studioPath(const std::string &dir, unsigned samples,
-                           std::function<void(unsigned, const Image &)> progress) {
+                           std::function<void(unsigned, const Image &)> progress, bool ground) {
+    return walk(dir, {}, samples, progress, ground, false);
+}
+
+Image Renderer::trace(View view, std::function<void(unsigned, const Image &)> progress) {
+    if (view.width < 8 || view.width > 800 || view.slice >= 0 || !view.samples)
+        throw std::runtime_error("Invalid trace view");
+    return walk(impl->shaderDir, view, view.samples, progress, false, true);
+}
+
+Image Renderer::walk(const std::string &dir, View view, unsigned samples,
+                     std::function<void(unsigned, const Image &)> progress, bool ground, bool viewer) {
     auto &r = *impl;
+    Image fill{};
+    if (viewer) {
+        view.transport = 5;
+        fill = draw(view);
+        if (fill.pixels.empty()) return {};
+    }
     auto tex = r.rest;
     if (!tex || !samples)
         throw std::runtime_error("Missing grid or samples");
-    auto source = lightingSource(dir) + "\n" + read(dir + "/Scatter.metal");
-    NSError *err = nil;
-    auto lib = [r.device newLibraryWithSource:[NSString stringWithUTF8String:source.c_str()]
-                                      options:nil
-                                        error:&err];
-    check(lib != nil, err);
+    auto lib = [r.device newDefaultLibrary];
+    if (!lib) {
+        auto source = lightingSource(dir);
+        NSError *err = nil;
+        lib = [r.device newLibraryWithSource:[NSString stringWithUTF8String:source.c_str()]
+                                    options:nil error:&err];
+        check(lib != nil, err);
+    }
     auto build = r.pipeline(lib, @"brickMax");
     auto start = r.pipeline(lib, @"startWalk");
     auto advance = r.pipeline(lib, @"advanceWalk");
-    auto major = r.texture((tex.width + 7) / 8, (tex.height + 7) / 8, (tex.depth + 7) / 8);
+    auto major = r.texture(unsigned((tex.width+7)/8), unsigned((tex.height+7)/8),
+                           unsigned((tex.depth+7)/8));
     auto dispatch = [&](Pipeline pipe, MTLSize size, MTLSize group, auto bind) {
         @autoreleasepool {
             auto cmd = [r.queue commandBuffer];
@@ -266,7 +291,8 @@ Image Renderer::studioPath(const std::string &dir, unsigned samples,
         [enc setTexture:tex atIndex:0];
         [enc setTexture:major atIndex:1];
     });
-    constexpr unsigned width = 333, height = 180, N = width * height, batch = 8;
+    const unsigned width = viewer ? view.width : 333, height = viewer ? width*5/8 : 180;
+    const unsigned N = width*height, batch = std::min(8u, 480000u/N);
     auto buffer = [&](size_t bytes) {
         auto b = [r.device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
         check(b != nil);
@@ -276,16 +302,32 @@ Image Renderer::studioPath(const std::string &dir, unsigned samples,
     auto results = buffer(N * batch * 16), count = buffer(4);
     struct Config {
         simd_float4 span;
-        unsigned width, height, first, count, iterations, single, ground, pad;
-    } c = {{float(tex.width), float(tex.height), float(tex.depth), float(r.grid.spacing * 1.62)},
-           width,
-           height,
-           0,
-           0,
-           0,
-           0,
-           1,
-           0};
+        unsigned width, height, first, count, iterations, viewer, ground;
+        float zoom;
+        simd_float4 right, up, eye;
+        unsigned sampling;
+    } c{};
+    // A/B controls apply to both the viewer and headless studio renderer.
+    // Use fractional shadows by default. Sun guidance remains opt-in
+    // because this proposal raised variance slightly on seed 999.
+    c.sampling = 2;
+    if (const char *mode = std::getenv("CAHOKIA_SAMPLING")) {
+        if (std::string(mode) == "classic") c.sampling = 0;
+        else if (std::string(mode) == "guide") c.sampling = 1;
+        else if (std::string(mode) == "both") c.sampling = 3;
+        else if (std::string(mode) == "short") c.sampling = 6;
+    }
+    c.span = {float(tex.width),float(tex.height),float(tex.depth),float(r.grid.spacing*1.62)};
+    c.width = width;
+    c.height = height;
+    c.viewer = viewer;
+    c.ground = ground;
+    c.zoom = view.zoom;
+    const float cy = std::cos(view.yaw), sy = std::sin(view.yaw);
+    const float cp = std::cos(view.pitch), sp = std::sin(view.pitch);
+    c.right = {cy, 0, -sy, view.panX};
+    c.up = {-sy*sp, cp, -cy*sp, view.panY};
+    c.eye = {sy*cp, sp, cy*cp, 0};
     Image image{width, height, {}};
     image.pixels.resize(N);
     std::vector<simd_double4> sum(N, simd_double4{});
@@ -298,6 +340,7 @@ Image Renderer::studioPath(const std::string &dir, unsigned samples,
         });
         unsigned live = c.count;
         while (live) {
+            if (view.cancelled && view.cancelled()) return {};
             c.iterations = live > 10000 ? 256 : live > 512 ? 1024 : 8192;
             *(unsigned *)count.contents = 0;
             dispatch(advance, MTLSizeMake(live, 1, 1), MTLSizeMake(128, 1, 1), [&](auto enc) {
@@ -321,7 +364,8 @@ Image Renderer::studioPath(const std::string &dir, unsigned samples,
         unsigned done = j + c.count / N;
         for (unsigned i = 0; i < N; i++)
             for (int k = 0; k < 4; k++)
-                image.pixels[i][k] = sum[i][k] / done;
+                image.pixels[i][k] = viewer && k == 3 ? fill.pixels[i][3] :
+                    sum[i][k] / done + (viewer ? fill.pixels[i][k] : 0);
         progress(done, image);
     }
     return image;

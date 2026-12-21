@@ -1,15 +1,45 @@
 #include "NetworkVolume.hpp"
+#include "HeroVolume.hpp"
 #import <Foundation/Foundation.h>
+#include <charconv>
 #include <fstream>
+#include <string_view>
 #include <iostream>
+static unsigned sampleCount(std::string_view arg) {
+    unsigned n = 0;
+    auto end = arg.data() + arg.size();
+    auto result = std::from_chars(arg.data(), end, n);
+    if (result.ec != std::errc{} || result.ptr != end || n == 0 || n > 65536)
+        throw std::runtime_error("Expected 1 to 65536 samples per pixel");
+    return n;
+}
 int main(int argc, char **argv) {
     @autoreleasepool {
-        if (argc != 3 && argc != 4)
+        if (argc < 3 || argc > 5)
             return 2;
         try {
             cloud::Renderer gpu(CAHOKIA_DIR);
             std::string dir = argv[2];
-            if (std::string(argv[1]) == "--studio" || std::string(argv[1]) == "--path") {
+            const std::string mode = argv[1];
+            if (mode == "--hero") {
+                if (argc != 5) throw std::runtime_error("Use --hero OUT HERO_CLOUD.vdb SAMPLES");
+                auto v = cloud::heroVolume(argv[3]);
+                // Match the Disney preview's horizontal window. Keep the same
+                // native crop and uniform scale for both studio renderers.
+                v.grid.spacing = .416666667 * (1225. / 736.) * 4 / 1.62 * 800 / v.grid.nx;
+                gpu.upload(std::move(v));
+                cloud::View view{666};
+                view.transport = 4;
+                gpu.draw(view).write(dir + "/studio");
+                gpu.studioPath(CAHOKIA_DIR, sampleCount(argv[4]),
+                               [&](unsigned n, const cloud::Image &image) {
+                                   if (n%64==0 || n==8) image.write(dir + "/path");
+                                   std::cout << n << " spp" << std::endl;
+                               }).write(dir + "/path");
+                return 0;
+            }
+            const bool trace = mode == "--path" || mode == "--path-no-ground";
+            if (mode == "--studio" || trace) {
                 // Load the exported half-VDB preview without rebuilding it.
                 std::ifstream file(dir + "/density.vol", std::ios::binary);
                 cloud::Grid g{800, 500, 602, .416666667 * (1225. / 736.) * 4 / 1.62};
@@ -18,8 +48,10 @@ int main(int argc, char **argv) {
                 if (!file.read((char *)v.density.data(), 4 * g.count()))
                     return 3;
                 gpu.upload(std::move(v));
-                if (std::string(argv[1]) == "--path") {
-                    gpu.studioPath(CAHOKIA_DIR, argc == 4 ? std::stoul(argv[3]) : 512,
+                if (trace) {
+                    const bool ground = mode == "--path";
+                    const auto output = dir + (ground ? "/path" : "/path-no-ground");
+                    gpu.studioPath(CAHOKIA_DIR, argc == 4 ? sampleCount(argv[3]) : 512,
                                    [&](unsigned n, const cloud::Image &image) {
                                        double indirect = 0, L = 0;
                                        for (auto pixel : image.pixels) {
@@ -30,9 +62,9 @@ int main(int argc, char **argv) {
                                                  << " indirect " << indirect / image.pixels.size()
                                                  << std::endl;
                                        if (n % 32 == 0 || n == 8)
-                                           image.write(dir + "/path");
-                                   })
-                        .write(dir + "/path");
+                                           image.write(output);
+                                   }, ground)
+                        .write(output);
                     return 0;
                 }
                 cloud::View view{666};

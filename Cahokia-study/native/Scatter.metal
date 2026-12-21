@@ -1,17 +1,23 @@
 // Unbiased free flights in the trilinear density. One continuation and
 // one shadow ray per path. Distances are in voxel units. The WDAS cloud
-// has unit albedo, so HG sampling cancels the phase/pdf at continuation.
+// has unit albedo. Guided continuations carry a phase/PDF correction.
 struct TraceConfig {
     float4 span; // grid dimensions, extinction per voxel
     uint width, height, first, count;
-    uint iterations, single, ground, unused;
+    uint iterations, viewer, ground;
+    float zoom;
+    float4 right, up, eye;
+    uint sampling;
 };
+constant uint guideSun = 1u, ratioShadow = 2u, shortShadow = 4u;
 struct Walk {
     float3 p, d, shadow;
     float sun, pending, weight;
     uint rng, pixel, order;
     float indirect;
+    uint shadowHits; // occupies the former tail padding of the 80-byte record
 };
+static_assert(sizeof(Walk) == 80, "Renderer.mm path buffer stride");
 uint mixSeed(uint x) {
     x = (x ^ (x >> 16)) * 0x7feb352du;
     x = (x ^ (x >> 15)) * 0x846ca68bu;
@@ -29,6 +35,29 @@ float3 scatterHG(float3 d, thread uint &rng) {
     float theta = 2 * M_PI_F * uniform01(rng);
     float3 u = normalize(cross(d, abs(d.y) < .9f ? float3(0, 1, 0) : float3(1, 0, 0)));
     return normalize(mu * d + sqrt(1 - mu * mu) * (cos(theta) * u + sin(theta) * cross(d, u)));
+}
+// At early collisions, mix the physical HG lobe with an HG lobe about
+// the sun. Probe the local sunward optical depth to avoid guiding inside
+// opaque cores. These probes affect only the proposal, never the lighting.
+float3 guidedScatter(texture3d<float> density, constant TraceConfig &c,
+                     float3 sun, thread Walk &w) {
+    float3 d = w.d;
+    if (!(c.sampling & guideSun) || w.order > 5)
+        return scatterHG(d, w.rng);
+    float tau = 0;
+    for (int j = 0; j < 4; ++j) {
+        float3 uv = (w.p + (2*j+1)*sun) / c.span.xyz;
+        if (any(uv < 0) || any(uv >= 1)) break;
+        tau += 2 * c.span.w * max(0.f, density.sample(linearVolume, uv).x);
+    }
+    float share = .06f * exp(-tau);
+    if (share < .001f) return scatterHG(d, w.rng);
+    float3 wi = scatterHG(uniform01(w.rng) < share ? sun : d, w.rng);
+    float physical = phase(clamp(dot(d, wi), -1.f, 1.f), .877f);
+    float guide = phase(clamp(dot(sun, wi), -1.f, 1.f), .877f);
+    // Both proposals can generate wi. Use their full mixture density.
+    w.weight *= physical / mix(physical, guide, share);
+    return wi;
 }
 // Each 8^3 brick includes the neighboring bricks and one sample of
 // interpolation support. Its bound holds for a flight of up to 8 voxels.
@@ -53,8 +82,16 @@ kernel void startWalk(device Walk *paths [[buffer(0)]], constant TraceConfig &c 
                  float2(uniform01(w.rng), uniform01(w.rng))) /
                 float2(c.width, c.height);
     float3 origin;
-    studioRay(uv, c.span.xyz * (c.span.w / 1.62f), origin, w.d);
-    origin *= 1.62f / c.span.w;
+    if (c.viewer) {
+        float2 plane = (float2(uv.x, 1-uv.y) - .5f - float2(c.right.w,c.up.w))
+                     * c.span.xy / c.zoom;
+        origin = .5f*c.span.xyz + plane.x*c.right.xyz + plane.y*c.up.xyz
+               + length(c.span.xyz)*c.eye.xyz;
+        w.d = -c.eye.xyz;
+    } else {
+        studioRay(uv, c.span.xyz * (c.span.w / 1.62f), origin, w.d);
+        origin *= 1.62f / c.span.w;
+    }
     float2 hit = interval(origin, w.d, c.span.xyz);
     w.p = hit.x < hit.y ? clamp(origin + hit.x * w.d, float3(0), c.span.xyz - .0001f) : origin;
     w.weight = 1;
@@ -69,8 +106,14 @@ kernel void advanceWalk(texture3d<float> density [[texture(0)]],
                         uint i [[thread_position_in_grid]]) {
     Walk w = input[i];
     float3 n = c.span.xyz;
-    float3 sun = studioSun();
+    float3 sun = c.viewer ? normalize(float3(-.49,.86,-.04)) : studioSun();
     float3 sky = float3(.03, .07, .23), E = float3(2.6, 2.5, 2.3);
+    if (c.viewer) {
+        sky = float3(0);
+        float altitude = 1 - (float((w.pixel / c.width) % c.height) + .5f) / c.height;
+        float air = .03f + .55f * (1-altitude)*(1-altitude);
+        E = float3(2.69,2.50,1.93)*(1-air);
+    }
     for (uint k = 0; k < c.iterations; k++) {
         bool shadow = w.pending > 0;
         float3 p = shadow ? w.shadow : w.p;
@@ -92,6 +135,7 @@ kernel void advanceWalk(texture3d<float> density [[texture(0)]],
             if (c.ground && d.y < 0 && t > 0 && length(disk.xz - center.xz) < 20000 * scale) {
                 w.weight *= .2f;
                 w.order++;
+                w.shadowHits = 0;
                 w.pending = w.weight * sun.y / M_PI_F;
                 float2 s = interval(disk, sun, n);
                 w.shadow = s.x < s.y ? clamp(disk + s.x * sun, float3(0), n - .0001f) : disk;
@@ -110,7 +154,18 @@ kernel void advanceWalk(texture3d<float> density [[texture(0)]],
         bool accept = false;
         if (step < 8 && !outside(p, n)) {
             float rho = density.sample(linearVolume, p / n).x;
-            accept = rho > uniform01(w.rng) * bound;
+            if (shadow && (c.sampling & ratioShadow) && (!(c.sampling & shortShadow) || w.shadowHits < 2)) {
+                // Ratio tracking accumulates fractional visibility instead of
+                // returning a binary shadow sample. Short mode switches to ordinary
+                // delta tracking after two candidates to bound extra cost.
+                w.shadowHits++;
+                w.pending *= 1 - saturate(rho / bound);
+                // Roulette on tiny contributions preserves expected visibility.
+                if (!(c.sampling & shortShadow) && w.pending > 0 && w.pending < .0001f)
+                    w.pending = uniform01(w.rng) * .0001f < w.pending ? .0001f : 0;
+            } else {
+                accept = rho > uniform01(w.rng) * bound;
+            }
         }
         if (shadow) {
             w.shadow = p;
@@ -121,8 +176,9 @@ kernel void advanceWalk(texture3d<float> density [[texture(0)]],
             if (accept) {
                 w.order++;
                 w.shadow = p;
+                w.shadowHits = 0;
                 w.pending = w.weight * phase(dot(d, sun), .877f);
-                w.d = scatterHG(d, w.rng);
+                w.d = guidedScatter(density, c, sun, w);
             }
         }
     }

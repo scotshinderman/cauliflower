@@ -17,6 +17,10 @@ target_compile_definitions(cahokia_tests PRIVATE CAHOKIA_DIR="${CMAKE_CURRENT_SO
 add_test(NAME cahokia_core_checks COMMAND cahokia_tests)
 
 set(study_resources Billowy.json Lighting.metal LightingSettings.h Motion.metal assembly.txt)
+# Xcode compiles Scatter through Lighting.metal, sharing the camera and phase code.
+if(NOT CMAKE_GENERATOR STREQUAL "Xcode")
+  list(APPEND study_resources Scatter.metal)
+endif()
 set_source_files_properties(${study_resources} PROPERTIES MACOSX_PACKAGE_LOCATION Resources HEADER_FILE_ONLY ON)
 add_executable(Cahokia MACOSX_BUNDLE Viewer.mm Canvas.mm Graph.mm ${study_resources})
 set_source_files_properties(
@@ -89,3 +93,19 @@ add_custom_command(TARGET Cahokia POST_BUILD COMMAND codesign --force --sign - "
 add_executable(disney_transport DisneyTransport.mm)
 target_compile_definitions(disney_transport PRIVATE CAHOKIA_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(disney_transport PRIVATE cahokia_basic)
+
+# Only the RF01 thermo kernel is dispatched. No velocity or pressure step.
+add_executable(hero_thermo HeroThermo.mm)
+add_dependencies(hero_thermo rf01_shaders)
+target_link_libraries(hero_thermo PRIVATE cahokia_basic rf01_common)
+target_compile_definitions(hero_thermo PRIVATE
+    RF01_SOURCE="${PROJECT_BINARY_DIR}/scenes/rf01/all.metal"
+    CAHOKIA_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+
+add_executable(hero_minute HeroMinute.mm)
+target_link_libraries(hero_minute PRIVATE rf01_common)
+target_include_directories(hero_minute PRIVATE "${PROJECT_SOURCE_DIR}/scenes/rf01")
+target_compile_definitions(hero_minute PRIVATE RF_N=384
+  RF_SHADER="${PROJECT_BINARY_DIR}/scenes/rf01/all.metal"
+  MINUTE_SRC="${CMAKE_CURRENT_SOURCE_DIR}")
+add_dependencies(hero_minute rf01_shaders)

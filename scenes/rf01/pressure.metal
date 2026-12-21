@@ -4,7 +4,9 @@ using namespace metal;
 #define RF_N 96
 #endif
 constant int N = RF_N, H = RF_N * RF_N, Z = 300, B = RF_N / 3;
-#ifdef BOMEX_CALM
+#ifdef HERO_MINUTE
+constant float dx = 4.f, dz = 4.f;
+#elif defined(BOMEX_CALM)
 constant float dx = 3200.f / RF_N, dz = 10.f;
 #elif defined(BOMEX)
 constant float dx = 6400.f / RF_N, dz = 10.f;
@@ -40,7 +42,7 @@ kernel void horizontal(device float2 *spec, device float4 *m, device float *p, c
     float sign = pass < 2 ? -1.f : 1.f;
     for (uint r = 0; r < 3; r++) {
         int i = base + s * (3 * t + r);
-        v[B * r + (reverse_bits(t) >> (RF_N == 96 ? 27 : 26))] = pass == 0 ? float2(divM(m, i), 0) : spec[i];
+        v[B * r + (reverse_bits(t) >> (RF_N == 96 ? 27 : RF_N == 192 ? 26 : 25))] = pass == 0 ? float2(divM(m, i), 0) : spec[i];
     }
     for (uint h = 1; h < B; h *= 2) {
         threadgroup_barrier(mem_flags::mem_threadgroup);

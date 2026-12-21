@@ -16,6 +16,8 @@
 // The follower owns its volume and slice, but shares the leader's camera.
 - (void)linkCameraTo:(HeroPreview *)follower;
 - (void)display:(NSString *)path slice:(BOOL)slice;
+- (NSView *)traceControls;
+- (void)setTraceSamples:(unsigned)samples;
 - (void)stop;
 - (void)reset:(id)sender;
 - (void)moveX:(CGFloat)x y:(CGFloat)y pan:(BOOL)pan;

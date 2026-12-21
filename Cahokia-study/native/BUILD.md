@@ -281,3 +281,83 @@ The positional render arguments are output folder, image width, samples per pixe
 The separate studio.png pair uses the WDAS perspective camera, RGB sun, sky and extinction scale 4, with both images displayed at unit exposure. Metal retains the viewer grid, scales its sky probes to the scene sky and omits the diffuse ground disk. Disney’s supplied Mitsuba EXR uses the original higher-resolution asset. This pair illustrates the combined differences. Use the same-grid pair for measuring the scattering approximation.
 
 Cloud data and reference image © 2017 Disney Enterprises, Inc., [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). The comparisons use resampled density and new Metal and Mitsuba renders.
+
+### Metal path tracing with the Disney studio camera
+
+Use the same `bin`, `py` and `out` as above after exporting density.vol. The path tracer uses the 800 × 500 × 602 Disney preview volume, the studio transform and a 333 × 180 film. It is an offline option. The interactive viewer retains the original lighting.
+
+```sh
+"$bin/disney_transport" --studio "$out"
+"$bin/disney_transport" --path "$out" 1024
+"$bin/disney_transport" --path-no-ground "$out" 512
+"$py" disney_three.py "$out"
+```
+
+[Scatter.metal](Scatter.metal) tracks free flights with local bounds on extinction, samples new directions from the Henyey–Greenstein phase function and tests sun visibility at every collision. Rays continue across gaps until they escape. The host compacts unfinished paths in batches without a bounce cutoff. The default path pass includes the WDAS diffuse disk. The second pass omits it to match the old preview geometry. Both use the same camera, sun, unit scattering albedo, extinction, phase function and constant sky.
+
+Use disney-three.png for the WDAS scene and disney-no-ground.png for the controlled comparison. The right pane always comes from the supplied full-resolution Disney Mitsuba EXR. All panes use unit exposure and the same sRGB display transform. The script reads linear PFM files because the legacy PPM writer applies viewer exposure. The metrics include the sky and measure mean absolute error in linear luminance.
+
+### Native HERO_CLOUD in the same Disney camera
+
+From the native directory, after the studio comparison above, run
+
+```sh
+hero="$HOME/Downloads/Cahokia-study/Billowy/native/42/Billowy/hero/chain/HERO_CLOUD.vdb"
+mkdir -p "$out/native-42"
+"$bin/disney_transport" --hero "$out/native-42" "$hero" 1024
+"$py" disney_three.py "$out/native-42" "$out"
+open -n "$bin/Cahokia.app" --args --compare-trace
+```
+
+The command line fits the native grid to the same horizontal world span as the Disney preview. The reference pane reads the Disney Metal path.pfm. Both use the same studio camera and exposure. As in the Disney comparison, the preview omits the ground bounce. To compare multiple directories, pass the common parent and two or more label=folder arguments to disney_three.py.
+
+The app uses its own interactive camera. To reopen a specific cached variant, append `--saved-run` followed by its folder name under Billowy/native. This includes all 16 parameter values for edited runs.
+
+## Phase 3 — zero-time atmospheric conversion
+
+The `hero_thermo` target uses the generated RF01 shader source. It only dispatches `thermo`. The 384² × 300 configuration here does not exercise the RF01 pressure solver or advance a timestep. The output is a scalar initialization, not a restart checkpoint.
+
+```sh
+cd ~/dev/cauliflower
+b=/var/tmp/cahokia-disney-xcode
+cmake -S . -B "$b" -DCAHOKIA=ON -G Xcode
+cmake --build "$b" --config Release --target hero_thermo disney_transport -j3
+bin="$b/Cahokia-study/native/Release"
+study="$HOME/Downloads/Cahokia-study"
+key=999,1,2,0.25,1,30,0.75,1,2,3,7,3,0.9,2.01234,8,0,-1
+hero="$study/Billowy/native/$key/Billowy/hero/chain/HERO_CLOUD.vdb"
+run="$study/Phase3/seed-999"
+mkdir -p "$run"
+"$bin/hero_thermo" "$hero" "$run"
+"$bin/hero_thermo" --wedge "$hero" "$run"
+"$bin/hero_thermo" --render "$run" reconstructed
+"$bin/hero_thermo" --render "$run" target
+"$bin/disney_transport" --hero "$run" "$hero" 1024
+cd Cahokia-study/native
+uv run --no-project --with numpy --with matplotlib --with pillow python hero_roundtrip.py "$run" "$run/path.pfm"
+```
+
+The comparison starts with the positive density inside the graph viewer’s HERO_CLOUD crop. Each group of 3³ native voxels fills one 4 m atmospheric cell. The last partial block uses zero padding. The native X, −Z, Y axes become the solver's X, Y, Z axes. The first block is at cell (48, 101, 45). Each positive density unit represents 1 g/m³ of liquid. This is a chosen water calibration for the artwork. The reconstructed render converts diagnosed liquid back to optical density and interpolates to the original camera grid. The target render repeats the interpolation on the input to isolate resampling loss.
+
+Files contain little-endian float32, shaped (300,384,384) in Z,Y,X order, with pairs interleaved where applicable. `state.f32` contains theta_l minus 289 K and total water in g/kg minus 9. `levels.f32` contains 300 rows of center density, upper-face density, Exner function and pressure in Pa. `thermo.f32` contains buoyancy in m/s² after horizontal mean removal and liquid in kg/kg. `target.f32` stores liquid in g/m³. Verification checks all cells, including dry ones, and rejects invalid states or excess liquid and buoyancy errors.
+
+Buoyancy is prescribed before mean removal as B times D/(D+0.25), where D is fog smoothed with two separable box filters. The baseline uses 68 m per pass and B = 0.02 m/s². The wedge varies each pass width (20 or 68 m) and B (0.01, 0.02 or 0.04 m/s²). Clear-air humidity uses the same 68 m smoothing in every case. The scalar inverse uses saturation inside the cloud and solves for temperature and total water at the desired virtual potential temperature. The wedge saves one vertical plane at y = 694 m per variant and full-volume statistics in wedge.csv. The clear positive fraction is the share of summed positive buoyancy in cells with zero target water. Negative surroundings arise from subtracting the horizontal mean and do not imply a downdraft.
+
+### One-minute entrainment comparison
+
+From the native directory, with the same build and HERO_CLOUD paths as above, run
+
+```sh
+minute="$run/minute"
+mkdir -p "$minute"
+cmake --build "$b" --config Release --target hero_thermo hero_minute
+"$bin/hero_thermo" --states "$hero" "$minute"
+"$bin/hero_minute" "$minute"
+uv run --no-project --with numpy --with pillow python minute_report.py "$minute"
+```
+
+The report requires ffmpeg with libx264. A second argument to hero_minute can select one pair (for example 20-40) or just the pressure test (test). Each run starts at rest. The two numbers are the smoothing width in metres and nominal buoyancy in thousandths of m/s². Each pair shares exactly the same initial thermodynamic fields.
+
+The 384 × 384 × 300 solver uses 4 m cells, WENO-9 momentum and scalar fluxes, three-stage SSPRK and a mass-flux projection at each stage. Time steps target a maximum advective Courant number of 0.5 and end at 3 s frame boundaries. Saturation adjustment diagnoses liquid and buoyancy throughout. No surface forcing, radiation, wind or imposed velocity is applied. Natural entrainment comes from the resolved flow and numerical mixing. Enhanced entrainment adds conservative face diffusion of total water and liquid-water potential temperature. The diffusivity ramps up to 0.5 m²/s as the wetter cell reaches 0.01 g/kg liquid and fades to zero as the drier cell goes from 0.01 to 0.1 g/kg. This is an artificial mixing experiment.
+
+Each case stores 21 linear RGBA float32 studio previews (320 × 592) and a fixed vertical section (300 × 384, increasing height first dimension) with upper-face u and w in m/s, liquid in g/m³ and buoyancy in m/s². The previews sample the 4 m grid directly and share a fixed +1 stop display adjustment. The report highlights dilute liquid in teal. Its rim statistics sample the highest cell above 0.05 g/m³ in each section column reaching index 120 or higher. Section velocities describe local flow. They cannot establish a 3D parcel trajectory.

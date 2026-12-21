@@ -73,12 +73,15 @@ float4 march(texture3d<float> density, float3 o, float3 d, float3 sun, constant 
         float tauSeg = sigma * ds;
         float alpha = tauSeg < .001f ? tauSeg * (1 - .5f * tauSeg) : 1 - exp(-tauSeg);
         float3 irradiance = studio ? float3(2.6, 2.5, 2.3) : float3(2.69, 2.50, 1.93);
+        // The viewer tracer replaces only sunlight. Keep the same backdrop,
+        // visibility probes, atmosphere and exposure as the preview.
+        if (s.corner.w == 5) direct = 0;
         L += T * alpha * (irradiance * direct + diffuseFill);
         T *= exp(-sigma * ds);
     }
     if (studio)
         return float4(L + T * float3(.03, .07, .23), 1 - T);
-    if (s.corner.w > 0)
+    if (s.corner.w > 0 && s.corner.w != 5)
         return float4(L, 1 - T);
     float air = .03 + .55 * pow(1 - altitude, 2.f);
     return float4(mix(L + T * sky, sky, air), 1 - T);
@@ -139,3 +142,5 @@ kernel void orbitRender(texture3d<float> density [[texture(0)]],
                length(s.span.xyz) * s.eye.xyz;
     pixels[id.x + size.x * id.y] = march(density, o, -s.eye.xyz, sun, s, 1 - xy.y, true);
 }
+
+#include "Scatter.metal"

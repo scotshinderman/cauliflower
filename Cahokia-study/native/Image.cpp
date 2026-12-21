@@ -4,14 +4,21 @@
 #include <fstream>
 #include <stdexcept>
 namespace cloud {
-std::vector<unsigned char> Image::rgb() const {
+std::vector<unsigned char> Image::rgb(float stops, float filmic) const {
+    const float gain = 2.2f * std::exp2(stops);
     std::vector<unsigned char> bytes;
     bytes.reserve(pixels.size() * 3);
     for (const auto &pixel : pixels)
         for (int c = 0; c < 3; c++) {
-            float linear = pixel[c] * 2.2f;
+            float linear = pixel[c] * gain;
             if (!std::isfinite(linear) || linear < 0)
                 throw std::runtime_error("Invalid radiance");
+            // Smooth highlight shoulder starting at half display white.
+            // Blend in linear light, before the sRGB transfer and clipping.
+            if (filmic > 0 && linear > .5f) {
+                float shoulder = 1.f - .5f * std::exp(-2.f * (linear - .5f));
+                linear += filmic * (shoulder - linear);
+            }
             float srgb =
                 linear <= .0031308f ? 12.92f * linear : 1.055f * std::pow(linear, 1 / 2.4f) - .055f;
             bytes.push_back(std::lround(255 * std::clamp(srgb, 0.f, 1.f)));

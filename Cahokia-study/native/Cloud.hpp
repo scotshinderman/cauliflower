@@ -52,7 +52,7 @@ struct Image {
     unsigned width, height;
     // RGBA in scene-linear light, unexposed. Alpha stores opacity.
     std::vector<std::array<float, 4>> pixels;
-    std::vector<unsigned char> rgb() const;
+    std::vector<unsigned char> rgb(float stops = 0, float filmic = 0) const;
     void write(const std::string &path) const;
 };
 struct View {
@@ -62,18 +62,25 @@ struct View {
     float yaw = 0, pitch = 0, panX = 0, panY = 0, zoom = 1;
     bool draft = false;
     std::function<bool()> cancelled = {};
+    unsigned samples = 0; // Progressive viewer path tracing, zero selects the fast march.
     int transport =
         0; // 0 viewer, 1 single sun, 2 four sun terms, 3 sun + fill before atmosphere, 4 WDAS scene
 };
 class Renderer {
     struct Impl;
     std::shared_ptr<Impl> impl;
+    Image walk(const std::string &, View, unsigned, std::function<void(unsigned, const Image &)>,
+               bool ground, bool viewer);
 
   public:
     explicit Renderer(const std::string &shaderDirectory);
     void upload(Volume volume);
     Image draw(View);
-    Image studioPath(const std::string &, unsigned, std::function<void(unsigned, const Image &)>);
+    Image trace(View, std::function<void(unsigned, const Image &)>);
+    // Offline WDAS camera. RGB is radiance, alpha is the indirect sunlight
+    // coefficient. The ground switch isolates the original preview setup.
+    Image studioPath(const std::string &, unsigned, std::function<void(unsigned, const Image &)>,
+                     bool ground = true);
     size_t allocatedBytes() const;
     void reset();
 };

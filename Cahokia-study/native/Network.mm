@@ -265,7 +265,8 @@ static const struct {
     NSTextField *_referenceStatus;
     NSImage *_referencePoints[2];
     NSImage *_previousPoints[2];
-    BOOL _pairedLaunch, _previousLaunch;
+    BOOL _pairedLaunch, _previousLaunch, _traceLaunch;
+    NSView *_traceControls;
     NSBitmapImageRep *_testLeft, *_testRight;
     SeedRun *_cook;
     NSString *_activeRoot, *_lastSeed;
@@ -361,12 +362,27 @@ static const struct {
     _status.textColor = NSColor.secondaryLabelColor;
     _test = NSProcessInfo.processInfo.environment[@"CAHOKIA_NETWORK_TEST"];
     _previousLaunch = [NSProcessInfo.processInfo.arguments containsObject:@"--compare-previous"];
-    _pairedLaunch = _previousLaunch ||
+    _traceLaunch = [NSProcessInfo.processInfo.arguments containsObject:@"--compare-trace"];
+    _pairedLaunch = _traceLaunch || _previousLaunch ||
                     [NSProcessInfo.processInfo.arguments containsObject:@"--compare-houdini"];
-    _lastSeed = (_test || _pairedLaunch) ? @"42" : SeedRun.defaultSeed;
+    _lastSeed = (_test || (_pairedLaunch && !_traceLaunch)) ? @"42" : SeedRun.defaultSeed;
+    // A saved variant encodes all generator settings. Loading that key prevents
+    // the seed field alone from accidentally requesting a different cloud.
+    NSArray<NSString *> *args = NSProcessInfo.processInfo.arguments;
+    NSUInteger saved = [args indexOfObject:@"--saved-run"];
+    if (saved != NSNotFound && saved+1 < args.count) {
+        NSString *key = args[saved+1];
+        NSCharacterSet *bad =
+            [NSCharacterSet characterSetWithCharactersInString:@"0123456789.,eE+-"].invertedSet;
+        if ([key rangeOfCharacterFromSet:bad].location == NSNotFound &&
+            [key hasPrefix:@(key.longLongValue).stringValue] && [SeedRun ready:key])
+            _lastSeed = key;
+        else if (_test)
+            exit(19);
+    }
     _referenceSource = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [_referenceSource addItemsWithTitles:@[
-        @"Houdini VDB", @"Native · Houdini tables", @"Disney VDB", @"Previous · Seed 42"
+        @"Houdini VDB", @"Native · Houdini tables", @"Disney VDB", @"Previous · Seed 42", @"Same node · Preview"
     ]];
     _referenceSource.target = self;
     _referenceSource.action = @selector(change:);
@@ -390,6 +406,7 @@ static const struct {
         [_referenceSource selectItemAtIndex:2];
     if (_previousLaunch)
         [_referenceSource selectItemAtIndex:3];
+    if (_traceLaunch) [_referenceSource selectItemAtIndex:4];
     _activeRoot = [SeedRun rootForSeed:_lastSeed];
     _basis = [self segments:@[ @"Native", @"Houdini tables" ]];
     [_basis setEnabled:[NSFileManager.defaultManager
@@ -425,6 +442,9 @@ static const struct {
       [weak cooked:seed error:error];
     };
     _preview = [[HeroPreview alloc] initWithQueue:queue status:_status testing:_test != nil];
+    _traceControls = [_preview traceControls];
+    [_root addSubview:_traceControls];
+    if (_traceLaunch) [_preview setTraceSamples:_test ? 8 : 128];
     _preview.completed = ^(NSBitmapImageRep *rep, NSArray *rows, NSString *path) {
       [weak rendered:rep rows:rows path:path];
     };
@@ -651,7 +671,8 @@ static const struct {
     _info.frame = NSMakeRect(x, y + 31, r, 21);
     _scroll.frame = NSMakeRect(x, y + 59, r, h - y - 103);
     [self layoutEditor];
-    _status.frame = NSMakeRect(x, h - 31, r - 85, 20);
+    _traceControls.frame = NSMakeRect(x+r-312,h-37,219,28);
+    _status.frame = NSMakeRect(x, h - 31, r - 317, 20);
     _reload.frame = NSMakeRect(w - 94, h - 37, 82, 30);
 }
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)table {
@@ -907,6 +928,7 @@ static const struct {
         (pts || disney) ? nil : [self stageFile:name root:_activeRoot houdini:NO detail:&detail];
     _style.enabled = !section && (!pts || mode == 0);
     _reset.hidden = !file || section || style;
+    _traceControls.hidden = _reset.hidden;
     if (![_stage isEqual:file]) {
         _stage = file;
         _stageRows = nil;
@@ -927,7 +949,7 @@ static const struct {
         NSString *referenceRoot =
             source == 3 ? [SeedRun.study stringByAppendingPathComponent:@"seeded/42/Billowy"]
                         : SeedRun.study;
-        NSString *reference = [self stageFile:name
+        NSString *reference = source == 4 ? file : [self stageFile:name
                                          root:referenceRoot
                                       houdini:source == 0
                                        detail:&unused];
@@ -937,7 +959,7 @@ static const struct {
         if (fixedDisney)
             _right.image = _disneyImages[style];
         else if (mode == 0 && pts) {
-            _right.image = source == 0 ? _referencePoints[i] : _previousPoints[i];
+            _right.image = source == 4 ? _particles[i] : (source == 0 ? _referencePoints[i] : _previousPoints[i]);
             _referenceStatus.stringValue = @"Points";
         } else
             _referenceStatus.stringValue = @"No volume";
@@ -1149,9 +1171,21 @@ static const struct {
                             : @[ @"front", @"orbit", @"reset", @"base" ])[_step];
     [self save:_testLeft name:[name stringByAppendingString:@"-native.png"]];
     [self save:_testRight
-          name:[name stringByAppendingString:_previousLaunch ? @"-previous.png" : @"-houdini.png"]];
+          name:[name stringByAppendingString:_traceLaunch ? @"-preview.png" : _previousLaunch ? @"-previous.png" : @"-houdini.png"]];
     [self capture:[name stringByAppendingString:@"-viewer.png"]];
     _testLeft = _testRight = nil;
+    if (_traceLaunch && getenv("CAHOKIA_TRACE_SEEDS")) {
+        if (![SeedRun ready:_lastSeed] || ![[self runKey] isEqual:_lastSeed]) exit(20);
+        NSLog(@"Loaded %@", _lastSeed);
+        if (_step++ == 0) {
+            _seedField.stringValue = NSProcessInfo.processInfo.environment[@"CAHOKIA_TRACE_SEEDS"];
+            if (![SeedRun ready:[self runKey]]) exit(21);
+            [_preview setTraceSamples:32];
+            [self startSeed:nil];
+            return;
+        }
+        exit(0);
+    }
     if (nodes && _step) {
         if (_step == 3) {
             NSLog(@"Node regeneration passed");

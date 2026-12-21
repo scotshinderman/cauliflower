@@ -2,6 +2,14 @@
 
 [Build and run](BUILD.md) · [Node inputs and outputs](Nodes.md) · [Metal renderer](renderer-notes.md)
 
+## Path tracing
+
+Enable **Path trace** below a shaded native volume or in the ⌘3 window. Select 8–1,024 samples per pixel. The 512 × 320 image refines progressively. Moving the camera or changing nodes restarts the trace. Unchecking cancels it. Use **Compare → Same node · Preview** to keep the fast renderer on the right with linked orbit, pan and zoom. The control applies to the left pane only.
+
+Click the **sun icon** beside the sample count for ±4 EV exposure and filmic highlight compression. Both work on the latest linear image, including partially completed traces, without restarting sampling. Linked volume views share these settings. Reset display restores the original response. Slices and pre-rendered references stay unchanged.
+
+The graph traces multiply scattered sunlight with the current orthographic camera. It retains the preview’s sky fill, backdrop, haze and exposure. The [offline studio comparison](BUILD.md#native-hero_cloud-in-the-same-disney-camera) uses Disney’s perspective camera and traces the sky and ground as well.
+
 ## Generate a cloud
 
 Cahokia starts in **Native** mode with seed 42 and remembers the last successful seed. Enter an integer from 0 to 4294967295 and press Return or click **Generate**. A new seed takes about two minutes on the development Mac. The current preview remains interactive during the eleven stages. **Cancel** discards the unfinished run.

@@ -37,3 +37,21 @@ Renderer.mm owns the Metal device, queue, pipelines, reusable output buffer and 
 The assembly camera is orthographic. Full assembly resolution uses 800 × 500 × 719 R32F samples at 0.48 spacing. Animation adds 125 rows of sky above the cloud. Draft uses twice the spacing and rounds grid extents up. Its march steps and sampling differ, so compare references in full quality.
 
 This study uses the [Disney cloud](https://www.disneyanimation.com/resources/clouds/) © 2017 Disney Enterprises, Inc., [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Derived renders crop, transform, combine, optionally deform and relight that volume under the same license.
+
+### Path sampling
+
+The viewer and disney_transport share Scatter.metal. The preview march is unchanged. Set CAHOKIA_SAMPLING in the launch environment to compare these modes.
+
+| Value | Continuation | Sun visibility |
+|---|---|---|
+| classic | HG | binary delta tracking |
+| guide | sun and HG mixture | binary delta tracking |
+| ratio (default) | HG | ratio tracking |
+| short | HG | ratio tracking for two candidates, then binary |
+| both | sun and HG mixture | ratio tracking |
+
+Free flights use an 8-voxel segment with a padded local density upper bound. For shadow candidates, ratio tracking multiplies visibility by one minus density divided by the bound. Full ratio tracking uses unbiased roulette below 0.0001 pending contribution. The short option limits overhead on long paths.
+
+The analytic guide tests four sunward points to estimate local optical depth at the first five interactions. Its mix fraction is 0.06 exp(-tau), disabled below 0.001. Both directional proposals use Henyey–Greenstein with g = 0.877. The throughput correction is the physical phase function divided by the full mixture PDF. The direct sun sample uses the incoming weight. This guide has no training pass or persistent cache.
+
+On seed 999 at 64 spp in the studio camera, fractional shadows lowered equal-sample error but took more time. Compare equal-time results before choosing a mode for a sequence.

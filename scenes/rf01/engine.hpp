@@ -6,7 +6,7 @@ using Buf = id<MTLBuffer>;
 #ifndef RF_N
 #define RF_N 96
 #endif
-static_assert(RF_N == 96 || RF_N == 192);
+static_assert(RF_N == 96 || RF_N == 192 || RF_N == 384);
 constexpr int N = RF_N, H = N * N, Z = 300, V = H * Z;
 struct Level {
     float rho, upper, pi, p;
