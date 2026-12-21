@@ -1,4 +1,5 @@
 #pragma once
+#include "NodeComputeTypes.hpp"
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -12,10 +13,7 @@ namespace billowy {
 using F3 = simd_float3;
 // Zero phase only. The scalar columns of each lattice Jacobian supply
 // three gradient fields. Interpolate the corner dot products in XYZ order.
-class Flow {
-    uint16_t axis[3][8192];
-    float gradient[8192][9];
-
+class Flow : public nodecompute::FlowTable {
   public:
     explicit Flow(const char *path) {
         std::ifstream in(path, std::ios::binary);

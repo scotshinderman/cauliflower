@@ -1,12 +1,13 @@
 #include "Sparse.hpp"
 // Headless Basic Billowy preview. Inputs are XYZR particles and the two
 // seeded noise tables. Only page counts and finished RGBA images are read back.
-#import <Cocoa/Cocoa.h>
-#import <Metal/Metal.h>
 #include "Cloud.hpp"
 #include "Flow.hpp"
-#include "XNoise4.hpp"
 #include "LightingSettings.h"
+#include "NodeComputeTypes.hpp"
+#include "XNoise4.hpp"
+#import <Cocoa/Cocoa.h>
+#import <Metal/Metal.h>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -16,293 +17,317 @@ namespace {
 using Buf = id<MTLBuffer>;
 using Clock = std::chrono::steady_clock;
 using Path = std::filesystem::path;
-struct Box { simd_int4 lo, size; };
-struct Params {
-    Box density, sdf, history;
-    simd_float4 preset;
-    float dx, reach;
-    unsigned fine, firstLeaf;
-};
-struct Surface { float iso; int step; };
-static_assert(sizeof(Params)==128 && sizeof(billowy::Flow)==344064 &&
-              sizeof(billowy::XNoise4)==163872);
-constexpr unsigned capacity = 128*80*96;
+using Params = nodecompute::BillowyParams;
+using Surface = nodecompute::SurfaceParams;
+constexpr unsigned capacity = 128 * 80 * 96;
+constexpr unsigned leafVoxelCount = nodecompute::leafVoxelCount;
 
 struct CloudGPU {
     id<MTLDevice> gpu = MTLCreateSystemDefaultDevice();
     id<MTLCommandQueue> queue = [gpu newCommandQueue];
     id<MTLLibrary> lib;
-    std::map<std::string,id<MTLComputePipelineState>> kernels;
+    std::map<std::string, id<MTLComputePipelineState>> kernels;
     id<MTLTexture> atlas;
     Buf origins, pages, basis, flow, body;
-    unsigned n=0, low=0;
-    size_t peak=0;
-    Clock::time_point start=Clock::now();
-    double elapsed() const {return std::chrono::duration<double>(Clock::now()-start).count();}
+    unsigned n = 0, low = 0;
+    size_t peak = 0;
+    Clock::time_point start = Clock::now();
+    double elapsed() const { return std::chrono::duration<double>(Clock::now() - start).count(); }
     void mark(const char *name) {
-        std::cerr << name << " " << elapsed() << " s, Metal bytes " << gpu.currentAllocatedSize << "\n";
+        std::cerr << name << " " << elapsed() << " s, Metal bytes " << gpu.currentAllocatedSize
+                  << "\n";
     }
     CloudGPU() {
-        if(!queue) throw std::runtime_error("Metal device required");
-        NSURL *url=[NSBundle.mainBundle URLForResource:@"sparse" withExtension:@"metallib"];
-        NSError *error=nil;
-        lib=url ? [gpu newLibraryWithURL:url error:&error] : nil;
-        if(!lib) throw std::runtime_error(error ? error.localizedDescription.UTF8String :
-                                                 "Cahokia sparse Metal library is unavailable");
+        if (!queue)
+            throw std::runtime_error("Metal device required");
+        NSURL *url = [NSBundle.mainBundle URLForResource:@"sparse" withExtension:@"metallib"];
+        NSError *error = nil;
+        lib = url ? [gpu newLibraryWithURL:url error:&error] : nil;
+        if (!lib)
+            throw std::runtime_error(error ? error.localizedDescription.UTF8String
+                                           : "Cahokia sparse Metal library is unavailable");
     }
     // Transfer ownership to the calling scope, avoiding an autoreleased
     // reference that would keep scratch volumes alive through rendering.
-    Buf alloc(size_t bytes,const void *data=nullptr,bool shared=false) __attribute__((ns_returns_retained)) {
-        if(!bytes || bytes>gpu.maxBufferLength) throw std::runtime_error("Invalid Metal buffer size");
-        Buf buf=[gpu newBufferWithLength:bytes options:(shared||data) ? MTLResourceStorageModeShared :
-                                                                       MTLResourceStorageModePrivate];
-        if(!buf) throw std::runtime_error("Sparse Metal allocation failed");
-        if(data) memcpy(buf.contents,data,bytes);
-        peak=std::max<size_t>(peak,gpu.currentAllocatedSize);
+    Buf alloc(size_t bytes, const void *data = nullptr, bool shared = false)
+        __attribute__((ns_returns_retained)) {
+        if (!bytes || bytes > gpu.maxBufferLength)
+            throw std::runtime_error("Invalid Metal buffer size");
+        Buf buf = [gpu newBufferWithLength:bytes
+                                   options:(shared || data) ? MTLResourceStorageModeShared
+                                                            : MTLResourceStorageModePrivate];
+        if (!buf)
+            throw std::runtime_error("Sparse Metal allocation failed");
+        if (data)
+            memcpy(buf.contents, data, bytes);
+        peak = std::max<size_t>(peak, gpu.currentAllocatedSize);
         return buf;
     }
-    Buf scalar() __attribute__((ns_returns_retained)) {return alloc(4ull*n);}
+    Buf scalar() __attribute__((ns_returns_retained)) { return alloc(4ull * n); }
     id<MTLComputePipelineState> kernel(const char *name) {
-        auto &p=kernels[name];
-        if(!p) {
-            NSError *err=nil;
-            auto fn=[lib newFunctionWithName:@(name)];
-            if(!fn) throw std::runtime_error(name);
-            p=[gpu newComputePipelineStateWithFunction:fn error:&err];
-            if(!p) throw std::runtime_error(err.localizedDescription.UTF8String);
+        auto &p = kernels[name];
+        if (!p) {
+            NSError *err = nil;
+            auto fn = [lib newFunctionWithName:@(name)];
+            if (!fn)
+                throw std::runtime_error(name);
+            p = [gpu newComputePipelineStateWithFunction:fn error:&err];
+            if (!p)
+                throw std::runtime_error(err.localizedDescription.UTF8String);
         }
         return p;
     }
-    template<class F> void submit(const char *name,F encode) {
+    template <class F> void submit(const char *name, F encode) {
         @autoreleasepool {
-            auto cmd=[queue commandBuffer];
-            auto e=[cmd computeCommandEncoder];
+            auto cmd = [queue commandBuffer];
+            auto e = [cmd computeCommandEncoder];
             [e setComputePipelineState:kernel(name)];
             encode(e);
             [e endEncoding];
             [cmd commit];
             [cmd waitUntilCompleted];
-            if(cmd.error) throw std::runtime_error(cmd.error.localizedDescription.UTF8String);
+            if (cmd.error)
+                throw std::runtime_error(cmd.error.localizedDescription.UTF8String);
         }
     }
-    template<class T> void run(const char *name,unsigned count,T args,std::initializer_list<Buf> buffers,
-                               int repeat=1) {
-        submit(name,[&](id<MTLComputeCommandEncoder> e) {
+    template <class T>
+    void run(const char *name, unsigned count, T args, std::initializer_list<Buf> buffers,
+             int repeat = 1) {
+        submit(name, [&](id<MTLComputeCommandEncoder> e) {
             [e setBytes:&args length:sizeof(args) atIndex:0];
-            int slot=1;
-            for(Buf b:buffers) [e setBuffer:b offset:0 atIndex:slot++];
-            for(int k=0;k<repeat;++k) {
+            int slot = 1;
+            for (Buf b : buffers)
+                [e setBuffer:b offset:0 atIndex:slot++];
+            for (int k = 0; k < repeat; ++k) {
                 // Iterated stencil kernels alternate the last two bindings.
-                if(k) {
-                    auto tail=buffers.end()-2;
-                    [e setBuffer:tail[k%2] offset:0 atIndex:slot-2];
-                    [e setBuffer:tail[1-k%2] offset:0 atIndex:slot-1];
+                if (k) {
+                    auto tail = buffers.end() - 2;
+                    [e setBuffer:tail[k % 2] offset:0 atIndex:slot - 2];
+                    [e setBuffer:tail[1 - k % 2] offset:0 atIndex:slot - 1];
                 }
-                [e dispatchThreads:MTLSizeMake(count,1,1) threadsPerThreadgroup:MTLSizeMake(256,1,1)];
+                [e dispatchThreads:MTLSizeMake(count, 1, 1)
+                    threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
             }
         });
     }
     // A single live recipe owns all compact stage atlases. Only construction
     // uses padded fields. The command line skips intermediate snapshots.
-    bool graph=false;
-    std::map<std::string,cloud::SparseBinding> stages;
-    void capture(const char *name,Buf src,unsigned length,unsigned mode=0) {
-        if(!graph) return;
+    bool graph = false;
+    std::map<std::string, cloud::SparseBinding> stages;
+    void capture(const char *name, Buf src, unsigned length, unsigned mode = 0) {
+        if (!graph)
+            return;
         @autoreleasepool {
-            Buf visible=alloc(capacity*4);
-            auto cmd=[queue commandBuffer];
-            auto blit=[cmd blitCommandEncoder];
-            [blit fillBuffer:visible range:NSMakeRange(0,visible.length) value:0];
+            Buf visible = alloc(capacity * 4);
+            auto cmd = [queue commandBuffer];
+            auto blit = [cmd blitCommandEncoder];
+            [blit fillBuffer:visible range:NSMakeRange(0, visible.length) value:0];
             [blit endEncoding];
             [cmd commit];
-            simd_uint2 cfg={length,mode};
-            run("visiblePages",n/2,cfg,{pages,origins,src,visible});
-            constexpr unsigned rowsN=128*80;
-            Buf rows=alloc(rowsN*4),counts=alloc(8,nullptr,true);
-            run("countRows",rowsN,0,{visible,rows});
-            run("scanRows",1,rowsN,{rows,counts});
-            unsigned blocks=static_cast<unsigned *>(counts.contents)[1];
-            auto d=[MTLTextureDescriptor new];
-            d.textureType=MTLTextureType3D;
-            d.pixelFormat=std::string(name)=="HERO_CLOUD" ? MTLPixelFormatR32Float : MTLPixelFormatR16Float;
-            d.storageMode=MTLStorageModePrivate;
-            d.usage=MTLTextureUsageShaderWrite|MTLTextureUsageShaderRead;
-            d.width=d.height=576;
-            d.depth=std::max(1u,(blocks+4095)/4096)*9;
-            auto tex=[gpu newTextureWithDescriptor:d];
-            if(!tex) throw std::runtime_error("Cannot allocate stage atlas");
-            if(blocks) {
-                Buf compact=alloc(blocks*16);
-                run("compactPages",rowsN,0,{visible,compact,rows});
-                submit("snapshotAtlas",[&](id<MTLComputeCommandEncoder> e) {
+            simd_uint2 cfg = {length, mode};
+            run("visiblePages", n / 2, cfg, {pages, origins, src, visible});
+            constexpr unsigned rowsN = 128 * 80;
+            Buf rows = alloc(rowsN * 4), counts = alloc(8, nullptr, true);
+            run("countRows", rowsN, 0, {visible, rows});
+            run("scanRows", 1, rowsN, {rows, counts});
+            unsigned blocks = static_cast<unsigned *>(counts.contents)[1];
+            auto d = [MTLTextureDescriptor new];
+            d.textureType = MTLTextureType3D;
+            d.pixelFormat =
+                std::string(name) == "HERO_CLOUD" ? MTLPixelFormatR32Float : MTLPixelFormatR16Float;
+            d.storageMode = MTLStorageModePrivate;
+            d.usage = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead;
+            d.width = d.height = 576;
+            d.depth = std::max(1u, (blocks + 4095) / 4096) * 9;
+            auto tex = [gpu newTextureWithDescriptor:d];
+            if (!tex)
+                throw std::runtime_error("Cannot allocate stage atlas");
+            if (blocks) {
+                Buf compact = alloc(blocks * 16);
+                run("compactPages", rowsN, 0, {visible, compact, rows});
+                submit("snapshotAtlas", [&](id<MTLComputeCommandEncoder> e) {
                     [e setBytes:&cfg length:sizeof cfg atIndex:0];
                     [e setBuffer:pages offset:0 atIndex:1];
                     [e setBuffer:compact offset:0 atIndex:2];
                     [e setBuffer:src offset:0 atIndex:3];
                     [e setTexture:tex atIndex:0];
-                    [e dispatchThreads:MTLSizeMake(blocks*729,1,1) threadsPerThreadgroup:MTLSizeMake(256,1,1)];
+                    [e dispatchThreads:MTLSizeMake(blocks * 729, 1, 1)
+                        threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
                 });
             }
-            stages[name]={lib,visible,tex,blocks};
+            stages[name] = {lib, visible, tex, blocks};
         }
     }
     void raster(const Path &root) {
-        billowy::XNoise4 noise((root/"Mountain/reference/basis.bin").c_str());
-        billowy::Flow wind((root/"Billowy/flow/basis.bin").c_str());
-        basis=alloc(sizeof noise,&noise);
-        flow=alloc(sizeof wind,&wind);
-        std::ifstream in(root/"Billowy/corrected-chain/chain/mountain.points");
+        billowy::XNoise4 noise((root / "Mountain/reference/basis.bin").c_str());
+        billowy::Flow wind((root / "Billowy/flow/basis.bin").c_str());
+        basis = alloc(sizeof noise, &noise);
+        flow = alloc(sizeof wind, &wind);
+        std::ifstream in(root / "Billowy/corrected-chain/chain/mountain.points");
         std::vector<simd_float4> spheres;
-        float x,y,z,r;
-        while(in>>x>>y>>z>>r) {
-            if(r<.075f) continue;
-            spheres.push_back(simd_float4{x,y,z,r}*20.f);
+        float x, y, z, r;
+        while (in >> x >> y >> z >> r) {
+            if (r < .075f)
+                continue;
+            spheres.push_back(simd_float4{x, y, z, r} * 20.f);
         }
-        if(!in.eof() || spheres.empty())
+        if (!in.eof() || spheres.empty())
             throw std::runtime_error("Expected XYZR spheres");
-        unsigned total=unsigned(spheres.size());
-        constexpr unsigned rowCount=128*80;
-        Buf points=alloc(total*16,spheres.data()),count=alloc(8,nullptr,true);
-        Buf rows=alloc(rowCount*4);
-        pages=alloc(capacity*4);
-        run("markPages",capacity,total,{pages,points});
-        run("countRows",rowCount,0,{pages,rows});
-        run("scanRows",1,rowCount,{rows,count});
-        auto sizes=static_cast<unsigned *>(count.contents);
-        low=sizes[0]*512;
-        n=sizes[1]*512;
-        if(!low || n<low) throw std::runtime_error("Empty cloud base");
-        std::cerr << n/512 << " blocks, " << low/512 << " lower blocks\n";
-        origins=alloc(n/512*16);
-        run("compactPages",rowCount,0,{pages,origins,rows});
-        body=scalar();
-        run("rasterCloud",n/2,total,{origins,points,body});
-        capture("density",body,n);
-        run("clipBase",low,0,{origins,body});
-        capture("clip5",body,n);
+        unsigned total = unsigned(spheres.size());
+        constexpr unsigned rowCount = 128 * 80;
+        Buf points = alloc(total * 16, spheres.data()), count = alloc(8, nullptr, true);
+        Buf rows = alloc(rowCount * 4);
+        pages = alloc(capacity * 4);
+        run("markPages", capacity, total, {pages, points});
+        run("countRows", rowCount, 0, {pages, rows});
+        run("scanRows", 1, rowCount, {rows, count});
+        auto sizes = static_cast<unsigned *>(count.contents);
+        low = sizes[0] * leafVoxelCount;
+        n = sizes[1] * leafVoxelCount;
+        if (!low || n < low)
+            throw std::runtime_error("Empty cloud base");
+        std::cerr << n / leafVoxelCount << " blocks, " << low / leafVoxelCount << " lower blocks\n";
+        origins = alloc(n / leafVoxelCount * 16);
+        run("compactPages", rowCount, 0, {pages, origins, rows});
+        body = scalar();
+        run("rasterCloud", n / 2, total, {origins, points, body});
+        capture("density", body, n);
+        run("clipBase", low, 0, {origins, body});
+        capture("clip5", body, n);
         mark("raster");
     }
-    Buf distance(float iso,int step,int iterations) __attribute__((ns_returns_retained)) {
-        Buf a=scalar(), b=scalar();
-        Surface cfg{iso,step};
-        run("initializeDistance",n,cfg,{pages,origins,body,a});
-        run("relaxDistance",n,cfg,{pages,origins,a,b},iterations);
-        return iterations%2 ? b : a;
+    Buf distance(float iso, int step, int iterations) __attribute__((ns_returns_retained)) {
+        Buf a = scalar(), b = scalar();
+        Surface cfg{};
+        cfg.iso = iso;
+        cfg.step = step;
+        run("initializeDistance", n, cfg, {pages, origins, body, a});
+        run("relaxDistance", n, cfg, {pages, origins, a, b}, iterations);
+        return iterations % 2 ? b : a;
     }
     void profile(unsigned last) {
-        Buf sdf=distance(.1f,1,last?32:16);
-        run("adjustProfile",n,last,{body,sdf});
-        capture(last?"profile3":"profile1",body,n);
-        mark(last?"profile3":"profile1");
+        Buf sdf = distance(.1f, 1, last ? 32 : 16);
+        run("adjustProfile", n, last, {body, sdf});
+        capture(last ? "profile3" : "profile1", body, n);
+        mark(last ? "profile3" : "profile1");
     }
-    void billows(bool detail=false) {
-        Buf history=nil;
-        for(int pass=detail?4:0;pass<=(detail?4:3);++pass) @autoreleasepool {
-            bool fine=pass==4;
-            int k=fine?0:pass;
-            float a=std::pow(.432801f,k);
-            Params cfg{};
-            cfg.preset={fine?.5f:a,fine?.5f:1.82801f*a,fine?100.f:1.82801f*k,
-                        2.2f*float(std::pow(.35f,k))};
-            cfg.dx=.05f;
-            cfg.fine=fine;
-            cfg.reach=cfg.preset.x*(fine?.6f:.75f);
-            cfg.history.size.x=history!=nil;
-            cfg.history.size.y=k<3 && !fine;
-            Buf sdf=distance(.5f,fine?1:2,24);
-            Buf next=scalar(),memory=cfg.history.size.y?scalar():nil;
-            constexpr unsigned batch=2048*512;
-            for(unsigned i=0;i<n;i+=batch) {
-                cfg.firstLeaf=i/512;
-                run("sparseBillow",std::min(batch,n-i),cfg,
-                    {pages,origins,body,sdf,history?:body,basis,flow,next,memory?:next});
+    void billows(bool detail = false) {
+        Buf history = nil;
+        for (int pass = detail ? 4 : 0; pass <= (detail ? 4 : 3); ++pass)
+            @autoreleasepool {
+                bool fine = pass == 4;
+                int k = fine ? 0 : pass;
+                float a = std::pow(.432801f, k);
+                Params cfg{};
+                cfg.preset.x = fine ? .5f : a;
+                cfg.preset.y = fine ? .5f : 1.82801f * a;
+                cfg.preset.z = fine ? 100.f : 1.82801f * k;
+                cfg.preset.w = 2.2f * float(std::pow(.35f, k));
+                cfg.dx = .05f;
+                cfg.fine = fine;
+                cfg.reach = cfg.preset.x * (fine ? .6f : .75f);
+                cfg.history.size.x = history != nil;
+                cfg.history.size.y = k < 3 && !fine;
+                Buf sdf = distance(.5f, fine ? 1 : 2, 24);
+                Buf next = scalar(), memory = cfg.history.size.y ? scalar() : nil;
+                constexpr unsigned batch = 2048 * leafVoxelCount;
+                for (unsigned i = 0; i < n; i += batch) {
+                    cfg.firstLeaf = i / leafVoxelCount;
+                    run("sparseBillow", std::min(batch, n - i), cfg,
+                        {pages, origins, body, sdf, history ?: body, basis, flow, next,
+                         memory ?: next});
+                }
+                body = next;
+                history = memory;
+                if (pass >= 3)
+                    capture(fine ? "billowy3" : "billowy2", body, n);
+                mark("billow");
             }
-            body=next;
-            history=memory;
-            if(pass>=3) capture(fine?"billowy3":"billowy2",body,n);
-            mark("billow");
-        }
     }
     void wisps() {
-        Buf planes=alloc(1024*768*8);
-        run("makePlanes",1024*768,0,{basis,planes});
-        run("cutFloor",low,0,{origins,planes,body});
-        capture("cloudclip1",body,n);
-        Buf sdf=distance(.001f,1,32);
-        capture("vdbfrompolygons2",sdf,n,1);
-        Buf fog=alloc(low*4ull);
-        Buf raw=alloc(low*4ull);
-        run("splitFog",low,0,{origins,planes,basis,body,fog,raw});
-        capture("cloudclip2",raw,low);
-        raw=nil;
-        capture("body",body,n);
-        capture("volumenoisefog1",fog,low);
-        Buf wind=alloc(low*8ull);
-        constexpr unsigned batch=2048*512;
-        for(unsigned i=0;i<low;i+=batch)
-            run("sparseWind",std::min(batch,low-i),i,{origins,planes,flow,sdf,wind});
-        sdf=nil;
-        Buf tmp=alloc(low*4ull);
-        run("sparseTransport",low,low,{pages,origins,wind,fog,tmp},6);
-        wind=nil; tmp=nil;
-        capture("cloudwispynoise1",fog,low);
-        capture("volumewrangle2",fog,low,2);
-        run("mergeFog",low,0,{body,fog});
-        capture("vdbcombine4",body,n);
+        Buf planes = alloc(1024 * 768 * 8);
+        run("makePlanes", 1024 * 768, 0, {basis, planes});
+        run("cutFloor", low, 0, {origins, planes, body});
+        capture("cloudclip1", body, n);
+        Buf sdf = distance(.001f, 1, 32);
+        capture("vdbfrompolygons2", sdf, n, 1);
+        Buf fog = alloc(low * 4ull);
+        Buf raw = alloc(low * 4ull);
+        run("splitFog", low, 0, {origins, planes, basis, body, fog, raw});
+        capture("cloudclip2", raw, low);
+        raw = nil;
+        capture("body", body, n);
+        capture("volumenoisefog1", fog, low);
+        Buf wind = alloc(low * 8ull);
+        constexpr unsigned batch = 2048 * leafVoxelCount;
+        for (unsigned i = 0; i < low; i += batch)
+            run("sparseWind", std::min(batch, low - i), i, {origins, planes, flow, sdf, wind});
+        sdf = nil;
+        Buf tmp = alloc(low * 4ull);
+        run("sparseTransport", low, low, {pages, origins, wind, fog, tmp}, 6);
+        wind = nil;
+        tmp = nil;
+        capture("cloudwispynoise1", fog, low);
+        capture("volumewrangle2", fog, low, 2);
+        run("mergeFog", low, 0, {body, fog});
+        capture("vdbcombine4", body, n);
         mark("wisps");
     }
     void finish() {
-        Buf a=scalar(),b=scalar();
-        for(int i=0;i<12;++i) {
-            run("blurLines",n/8,2-i%3,{pages,origins,i?a:body,b});
-            std::swap(a,b);
+        Buf a = scalar(), b = scalar();
+        for (int i = 0; i < 12; ++i) {
+            run("blurLines", n / 8, 2 - i % 3, {pages, origins, i ? a : body, b});
+            std::swap(a, b);
         }
-        run("sharpenCloud",n,0,{body,a});
-        capture("HERO_CLOUD",body,n);
+        run("sharpenCloud", n, 0, {body, a});
+        capture("HERO_CLOUD", body, n);
         mark("finish");
     }
     void pack() {
-        auto d=[MTLTextureDescriptor new];
-        d.textureType=MTLTextureType3D;
-        d.pixelFormat=MTLPixelFormatR32Float;
-        d.storageMode=MTLStorageModePrivate;
-        d.usage=MTLTextureUsageShaderWrite|MTLTextureUsageShaderRead;
-        d.width=d.height=576;
-        d.depth=((n/512+4095)/4096)*9;
-        atlas=[gpu newTextureWithDescriptor:d];
-        if(!atlas) throw std::runtime_error("Cannot allocate sparse atlas");
-        peak=std::max<size_t>(peak,gpu.currentAllocatedSize);
-        submit("packAtlas",[&](id<MTLComputeCommandEncoder> e) {
+        auto d = [MTLTextureDescriptor new];
+        d.textureType = MTLTextureType3D;
+        d.pixelFormat = MTLPixelFormatR32Float;
+        d.storageMode = MTLStorageModePrivate;
+        d.usage = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead;
+        d.width = d.height = 576;
+        d.depth = ((n / leafVoxelCount + 4095) / 4096) * 9;
+        atlas = [gpu newTextureWithDescriptor:d];
+        if (!atlas)
+            throw std::runtime_error("Cannot allocate sparse atlas");
+        peak = std::max<size_t>(peak, gpu.currentAllocatedSize);
+        submit("packAtlas", [&](id<MTLComputeCommandEncoder> e) {
             [e setBuffer:pages offset:0 atIndex:0];
             [e setBuffer:origins offset:0 atIndex:1];
             [e setBuffer:body offset:0 atIndex:2];
             [e setTexture:atlas atIndex:0];
-            [e dispatchThreads:MTLSizeMake(n/512*729,1,1) threadsPerThreadgroup:MTLSizeMake(256,1,1)];
+            [e dispatchThreads:MTLSizeMake(n / leafVoxelCount * 729, 1, 1)
+                threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
         });
-        body=nil;
+        body = nil;
         mark("atlas");
     }
     cloud::Image draw(bool slice) {
-        simd_uint2 size=slice?simd_uint2{864,540}:simd_uint2{1296,810};
+        simd_uint2 size = slice ? simd_uint2{864, 540} : simd_uint2{1296, 810};
         Settings settings{};
-        settings.span={864*.48f,540*.48f,544*.48f,0};
-        settings.steps={.24f,.48f,slice?272.5f/544:-1.f,0};
-        size_t bytes=size.x*size.y*16;
-        Buf pixels=alloc(bytes,nullptr,true);
-        for(unsigned x=0;x<size.x;x+=32) {
-            submit("render",[&](id<MTLComputeCommandEncoder> e) {
+        settings.span = {864 * .48f, 540 * .48f, 544 * .48f, 0};
+        settings.steps = {.24f, .48f, slice ? 272.5f / 544 : -1.f, 0};
+        size_t bytes = size.x * size.y * 16;
+        Buf pixels = alloc(bytes, nullptr, true);
+        for (unsigned x = 0; x < size.x; x += 32) {
+            submit("render", [&](id<MTLComputeCommandEncoder> e) {
                 [e setBuffer:pixels offset:0 atIndex:0];
                 [e setBytes:&settings length:sizeof settings atIndex:1];
                 [e setBytes:&size length:sizeof size atIndex:2];
                 [e setBytes:&x length:4 atIndex:3];
                 [e setBuffer:pages offset:0 atIndex:4];
                 [e setTexture:atlas atIndex:0];
-                [e dispatchThreads:MTLSizeMake(32,size.y,1) threadsPerThreadgroup:MTLSizeMake(8,8,1)];
+                [e dispatchThreads:MTLSizeMake(32, size.y, 1)
+                    threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
             });
         }
-        cloud::Image img{size.x,size.y,{}};
-        img.pixels.resize(size.x*size.y);
-        memcpy(img.pixels.data(),pixels.contents,bytes);
+        cloud::Image img{size.x, size.y, {}};
+        img.pixels.resize(size.x * size.y);
+        memcpy(img.pixels.data(), pixels.contents, bytes);
         return img;
     }
 };
@@ -312,52 +337,78 @@ namespace cloud {
 struct SparseGraph {
     CloudGPU gpu;
     Path key;
-    unsigned next=0;
+    unsigned next = 0;
 };
 // Resolve logical stage names on the viewer's serial Metal queue. A click on
 // an earlier stage never rewinds the construction state.
-SparseBinding graphVolume(SparseCache &session,const std::string &path,GridInfo &info,
+SparseBinding graphVolume(SparseCache &session, const std::string &path, GridInfo &info,
                           const std::function<bool()> &cancelled) {
-    auto &cache=session.current;
-    Path file(path),root=file.parent_path().parent_path().parent_path().parent_path();
-    auto node=file.stem().string();
-    if(!cache || cache->key!=root) {
+    auto &cache = session.current;
+    Path file(path), root = file.parent_path().parent_path().parent_path().parent_path();
+    auto node = file.stem().string();
+    if (!cache || cache->key != root) {
         cache.reset();
-        cache=std::make_shared<SparseGraph>();
-        cache->key=root;
-        cache->gpu.graph=true;
+        cache = std::make_shared<SparseGraph>();
+        cache->key = root;
+        cache->gpu.graph = true;
     }
-    auto &g=cache->gpu;
-    bool hit=g.stages.count(node);
+    auto &g = cache->gpu;
+    bool hit = g.stages.count(node);
     try {
-        while(!g.stages.count(node)) {
+        while (!g.stages.count(node)) {
             // Yield at a consistent checkpoint. A new camera or node can resume here.
-            if(cancelled()) return {};
+            if (cancelled())
+                return {};
             @autoreleasepool {
-                switch(cache->next) {
-                case 0: g.raster(root); break;
-                case 1: g.profile(0); break;
-                case 2: g.billows(); break;
-                case 3: g.billows(true); break;
-                case 4: g.profile(1); break;
-                case 5: g.wisps(); break;
+                switch (cache->next) {
+                case 0:
+                    g.raster(root);
+                    break;
+                case 1:
+                    g.profile(0);
+                    break;
+                case 2:
+                    g.billows();
+                    break;
+                case 3:
+                    g.billows(true);
+                    break;
+                case 4:
+                    g.profile(1);
+                    break;
+                case 5:
+                    g.wisps();
+                    break;
                 case 6:
                     g.finish();
-                    g.body=nil; g.pages=nil; g.origins=nil; g.basis=nil; g.flow=nil;
+                    g.body = nil;
+                    g.pages = nil;
+                    g.origins = nil;
+                    g.basis = nil;
+                    g.flow = nil;
                     break;
-                default: throw std::runtime_error("Unsupported sparse graph stage "+node);
+                default:
+                    throw std::runtime_error("Unsupported sparse graph stage " + node);
                 }
                 ++cache->next;
             }
         }
-    } catch(...) {cache.reset(); throw;}
-    auto b=g.stages.at(node);
-    info={{"Stage",node},{"Backend","Sparse Metal"},{"Storage","8³ blocks + interpolation halo"},
-          {"Visible blocks",std::to_string(b.blocks)},{"Cached stages",std::to_string(g.stages.size())},
-          {"Atlas",b.atlas.pixelFormat==MTLPixelFormatR32Float?"Float32":"Float16"},
-          {"Voxel size","0.05"},{"Preview crop","864 × 540 × 544"},
-          {"Cache",hit?"Resident":"Generated"}};
-    std::cerr<<"Sparse "<<node<<(hit?" resident":" generated")<<" blocks "<<b.blocks<<"\n";
+    } catch (...) {
+        cache.reset();
+        throw;
+    }
+    auto b = g.stages.at(node);
+    info = {{"Stage", node},
+            {"Backend", "Sparse Metal"},
+            {"Storage", "8³ blocks + interpolation halo"},
+            {"Visible blocks", std::to_string(b.blocks)},
+            {"Cached stages", std::to_string(g.stages.size())},
+            {"Atlas", b.atlas.pixelFormat == MTLPixelFormatR32Float ? "Float32" : "Float16"},
+            {"Voxel size", "0.05"},
+            {"Preview crop", "864 × 540 × 544"},
+            {"Cache", hit ? "Resident" : "Generated"}};
+    std::cerr << "Sparse " << node << (hit ? " resident" : " generated") << " blocks " << b.blocks
+              << "\n";
     return b;
 }
 } // namespace cloud
@@ -379,26 +430,43 @@ static void save(const cloud::Image &image, std::string path) {
     if (![png writeToFile:[NSString stringWithUTF8String:path.c_str()] atomically:YES])
         throw std::runtime_error("Cannot write " + path);
 }
-int commandSparsePreview(int argc,char **argv) {
+int commandSparsePreview(int argc, char **argv) {
     @autoreleasepool {
         try {
-            if(argc!=2) throw std::runtime_error("Expected a seed run directory");
-            Path root=argv[1], dest=root/"Billowy/hero/chain";
+            if (argc != 2)
+                throw std::runtime_error("Expected a seed run directory");
+            Path root = argv[1], dest = root / "Billowy/hero/chain";
             CloudGPU gpu;
-            @autoreleasepool { gpu.raster(root); }
-            @autoreleasepool { gpu.profile(0); }
-            @autoreleasepool { gpu.billows(); gpu.billows(true); }
-            @autoreleasepool { gpu.profile(1); }
-            @autoreleasepool { gpu.wisps(); }
-            @autoreleasepool { gpu.finish(); }
-            double generated=gpu.elapsed();
-            @autoreleasepool { gpu.pack(); }
-            save(gpu.draw(false),(dest/"HERO_CLOUD.png").string());
-            save(gpu.draw(true),(dest/"HERO_CLOUD.slice.png").string());
-            std::cout<<"regenerate_s "<<generated<<" preview_s "<<gpu.elapsed()-generated
-                     <<" peak_metal_bytes "<<gpu.peak<<" blocks "<<gpu.n/512<<"\n";
-        } catch(const std::exception &err) {
-            std::cerr<<err.what()<<"\n";
+            @autoreleasepool {
+                gpu.raster(root);
+            }
+            @autoreleasepool {
+                gpu.profile(0);
+            }
+            @autoreleasepool {
+                gpu.billows();
+                gpu.billows(true);
+            }
+            @autoreleasepool {
+                gpu.profile(1);
+            }
+            @autoreleasepool {
+                gpu.wisps();
+            }
+            @autoreleasepool {
+                gpu.finish();
+            }
+            double generated = gpu.elapsed();
+            @autoreleasepool {
+                gpu.pack();
+            }
+            save(gpu.draw(false), (dest / "HERO_CLOUD.png").string());
+            save(gpu.draw(true), (dest / "HERO_CLOUD.slice.png").string());
+            std::cout << "regenerate_s " << generated << " preview_s " << gpu.elapsed() - generated
+                      << " peak_metal_bytes " << gpu.peak << " blocks " << gpu.n / leafVoxelCount
+                      << "\n";
+        } catch (const std::exception &err) {
+            std::cerr << err.what() << "\n";
             return 1;
         }
     }

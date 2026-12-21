@@ -1,4 +1,5 @@
 #pragma once
+#include "NodeComputeTypes.hpp"
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -17,10 +18,7 @@ struct Sample {
 
 // Local HDK lookup data shared with Mountain. Only the first gradient
 // channel is needed for scalar noise. No Houdini libraries at runtime.
-class XNoise4 {
-    int32_t perm[4][8192];
-    float gradients[8200];
-
+class XNoise4 : public nodecompute::BasisTable {
   public:
     explicit XNoise4(const char *file) {
         std::ifstream in(file, std::ios::binary | std::ios::ate);
