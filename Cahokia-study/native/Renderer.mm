@@ -18,14 +18,30 @@ using Texture = id<MTLTexture>;
 void check(bool ok, NSError *error = nil) {
     if (!ok)
         throw std::runtime_error(error ? error.localizedDescription.UTF8String
-                                       : "Metal resource unavailable");
+                                 : "Metal resource unavailable");
 }
+
 void submit(id<MTLCommandBuffer> cmd, id<MTLComputeCommandEncoder> enc) {
     [enc endEncoding];
     [cmd commit];
     [cmd waitUntilCompleted];
     check(cmd.status == MTLCommandBufferStatusCompleted, cmd.error);
 }
+
+void dispatch(id<MTLCommandQueue> q, Pipeline pipe, MTLSize size, MTLSize group,
+              auto bind)
+{
+    @autoreleasepool {
+        auto cmd = [q commandBuffer];
+        auto enc = [cmd computeCommandEncoder];
+        [enc setComputePipelineState:pipe];
+        bind(enc);
+        [enc dispatchThreads:size threadsPerThreadgroup:group];
+        submit(cmd, enc);
+    }
+};
+
+
 MTLSize extent(Texture tex) { return MTLSizeMake(tex.width, tex.height, tex.depth); }
 
 } // namespace
@@ -42,7 +58,7 @@ struct Renderer::Impl {
     id<MTLLibrary> sparseLibrary;
     Pipeline sparseLight, sparseOrbit;
     Grid grid;
-
+    
     explicit Impl(const std::string &) {
         device = MTLCreateSystemDefaultDevice();
         check(device != nil);
@@ -57,7 +73,7 @@ struct Renderer::Impl {
         shoulder = pipeline(lib, @"shoulderFlow");
         warp = pipeline(lib, @"warp");
     }
-
+    
     Pipeline pipeline(id<MTLLibrary> lib, NSString *name) {
         NSError *error = nil;
         auto fn = [lib newFunctionWithName:name];
@@ -161,22 +177,22 @@ struct Renderer::Impl {
         if (moving && pages) throw std::runtime_error("Motion requires dense input");
         Texture density = moving ? deform(view.frame, view.shoulder, view.buds) : rest;
         unsigned height = view.transport == 4 ? view.width * 180 / 333
-                                              : view.width * (view.frame < 0 ? 5 : 6.25) / 8;
+        : view.width * (view.frame < 0 ? 5 : 6.25) / 8;
         simd_uint2 size = {view.width, height};
         size_t bytes = sizeof(simd_float4) * size.x * size.y;
         if (pixels.length < bytes)
             pixels = [device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
         check(pixels != nil);
         float step = grid.spacing;
-
+        
         // Half-voxel primary steps and full-voxel sun steps preserve the study's integration rule.
-
-        Settings settings = {  
+        
+        Settings settings = {
             .corner = {grid.corner[0], grid.corner[1], grid.corner[2], float(view.transport)},
             .span = {step * grid.nx, step * grid.ny, step * grid.nz, 0},
             .steps = {step * .5f, step, view.slice, 0}
-            };
-
+        };
+        
         // The front/reset view preserves the original camera arithmetic.
         // Pan is in screen units. Camera rotation never rotates the sun.
         if (view.yaw || view.pitch || view.panX || view.panY || view.zoom != 1) {
@@ -201,7 +217,7 @@ struct Renderer::Impl {
                 check(enc != nil);
                 bool rotated = settings.steps.w > 0 && view.slice < 0;
                 Pipeline pipe = pages ? (rotated ? sparseOrbit : sparseLight)
-                                      : (view.frame >= 0 ? extended : rotated ? orbit : light);
+                : (view.frame >= 0 ? extended : rotated ? orbit : light);
                 [enc setComputePipelineState:pipe];
                 if (pages) [enc setBuffer:pages offset:0 atIndex:4];
                 [enc setTexture:density atIndex:0];
@@ -210,7 +226,7 @@ struct Renderer::Impl {
                 [enc setBytes:&size length:sizeof(size) atIndex:2];
                 [enc setBytes:&x length:sizeof(x) atIndex:3];
                 [enc dispatchThreads:MTLSizeMake(32, size.y, 1)
-                    threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+               threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
                 submit(cmd, enc);
             }
         Image image{size.x, size.y, {}};
@@ -223,7 +239,7 @@ Renderer::Renderer(const std::string &dir) : impl(std::make_shared<Impl>(dir)) {
 void Renderer::upload(Volume v) { impl->upload(v); }
 size_t Renderer::allocatedBytes() const {
     return impl->rest.allocatedSize + impl->target.allocatedSize + impl->field.allocatedSize +
-           impl->pixels.allocatedSize;
+    impl->pixels.allocatedSize;
 }
 void Renderer::reset() { impl->reset(); }
 Image Renderer::draw(View v) { return impl->draw(v); }
@@ -277,29 +293,26 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
     // Physical crop dimensions are independent of atlas packing.
     unsigned nx=r.grid.nx, ny=r.grid.ny, nz=r.grid.nz;
     auto major = r.texture((nx+7)/8,(ny+7)/8,(nz+7)/8);
-    auto dispatch = [&](Pipeline pipe, MTLSize size, MTLSize group, auto bind) {
-        @autoreleasepool {
-            auto cmd = [r.queue commandBuffer];
-            auto enc = [cmd computeCommandEncoder];
-            [enc setComputePipelineState:pipe];
-            bind(enc);
-            [enc dispatchThreads:size threadsPerThreadgroup:group];
-            submit(cmd, enc);
-        }
-    };
+    
+    
     Texture boundsInput=tex;
     if (r.pages) {
         boundsInput=r.texture((nx+7)/8,(ny+7)/8,(nz+7)/8);
-        dispatch(r.pipeline(lib, @"blockPeaks"),extent(major),MTLSizeMake(4,4,4),[&](auto enc) {
+        dispatch(r.queue,
+                 r.pipeline(lib, @"blockPeaks"),extent(major),MTLSizeMake(4,4,4),
+                 [&](auto enc) {
             [enc setTexture:tex atIndex:0];
             [enc setTexture:boundsInput atIndex:1];
             [enc setBuffer:r.pages offset:0 atIndex:7];
         });
     }
-    dispatch(build, extent(major), MTLSizeMake(4, 4, 4), [&](auto enc) {
+    
+    dispatch(r.queue, build, extent(major), MTLSizeMake(4, 4, 4),
+             [&](auto enc) {
         [enc setTexture:boundsInput atIndex:0];
         [enc setTexture:major atIndex:1];
     });
+    
     const unsigned width = viewer ? view.width : 333, height = viewer ? width*5/8 : 180;
     const unsigned N = width*height, batch = std::min(8u, 480000u/N);
     auto buffer = [&](size_t bytes) {
@@ -351,7 +364,7 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
         }
         c.first = firstSample + j;
         c.count = N * std::min(batch, samples - j);
-        dispatch(start, MTLSizeMake(c.count, 1, 1), MTLSizeMake(128, 1, 1), [&](auto enc) {
+        dispatch(r.queue, start, MTLSizeMake(c.count, 1, 1), MTLSizeMake(128, 1, 1), [&](auto enc) {
             [enc setBuffer:a offset:0 atIndex:0];
             [enc setBytes:&c length:sizeof(c) atIndex:1];
         });
@@ -360,7 +373,8 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
             if (view.cancelled && view.cancelled()) return {};
             c.iterations = live > 10000 ? 256 : live > 512 ? 1024 : 8192;
             *(unsigned *)count.contents = 0;
-            dispatch(advance, MTLSizeMake(live, 1, 1), MTLSizeMake(128, 1, 1), [&](auto enc) {
+            dispatch(r.queue, advance, MTLSizeMake(live, 1, 1), MTLSizeMake(128, 1, 1),
+                     [&](auto enc) {
                 [enc setTexture:tex atIndex:0];
                 if (r.pages) [enc setBuffer:r.pages offset:0 atIndex:7];
                 [enc setTexture:major atIndex:1];
@@ -412,7 +426,7 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
         for (unsigned i = 0; i < N; i++)
             for (int k = 0; k < 4; k++)
                 image.pixels[i][k] = viewer && k == 3 ? fill.pixels[i][3] :
-                    sum[i][k] / done + (viewer ? fill.pixels[i][k] : 0);
+                sum[i][k] / done + (viewer ? fill.pixels[i][k] : 0);
         progress(done, image);
     }
     return image;
