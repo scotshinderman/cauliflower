@@ -2,7 +2,8 @@
 #include "Basic.hpp"
 #include "Bitmap.hpp"
 #import "HeroWindow.hpp"
-#import "NetworkCanvas.hpp"
+#import "NetworkPrivate.hpp"
+#import "NetworkTest.hpp"
 #include "NetworkVolume.hpp"
 #import "SeedRun.hpp"
 #include <algorithm>
@@ -43,49 +44,7 @@ static NSString *latest(NSString *base) {
     return nil;
 }
 
-@implementation NetworkWindow {
-    NSMutableArray<NSTextField *> *_fields, *_labels;
-    NSButton *_apply, *_defaults, *_result;
-    NSWindow *_window;
-    NetworkRoot *_root;
-    NetworkCanvas *_canvas;
-    NSButton *_fit, *_expand, *_reload;
-    NSTextField *_heading, *_legend, *_title, *_info, *_a, *_b, *_status;
-    NSSegmentedControl *_view, *_tabs, *_style;
-    NSTableView *_table;
-    NSScrollView *_scroll;
-    NSImageView *_left, *_right;
-    HeroPreview *_preview, *_reference;
-    NSPopUpButton *_referenceSource;
-    NSTextField *_referenceStatus;
-    NSImage *_referencePoints[2];
-    NSImage *_previousPoints[2];
-    BOOL _pairedLaunch, _previousLaunch, _traceLaunch;
-    NSView *_traceControls;
-    NSBitmapImageRep *_testLeft, *_testRight;
-    SeedRun *_cook;
-    NSString *_activeRoot, *_lastRun;
-    NSSegmentedControl *_basis;
-    NSTextField *_seedField, *_job, *_seedTitle;
-    NSButton *_generate;
-    NSButton *_reset;
-    NSSegmentedControl *_output;
-    NSImage *_disneyImages[2];
-    NSArray *_disneyRows, *_stageRows;
-    NSString *_stage;
-    BOOL _loadingDisney, _quitting;
-
-    NSString *_test;
-    int _step;
-    NSInteger _nextNode;
-    NSRect _savedFrame;
-    NSImage *_particles[2];
-    NSArray *_pointRows[2];
-
-    NSArray *_rows;
-    NSString *_run, *_previousRun;
-    dispatch_queue_t _worker;
-}
+@implementation NetworkWindow
 - (NSTextField *)label:(NSString *)name size:(int)size {
     auto l = [NSTextField labelWithString:name];
     l.font = [NSFont systemFontOfSize:size weight:NSFontWeightMedium];
@@ -155,11 +114,11 @@ static NSString *latest(NSString *base) {
     _b.textColor = amber();
     _status = [self label:@"" size:12];
     _status.textColor = NSColor.secondaryLabelColor;
-    _test = NSProcessInfo.processInfo.environment[@"CAHOKIA_NETWORK_TEST"];
     _previousLaunch = [NSProcessInfo.processInfo.arguments containsObject:@"--compare-previous"];
     _traceLaunch = [NSProcessInfo.processInfo.arguments containsObject:@"--compare-trace"];
     _pairedLaunch = _traceLaunch || _previousLaunch ||
                     [NSProcessInfo.processInfo.arguments containsObject:@"--compare-houdini"];
+    _test = [NetworkTest testForWindow:self];
     _lastRun = (_test || (_pairedLaunch && !_traceLaunch)) ? @"42" : SeedRun.defaultRun;
     // A run ID selects a saved folder. Its settings.json fills the editors.
     NSArray<NSString *> *args = NSProcessInfo.processInfo.arguments;
@@ -168,8 +127,8 @@ static NSString *latest(NSString *base) {
         NSString *key = args[saved+1];
         if ([SeedRun ready:key])
             _lastRun = key;
-        else if (_test)
-            exit(19);
+        else
+            [_test fail:[@"No complete saved run named " stringByAppendingString:key]];
     }
     _referenceSource = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [_referenceSource addItemsWithTitles:@[
@@ -237,8 +196,9 @@ static NSString *latest(NSString *base) {
       [weak rendered:rep rows:rows path:path];
     };
     _preview.failed = ^(NSString *error) {
-      if (weak && getenv("CAHOKIA_NETWORK_TEST"))
-          exit(2);
+      NetworkWindow *window = weak;
+      if (window)
+          [window->_test fail:error];
     };
     _reset = [NSButton buttonWithTitle:@"Reset" target:_preview action:@selector(reset:)];
     _reset.keyEquivalent = @"0";
@@ -249,11 +209,11 @@ static NSString *latest(NSString *base) {
                                             testing:_test != nil];
     [_preview linkCameraTo:_reference];
     _reference.failed = _preview.failed;
-    if (_test && _pairedLaunch) {
-        _reference.completed = ^(NSBitmapImageRep *rep, NSArray *, NSString *) {
-          [weak verifyPair:rep right:YES];
-        };
-    }
+    _reference.completed = ^(NSBitmapImageRep *rep, NSArray *, NSString *) {
+      NetworkWindow *window = weak;
+      if (window)
+          [window->_test renderedReference:rep];
+    };
     _left = _preview.canvas;
     _right = _reference.canvas;
     _left.toolTip = @"Drag to orbit · Shift-drag to pan · Scroll or pinch to zoom · ⌘0 to reset";
@@ -282,7 +242,7 @@ static NSString *latest(NSString *base) {
     return self;
 }
 - (void)show {
-    if (!getenv("CAHOKIA_NETWORK_TEST")) {
+    if (!_test) {
         [_window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
     }
@@ -562,10 +522,7 @@ static NSString *latest(NSString *base) {
         _job.toolTip = error;
         if ([error isEqual:@"Cancelled"])
             _seedField.stringValue = [self seedText];
-        if (_test) {
-            NSLog(@"%@", error);
-            exit(12);
-        }
+        [_test fail:error];
     } else {
         _lastRun = run;
         _seedField.stringValue = [self seedText];
@@ -574,13 +531,8 @@ static NSString *latest(NSString *base) {
         _job.toolTip = nil;
         if (!_test)
             [NSUserDefaults.standardUserDefaults setObject:run forKey:@"BillowySeed"];
-        if (_test && getenv("CAHOKIA_SPARSE_TEST") && _step==6) {
-            [self showResult:nil];
-        } else if (_test && _pairedLaunch && getenv("CAHOKIA_NODE_TEST")) {
-            if (_view.selectedSegment != 0 || !NSEqualRects(_savedFrame, _left.frame) ||
-                _tabs.selectedSegment != 1 || _canvas.selected != _step - 2)
-                exit(17);
-            [self showResult:nil];
+        if ([_test cooked]) {
+            // The test selected the next node.
         } else if (_canvas.selected == 17 || _canvas.selected == 18 || _canvas.disney)
             [self select:16];
         else
@@ -808,12 +760,7 @@ static NSString *latest(NSString *base) {
         if (!_tabs.selectedSegment)
             [self inspector];
     }
-    if (_test && _pairedLaunch) {
-        [self verifyPair:rep right:NO];
-    } else if (_test && getenv("CAHOKIA_GENERATE_TEST")) {
-        [self verifyGeneration:rep];
-    } else if (_test)
-        [self verify:rep];
+    [_test rendered:rep];
 }
 - (void)ensureDisney {
     if (_loadingDisney || _disneyImages[0])
@@ -831,8 +778,7 @@ static NSString *latest(NSString *base) {
               auto rows = [NSMutableArray array];
               for (auto &[k, v] : result.attributes)
                   [rows addObject:@[ text(k), text(v) ]];
-              if (self->_test)
-                  [self save:shaded name:@"disney.png"];
+              [self->_test save:shaded name:@"disney.png"];
               dispatch_async(dispatch_get_main_queue(), ^{
                 self->_disneyImages[0] = picture(shaded);
                 self->_disneyImages[1] = picture(slice);
@@ -850,8 +796,7 @@ static NSString *latest(NSString *base) {
                 self->_b.toolTip = msg;
                 if (self->_canvas.disney)
                     self->_status.stringValue = msg;
-                if (self->_test)
-                    exit(2);
+                [self->_test fail:msg];
               });
           }
       }
@@ -927,225 +872,10 @@ static NSString *latest(NSString *base) {
               dispatch_async(dispatch_get_main_queue(), ^{
                 if (self->_canvas.selected < 3)
                     self->_status.stringValue = msg;
-                if (self->_test)
-                    exit(2);
+                [self->_test fail:msg];
               });
           }
       }
     });
-}
-- (void)save:(NSBitmapImageRep *)rep name:(NSString *)name {
-    if (!cloud::ui::writePNG(rep, [_test stringByAppendingPathComponent:name]))
-        exit(3);
-}
-- (void)capture:(NSString *)name {
-    [_root layoutSubtreeIfNeeded];
-    auto rep = [_root bitmapImageRepForCachingDisplayInRect:_root.bounds];
-    [_root cacheDisplayInRect:_root.bounds toBitmapImageRep:rep];
-    [self save:rep name:name];
-}
-// Exercise the same selection callback as a canvas click. A moved camera
-// must return to the same image after changing both SOP and pane mode.
-- (void)verifyPair:(NSBitmapImageRep *)rep right:(BOOL)right {
-    if (right)
-        _testRight = rep;
-    else
-        _testLeft = rep;
-    if (!_testLeft || !_testRight)
-        return;
-    BOOL nodes = getenv("CAHOKIA_NODE_TEST") != nullptr;
-    NSString *name = (nodes ? @[ @"front", @"orbit", @"shape", @"mountain" ]
-                            : @[ @"front", @"orbit", @"reset", @"base" ])[_step];
-    [self save:_testLeft name:[name stringByAppendingString:@"-native.png"]];
-    [self save:_testRight
-          name:[name stringByAppendingString:_traceLaunch ? @"-preview.png" : _previousLaunch ? @"-previous.png" : @"-houdini.png"]];
-    [self capture:[name stringByAppendingString:@"-viewer.png"]];
-    _testLeft = _testRight = nil;
-    if (_traceLaunch && getenv("CAHOKIA_TRACE_SEEDS")) {
-        if (![SeedRun ready:_lastRun] || ![[self editedSettings] isEqual:[SeedRun settings:_lastRun]]) exit(20);
-        NSLog(@"Loaded %@", _lastRun);
-        if (_step++ == 0) {
-            _seedField.stringValue = NSProcessInfo.processInfo.environment[@"CAHOKIA_TRACE_SEEDS"];
-            if (![SeedRun ready:[SeedRun runFor:[self editedSettings]]]) exit(21);
-            [_preview setTraceSamples:32];
-            [self startSeed:nil];
-            return;
-        }
-        exit(0);
-    }
-    if (nodes && _step) {
-        if (_step == 3) {
-            NSLog(@"Node regeneration passed");
-            exit(0);
-        }
-        _savedFrame = _left.frame;
-        _tabs.selectedSegment = 1;
-        _canvas.choose(_step - 1);
-        if (_step == 1) {
-            _fields[Generations].stringValue = @"7";
-            if ([self editedSettings])
-                exit(18);
-            [self inspector];
-            _fields[Generations].stringValue = @"2";
-            _fields[ShapeSeed].stringValue = @"12";
-            _fields[GuideLength].stringValue = @"1.6";
-        } else {
-            _fields[Amplitude].stringValue = @"1.5";
-            _fields[NoiseSeed].stringValue = @"76";
-        }
-        [self capture:_step == 1 ? @"shape-form.png" : @"mountain-form.png"];
-        _step++;
-        [_apply performClick:nil];
-        return;
-    }
-    switch (_step++) {
-    case 0:
-        [_preview moveX:-.1 y:-.05 pan:NO];
-        [_preview moveX:.04 y:.02 pan:YES];
-        [_preview zoom:1.35];
-        break;
-    case 1:
-        [_preview reset:nil];
-        break;
-    case 2:
-        _canvas.choose(12);
-        break;
-    default:
-        NSLog(@"Linked comparison passed");
-        exit(0);
-    }
-}
-- (void)verifyGeneration:(NSBitmapImageRep *)rep {
-    NSString *seed = NSProcessInfo.processInfo.environment[@"CAHOKIA_GENERATE_TEST"];
-    switch (_step++) {
-    case 0:
-        [self save:rep name:@"seed42.png"];
-        [self capture:@"seed-ui.png"];
-        _savedFrame = _left.frame;
-        _seedField.stringValue = seed;
-        [_generate performClick:nil];
-        break;
-    case 1:
-        if (![_lastRun isEqual:seed] || !NSEqualRects(_savedFrame, _left.frame))
-            exit(13);
-        [self save:rep name:@"generated.png"];
-        [self capture:@"generated-ui.png"];
-        _basis.selectedSegment = 1;
-        [self basisChanged:nil];
-        break;
-    case 2:
-        [self save:rep name:@"calibrated.png"];
-        _basis.selectedSegment = 0;
-        [self basisChanged:nil];
-        break;
-    default:
-        [self save:rep name:@"cached.png"];
-        NSLog(@"Generation checks passed");
-        exit(0);
-    }
-}
-- (void)verify:(NSBitmapImageRep *)rep {
-    if (getenv("CAHOKIA_SPARSE_TEST")) {
-        NSLog(@"Sparse graph test %d %@", _step, _stage);
-        [self save:rep name:[NSString stringWithFormat:@"stage-%d.png",_step]];
-        switch (_step++) {
-        case 0: _savedFrame=_left.frame; [_preview moveX:-.12 y:.04 pan:NO]; break;
-        case 1: _canvas.choose(2); break;
-        case 2: _canvas.choose(12); break;
-        case 3: _canvas.choose(16); break;
-        case 4: [_preview setTraceSamples:8]; break;
-        case 5:
-            [_preview setTraceSamples:0];
-            _tabs.selectedSegment=1;
-            _canvas.choose(1);
-            _fields[Roughness].stringValue=@"0.6";
-            [self startSeed:nil];
-            break;
-        case 6:
-            if (_cook.running || ![[SeedRun settings:_lastRun].values[Roughness] isEqual:@"0.6"]) return;
-            if (!NSEqualRects(_savedFrame,_left.frame)) exit(31);
-            exit(0);
-        default: exit(32);
-        }
-        return;
-    }
-    if (_stageRows.count < 9 || _canvas.nodes.count != 28)
-        exit(4);
-    NSLog(@"Graph step %d %@", _step, _stage);
-    switch (_step++) {
-    case 0:
-        [self save:rep name:@"front.png"];
-        if (getenv("CAHOKIA_NATIVE_TEST"))
-            exit([SeedRun ready:_lastRun] ? 0 : 13);
-        [self capture:@"network.png"];
-        _savedFrame = _left.frame;
-        [_preview moveX:-.16 y:-.07 pan:NO];
-        [_preview moveX:.08 y:-.04 pan:YES];
-        [_preview zoom:1.6];
-        break;
-    case 1:
-        [self save:rep name:@"moved.png"];
-        _tabs.selectedSegment = 2;
-        _canvas.choose(4);
-        _canvas.choose(12);
-        if (_view.selectedSegment != 1 || !NSEqualRects(_savedFrame, _left.frame) ||
-            _tabs.selectedSegment != 2)
-            exit(5);
-        break;
-    case 2:
-        [self save:rep name:@"wisps.png"];
-        _view.selectedSegment = 0;
-        [self change:_view];
-        _savedFrame = _left.frame;
-        _canvas.choose(16);
-        if (_view.selectedSegment != 0 || !NSEqualRects(_savedFrame, _left.frame))
-            exit(6);
-        break;
-    case 3:
-        if (!_right.image || !_disneyRows.count)
-            exit(7);
-        [self save:rep name:@"returned.png"];
-        [self capture:@"compare.png"];
-        _tabs.selectedSegment = 0;
-        _canvas.choose(0);
-        if (!_rows.count || !_left.image || _right.hidden)
-            exit(8);
-        [self capture:@"points.png"];
-        _canvas.choose(2);
-        [_preview reset:nil];
-        break;
-    case 4:
-        [self save:rep name:@"procedural.png"];
-        _style.selectedSegment = 1;
-        [self change:_style];
-        _canvas.choose(9);
-        _output.selectedSegment = 1;
-        [self change:_output];
-        break;
-    case 5:
-        if (![_stage.lastPathComponent isEqual:@"body.vdb"])
-            exit(9);
-        [self save:rep name:@"body-slice.png"];
-        _style.selectedSegment = 0;
-        _canvas.choose(16);
-        break;
-    case 6:
-        [self save:rep name:@"reset.png"];
-        _style.selectedSegment = 1;
-        _output.selectedSegment = 0;
-        _nextNode = 2;
-        [[fallthrough]];
-    default:
-        while (_nextNode < 28) {
-            NSString *current = _stage;
-            _canvas.choose(_nextNode++);
-            if (_right.hidden || !NSEqualRects(_savedFrame, _left.frame))
-                exit(10);
-            if (_stage && ![_stage isEqual:current])
-                return;
-        }
-        NSLog(@"Graph checks passed");
-        exit(0);
-    }
 }
 @end

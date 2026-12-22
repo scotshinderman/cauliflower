@@ -25,12 +25,7 @@ target_compile_definitions(transport_test PRIVATE RENDER_SHADER="${CMAKE_CURRENT
 target_link_libraries(transport_test PRIVATE "-framework Foundation" "-framework Metal")
 add_test(NAME analytic_transport COMMAND transport_test)
 
-set(cahokia_default ON)
-if(TARGET OpenVDB::openvdb)
-  set(cahokia_default ON)
-endif()
-
-option(CAHOKIA "Build the Cahokia renderer and graph viewer" ${cahokia_default})
+option(CAHOKIA "Build the Cahokia renderer and graph viewer (needs OpenVDB)" ON)
 if(CAHOKIA)
   add_subdirectory(Cahokia-study/native)
 endif()

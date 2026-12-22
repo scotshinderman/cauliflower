@@ -73,6 +73,9 @@ same Metal atlas. The tracer reduces block maxima on the GPU and expands those
 bounds by two blocks for eight-voxel flights and trilinear support. To run the
 graph smoke test, set `CAHOKIA_NETWORK_TEST` to a fresh output folder and
 `CAHOKIA_NATIVE_TEST=1 CAHOKIA_SPARSE_TEST=1` and run the executable without arguments.
+CTest runs the same check as `cahokia_graph_ui`. It needs a logged-in session but no reference files.
+The test exits with 0, or prints the failed check and exits with 1. The scenarios are in
+[NetworkTest.mm](NetworkTest.mm).
 
 The grid has a fixed Basic Billowy extent. GPU distance
 reinitialization uses subvoxel crossings and iterative Eikonal updates, with half-precision wind
