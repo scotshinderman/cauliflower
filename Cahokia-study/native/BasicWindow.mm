@@ -1,5 +1,6 @@
 #import "BasicWindow.hpp"
 #include "Basic.hpp"
+#include "Bitmap.hpp"
 #include <atomic>
 
 @interface ComparisonView : NSView
@@ -14,25 +15,6 @@
 }
 @end
 
-namespace {
-NSImage *displayImage(const cloud::Image &img) {
-    auto bytes = img.rgb();
-    auto rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
-                                                       pixelsWide:img.width
-                                                       pixelsHigh:img.height
-                                                    bitsPerSample:8
-                                                  samplesPerPixel:3
-                                                         hasAlpha:NO
-                                                         isPlanar:NO
-                                                   colorSpaceName:NSDeviceRGBColorSpace
-                                                      bytesPerRow:img.width * 3
-                                                     bitsPerPixel:24];
-    memcpy(rep.bitmapData, bytes.data(), bytes.size());
-    auto image = [[NSImage alloc] initWithSize:rep.size];
-    [image addRepresentation:rep];
-    return image;
-}
-} // namespace
 @implementation BasicWindow {
     NSWindow *_window;
     NSView *_root;
@@ -214,15 +196,15 @@ NSImage *displayImage(const cloud::Image &img) {
           if (ticket != self->_revision)
               return;
           try {
-              cloud::Renderer gpu(NSBundle.mainBundle.resourcePath.fileSystemRepresentation);
+              cloud::Renderer gpu;
               auto folder = [@"~/Downloads/Cahokia-study/Basic" stringByExpandingTildeInPath];
               auto pair = std::make_shared<basic::Pair>(
                   basic::compare(stage, same, top, p, folder.fileSystemRepresentation, gpu));
               dispatch_async(dispatch_get_main_queue(), ^{
                 if (ticket != self->_revision)
                     return;
-                self->_houdini.image = displayImage(pair->reference);
-                self->_native.image = displayImage(pair->native);
+                self->_houdini.image = cloud::ui::picture(cloud::ui::bitmap(pair->reference));
+                self->_native.image = cloud::ui::picture(cloud::ui::bitmap(pair->native));
                 self->_stats.stringValue = @(pair->stats.c_str());
                 if (self->_test)
                     [self smoke];
@@ -246,8 +228,7 @@ NSImage *displayImage(const cloud::Image &img) {
     [_root cacheDisplayInRect:_root.bounds toBitmapImageRep:rep];
     NSString *file =
         [_test stringByAppendingPathComponent:[NSString stringWithFormat:@"step%d.png", _step]];
-    if (![[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:file
-                                                                                 atomically:YES])
+    if (!cloud::ui::writePNG(rep, file))
         exit(2);
     NSLog(@"%d %@", _step, _stats.stringValue);
     switch (_step++) {

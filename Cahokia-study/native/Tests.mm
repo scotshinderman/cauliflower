@@ -1,5 +1,6 @@
 #include "Cloud.hpp"
 #include "Sparse.hpp"
+#import "SeedSettings.hpp"
 #import <Foundation/Foundation.h>
 #include <cmath>
 #include <iostream>
@@ -9,8 +10,39 @@ void require(bool ok) {
     if (!ok)
         throw std::runtime_error("Cahokia test failed");
 }
+static void settingsTests() {
+    NSString *path = [NSTemporaryDirectory()
+        stringByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".json"]];
+    NSMutableArray<NSNumber *> *numbers = [NSMutableArray array];
+    for (const auto &field : seedFields)
+        [numbers addObject:@(atof(field.standard))];
+    SeedSettings *standard = [SeedSettings seed:4294967295u numbers:numbers];
+    require(standard.standard && !standard.noiseSeed);
+    require(standard.shapeArguments.count == 9 && standard.mountainArguments.count == 6);
+    // Every digit of an edited float must survive the file.
+    numbers[Lift] = @.75;
+    numbers[Roughness] = @.1234567;
+    numbers[NoiseSeed] = @4294967295;
+    SeedSettings *edited = [SeedSettings seed:7 numbers:numbers];
+    require(edited && !edited.standard && [edited save:path error:nil]);
+    require([[SeedSettings load:path] isEqual:edited]);
+    require([edited.noiseSeed isEqual:@"4294967295"]);
+    // Reject damaged files instead of substituting defaults.
+    for (NSString *bad in @[ @"{}", @"[]", @"{\"version\":1,\"seed\":7}", @"broken" ]) {
+        [bad writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        require(![SeedSettings load:path]);
+    }
+    [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+    require(![SeedSettings load:path]);
+    numbers[Generations] = @7;
+    require(![SeedSettings seed:7 numbers:numbers]);
+    numbers[Generations] = @3;
+    numbers[MinRadius] = @3;
+    require(![SeedSettings seed:7 numbers:numbers]);
+}
 int commandCoreTests(int argc, char **argv) {
     @autoreleasepool {
+        settingsTests();
         Recipe r = readAssembly(CAHOKIA_DIR "/assembly.txt");
         require(r.parts.size() == 11 && r.parts[3].sx < 0);
         Recipe bad = r;
@@ -39,7 +71,7 @@ int commandCoreTests(int argc, char **argv) {
         }
         require(previous[3] < previous[4] && previous[4] < previous[5]);
         require(ramp.displayRgb(0,0) == ungraded);
-        Renderer gpu(CAHOKIA_DIR);
+        Renderer gpu;
         Grid g{32, 20, 16, .5};
         for (float d : {0.f, .15f}) {
             gpu.upload({g, std::vector<float>(g.count(), d)});

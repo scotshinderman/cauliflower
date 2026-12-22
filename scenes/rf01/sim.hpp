@@ -4,16 +4,35 @@ struct Step {
     int row, mode;
 };
 struct Sim : Engine {
-    using Engine::Engine;
-    bool inversion = false;
-    Buf a = buf(2 * V), b = buf(2 * V), heat = buf(), path = buf(H), slice = buf(2 * N * Z),
-        stats = buf(V / 8);
+    bool inversion;
+    Buf a, b, heat, path, slice, stats;
     // Three momentum and two scalar fluxes per face (Metal Flux).
-    Buf fx = buf(V * 5), fy = buf(V * 5), fz = buf(V * 5);
-    Buf m1 = buf(4 * V), m2 = buf(4 * V), a1 = buf(2 * V),
+    Buf fx, fy, fz;
+    Buf m1, m2, a1, a2;
+    Buf means;
+    Buf params[3];
+    float rate, div, w;
+    explicit Sim(NSString *source, MTLCompileOptions *opts = nil, bool bm = false)
+        : Engine(source, opts, bm) {
+        inversion = false;
+        rate = div = w = 0;
+        a = buf(2 * V);
+        b = buf(2 * V);
+        heat = buf();
+        path = buf(H);
+        slice = buf(2 * N * Z);
+        stats = buf(V / 8);
+        fx = buf(V * 5);
+        fy = buf(V * 5);
+        fz = buf(V * 5);
+        m1 = buf(4 * V);
+        m2 = buf(4 * V);
+        a1 = buf(2 * V);
         a2 = buf(2 * V);
-    Buf means = buf(4 * Z);
-    Buf params[3] = {buf(4), buf(4), buf(4)};
+        means = buf(4 * Z);
+        for (auto &stage : params)
+            stage = buf(4);
+    }
     void init(int mode) {
         *(Step *)params[0].contents = {0, 0, N / 2, mode};
         begin();
@@ -47,7 +66,6 @@ struct Sim : Engine {
         run(@"diagnostics", V, {m, a, levels, b, slice, stats, params[0]});
         finish();
     }
-    float rate = 0, div = 0, w = 0;
     void check() {
         auto d = (float *)stats.contents;
         rate = div = w = 0;

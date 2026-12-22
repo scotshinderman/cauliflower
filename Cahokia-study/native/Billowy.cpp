@@ -62,7 +62,7 @@ static Grid::Ptr execute(const Grid &input, bool detail, Grid::Ptr *surface) {
         auto next = source.deepCopy();
         // Allow room for outward displacement. The HIP estimates this
         // by scattering probes. Use a conservative bound on the noise.
-        float reach = noise.amplitude * (detail ? .6f : .75f);
+        const float reach = noise.reach;
         int width = int(std::ceil(reach / dx)) + 2;
         tools::dilateActiveValues(next->tree(), width, tools::NN_FACE_EDGE_VERTEX,
                                   tools::EXPAND_TILES);

@@ -5,6 +5,7 @@
 #import "Canvas.hpp"
 #import "BasicWindow.hpp"
 #import "Preview.hpp"
+#include "Bitmap.hpp"
 #include <atomic>
 #include <stdexcept>
 using namespace graph;
@@ -18,17 +19,10 @@ using namespace graph;
 }
 @end
 namespace {
+using cloud::ui::bitmap;
+using cloud::ui::writePNG;
 NSString* downloads(){ return [@"~/Downloads" stringByExpandingTildeInPath]; }
 NSString* resources(){ return NSBundle.mainBundle.resourcePath; }
-NSBitmapImageRep* bitmap(const Image& image){
-    auto data=image.rgb();
-    auto rep=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil pixelsWide:image.width pixelsHigh:image.height
-        bitsPerSample:8 samplesPerPixel:3 hasAlpha:NO isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
-        bytesPerRow:image.width*3 bitsPerPixel:24];
-    if(!rep)throw std::runtime_error("Cannot allocate display bitmap");
-    memcpy(rep.bitmapData,data.data(),data.size());
-    return rep;
-}
 NSString* message(const std::exception& e){return [NSString stringWithUTF8String:e.what()];}
 }
 @implementation Viewer {
@@ -81,7 +75,7 @@ NSString* message(const std::exception& e){return [NSString stringWithUTF8String
     try{
         _defaults=readAssembly([resources() stringByAppendingPathComponent:@"assembly.txt"].fileSystemRepresentation);
         _r=_defaults;
-        _engine=std::make_unique<Preview>(resources().fileSystemRepresentation,vdb.fileSystemRepresentation);
+        _engine=std::make_unique<Preview>(vdb.fileSystemRepresentation);
     }catch(const std::exception& e){NSLog(@"%@",message(e));exit(1);}
     auto screen=NSScreen.mainScreen.visibleFrame;
     NSRect rect=NSMakeRect(0,0,MIN(1390,screen.size.width-32),MIN(880,screen.size.height-60));
@@ -388,7 +382,7 @@ NSString* message(const std::exception& e){return [NSString stringWithUTF8String
     auto rep=[_root bitmapImageRepForCachingDisplayInRect:_root.bounds];
     [_root cacheDisplayInRect:_root.bounds toBitmapImageRep:rep];
     NSString* file=[folder stringByAppendingPathComponent:[NSString stringWithFormat:@"viewer%d.png",_testStep]];
-    if(![[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:file atomically:YES])exit(2);
+    if(!writePNG(rep,file))exit(2);
     NSLog(@"Step %d %@ %@",_testStep,_status.stringValue,_memory.stringValue);
     switch(_testStep++){
         case 0: [self select:2];break;
@@ -404,8 +398,7 @@ NSString* message(const std::exception& e){return [NSString stringWithUTF8String
         case 5: _r=_defaults; _full.state=1;[self select:output];break;
         case 6:
             if(_selected!=output || !_full.state)exit(5);
-            if(![[_image representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
-                writeToFile:[folder stringByAppendingPathComponent:@"full.png"] atomically:YES])exit(4);
+            if(!writePNG(_image,[folder stringByAppendingPathComponent:@"full.png"]))exit(4);
             [NSApp terminate:nil];
     }
 }

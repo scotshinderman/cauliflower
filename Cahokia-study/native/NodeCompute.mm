@@ -1,9 +1,11 @@
 #include "NodeCompute.hpp"
 #include "BillowyNoise.hpp"
 #include "Hero.hpp"
+#include "MetalCapture.hpp"
+#include "MetalUtils.hpp"
 #include "NodeComputeTypes.hpp"
 #import <Metal/Metal.h>
-#include <cstring>
+#include <mutex>
 #include <openvdb/tools/Dense.h>
 #include <openvdb/tree/LeafManager.h>
 #include <stdexcept>
@@ -11,7 +13,7 @@
 namespace nodegpu {
 namespace {
 using Buf = id<MTLBuffer>;
-using Pipeline = id<MTLComputePipelineState>;
+using cloud::metal::Pipeline;
 using Dense = openvdb::tools::Dense<float>;
 using Bounds = openvdb::CoordBBox;
 using Box = nodecompute::Box;
@@ -33,42 +35,43 @@ Box bounds(Bounds b) {
 }
 
 struct Device {
-    id<MTLDevice> gpu = MTLCreateSystemDefaultDevice();
-    id<MTLCommandQueue> queue = [gpu newCommandQueue];
-    id<MTLLibrary> lib;
+    id<MTLDevice> gpu;
+    id<MTLCommandQueue> queue;
+    cloud::metal::PipelineCache kernels;
+    std::mutex mutex;
 
     Device() {
-        if (!queue)
-            throw std::runtime_error("No Metal compute device");
-        lib = [gpu newDefaultLibrary];
-        if (!lib)
-            throw std::runtime_error("Cahokia default Metal library is unavailable");
+        auto &scopes = cloud::capture::Scopes::instance();
+        gpu = scopes.device;
+        queue = scopes.generation.queue;
+        id<MTLLibrary> library = [gpu newDefaultLibrary];
+        cloud::metal::check(library != nil, nil, "Cahokia default Metal library is unavailable");
+        kernels = cloud::metal::PipelineCache(library);
+    }
+    // Seed runs and commands share one device. The cache itself is not locked.
+    static Device &shared() {
+        static Device device;
+        return device;
     }
 
     Pipeline pipeline(NSString *name) {
-        NSError *error = nil;
-        auto p = [gpu newComputePipelineStateWithFunction:[lib newFunctionWithName:name]
-                                                    error:&error];
-        if (!p)
-            throw std::runtime_error(error.localizedDescription.UTF8String);
-        return p;
+        std::lock_guard lock(mutex);
+        return kernels.get(name);
     }
 
-    Buf buffer(size_t bytes, const void *src = nullptr) {
-        if (!bytes || bytes > gpu.maxBufferLength)
+    // Distinct names: as overloads, a 64-bit VDB voxel count selected the value
+    // version and allocated eight bytes for a whole volume.
+    Buf allocate(size_t bytes, const void *src = nullptr) {
+        if (bytes > gpu.maxBufferLength)
             throw std::runtime_error("Node buffer exceeds Metal limit. Use CAHOKIA_NODES=cpu");
-        auto b = [gpu newBufferWithLength:bytes options:MTLResourceStorageModeShared];
-        if (!b)
-            throw std::runtime_error("Metal node allocation failed");
-        if (src)
-            std::memcpy(b.contents, src, bytes);
-        return b;
+        return cloud::metal::makeBuffer(gpu, @"Node compute", bytes, MTLResourceStorageModeShared,
+                                        src);
     }
 
-    template <typename T> Buf buffer(const T &value) { return buffer(sizeof(T), &value); }
+    template <typename T> Buf upload(const T &value) { return allocate(sizeof(T), &value); }
 
     Buf dense(const Grid &grid, Bounds box) {
-        Buf b = buffer(box.volume() * sizeof(float));
+        Buf b = allocate(box.volume() * sizeof(float));
         Dense field(box, static_cast<float *>(b.contents));
         openvdb::tools::copyToDense(grid, field);
         return b;
@@ -94,11 +97,7 @@ struct Device {
             for (Buf b : buffers)
                 [enc setBuffer:b offset:0 atIndex:index++];
             [enc dispatchThreads:MTLSizeMake(n, 1, 1) threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
-            [enc endEncoding];
-            [cmd commit];
-            [cmd waitUntilCompleted];
-            if (cmd.status != MTLCommandBufferStatusCompleted)
-                throw std::runtime_error(cmd.error.localizedDescription.UTF8String);
+            cloud::metal::submit(cmd, enc);
         }
     }
 
@@ -117,8 +116,8 @@ struct Device {
 void billow(const Grid &source, const Grid &sdf, const Grid *history, Grid &next, Grid &memory,
             int pass, bool detail) {
     @autoreleasepool {
-        static Device device;
-        static Pipeline pipe = device.pipeline(@"billow");
+        auto &device = Device::shared();
+        auto pipe = device.pipeline(@"billow");
         billowy::Displacement noise(detail, pass);
         if (!noise.basis || !noise.flow)
             throw std::runtime_error("Metal billows require the seeded XNoise and flow tables");
@@ -128,11 +127,8 @@ void billow(const Grid &source, const Grid &sdf, const Grid *history, Grid &next
         Params cfg{};
         cfg.dx = source.voxelSize()[0];
         cfg.fine = detail;
-        cfg.reach = noise.amplitude * (detail ? .6f : .75f);
-        cfg.preset.x = noise.amplitude;
-        cfg.preset.y = noise.scale;
-        cfg.preset.z = noise.offset;
-        cfg.preset.w = noise.gamma;
+        cfg.reach = noise.reach;
+        cfg.preset = {noise.amplitude, noise.scale, noise.offset, noise.gamma};
         auto region = source.evalActiveVoxelBoundingBox();
         cfg.density = bounds(region);
         auto density = device.dense(source, region);
@@ -146,14 +142,14 @@ void billow(const Grid &source, const Grid &sdf, const Grid *history, Grid &next
             cfg.history = bounds(box);
             prior = device.dense(*history, box);
         }
-        auto basis = device.buffer(*noise.basis);
-        auto flow = device.buffer(*noise.flow);
+        auto basis = device.upload(*noise.basis);
+        auto flow = device.upload(*noise.flow);
         openvdb::tree::LeafManager<Grid::TreeType> leaves(next.tree());
         size_t count = leaves.leafCount();
         if (!count)
             return;
-        auto origins = device.buffer(count * sizeof(simd_int4));
-        auto output = device.buffer(count * leafVoxelCount * sizeof(simd_float2));
+        auto origins = device.allocate(count * sizeof(simd_int4));
+        auto output = device.allocate(count * leafVoxelCount * sizeof(simd_float2));
         auto coords = static_cast<simd_int4 *>(origins.contents);
         auto slots = static_cast<simd_float2 *>(output.contents);
         leaves.foreach ([&](auto &leaf, size_t i) {
@@ -189,7 +185,7 @@ void billow(const Grid &source, const Grid &sdf, const Grid *history, Grid &next
 Grid::Ptr wisps(const Grid &fog, const Grid &sdf, const Bounds &region, const hero::Planes &planes,
                 const billowy::Flow &flow) {
     @autoreleasepool {
-        Device device;
+        auto &device = Device::shared();
         auto wind = device.pipeline(@"windOffsets");
         auto advect = device.pipeline(@"transportFog");
         WindParams cfg{};
@@ -202,11 +198,11 @@ Grid::Ptr wisps(const Grid &fog, const Grid &sdf, const Bounds &region, const he
             region.min().z() < planes.zmin || region.max().z() >= planes.zmin + planes.nz)
             throw std::runtime_error("Wind mask does not cover padded fog");
         size_t count = region.volume();
-        auto table = device.buffer(flow);
-        auto upper = device.buffer(planes.upper.size() * sizeof(float), planes.upper.data());
+        auto table = device.upload(flow);
+        auto upper = device.allocate(planes.upper.size() * sizeof(float), planes.upper.data());
         auto vx = device.dense(sdf, region);
-        auto vy = device.buffer(count * sizeof(float));
-        auto vz = device.buffer(count * sizeof(float));
+        auto vy = device.allocate(count * sizeof(float));
+        auto vz = device.allocate(count * sizeof(float));
         constexpr size_t chunk = 4 * 1024 * 1024;
         auto dispatch = [&](Pipeline pipe, std::initializer_list<Buf> buffers) {
             device.runChunks(pipe, cfg, buffers, count, chunk,
@@ -217,7 +213,7 @@ Grid::Ptr wisps(const Grid &fog, const Grid &sdf, const Bounds &region, const he
         };
         dispatch(wind, {table, upper, vx, vy, vz});
         auto a = device.dense(fog, region);
-        auto b = device.buffer(count * sizeof(float));
+        auto b = device.allocate(count * sizeof(float));
         for (int step = 0; step < 6; ++step) {
             dispatch(advect, {a, b, vx, vy, vz});
             std::swap(a, b);

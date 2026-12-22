@@ -2,6 +2,7 @@
 
 #import <Metal/Metal.h>
 #include <mutex>
+#include <stdexcept>
 
 namespace cloud::capture {
 
@@ -10,26 +11,26 @@ namespace cloud::capture {
 
 struct Stage
 {
-    id<MTLCommandQueue> queue = nil;
-    id<MTLCaptureScope> scope = nil;
+    id<MTLCommandQueue> queue;
+    id<MTLCaptureScope> scope;
 
     // FIXME: bad design.
     std::mutex mutex;
 
-    void init(id<MTLDevice> device, NSString *name)
+    Stage(id<MTLDevice> device, NSString *name)
     {
         queue = [device newCommandQueue];
+        if (!queue)
+            throw std::runtime_error("No Metal compute device");
         queue.label = name;
         scope = [[MTLCaptureManager sharedCaptureManager] newCaptureScopeWithCommandQueue:queue];
         scope.label = name;
-        
-        assert( queue != nil );
-    }    
+    }
 };
 
 struct Scopes
 {
-    id<MTLDevice> device = nil;
+    id<MTLDevice> device;
     Stage generation;
     Stage preview;
     Stage diffusion;
@@ -41,16 +42,25 @@ struct Scopes
     }
 
 private:
-    
-    Scopes()
-    {
-        device = MTLCreateSystemDefaultDevice();
-        
-        generation.init(device, @"Cloud Generation");
-        preview.init(device, @"Preview Rendering");
-        diffusion.init(device, @"Diffusion");
-        tracing.init(device, @"Path Tracing");
 
+    static id<MTLDevice> requireDevice()
+    {
+        id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+        if (!device)
+            throw std::runtime_error("No Metal device");
+        return device;
+    }
+
+    Scopes() : Scopes(requireDevice()) {}
+
+    // Every member is built from the parameter, never from another member.
+    explicit Scopes(id<MTLDevice> gpu)
+        : device(gpu),
+          generation(gpu, @"Cloud Generation"),
+          preview(gpu, @"Preview Rendering"),
+          diffusion(gpu, @"Diffusion"),
+          tracing(gpu, @"Path Tracing")
+    {
         [MTLCaptureManager sharedCaptureManager].defaultCaptureScope = preview.scope;
     }
 };

@@ -9,10 +9,18 @@ import subprocess
 import time
 
 
-# Same parameter order and cache key as SeedRun.mm. The two edited
-# parameters in the recorded shot are shape lift and Mountain roughness.
-SHOULDER_SHAPE = "1 2 0.25 1 30 0.75 1 2 3".split()
-SHOULDER_TERRAIN = "7 3 0.9 2.01234 8 0".split()
+# Same names, order and file format as SeedSettings.mm.
+SHAPE = dict(seed=1, length=2, width=.25, distortion=1, offset=30, lift=1,
+             minRadius=1, maxRadius=2, generations=3)
+MOUNTAIN = dict(elementSize=7, amplitude=3, roughness=.4, lacunarity=2.01234,
+                octaves=8, raw=0, noiseSeed=-1)
+
+
+def run_settings(seed, shoulder=False):
+    # The recorded shot edits shape lift and Mountain roughness.
+    shape = SHAPE | (dict(lift=.75) if shoulder else {})
+    mountain = MOUNTAIN | (dict(roughness=.9) if shoulder else {})
+    return dict(version=1, seed=seed, shape=shape, mountain=mountain)
 
 
 def generate(bin_dir, study, run, seed, native=False, shoulder=False, sparse=False, timings=False):
@@ -33,6 +41,9 @@ def generate(bin_dir, study, run, seed, native=False, shoulder=False, sparse=Fal
     final = root/'hero/chain'
     for folder in (stages, final):
         folder.mkdir(parents=True)
+    settings = run_settings(seed, shoulder)
+    if native:
+        (run/'settings.json').write_text(json.dumps(settings, indent=2)+'\n')
     baseline = study/'corrected-chain/chain'
     env = dict(os.environ, CAHOKIA_XNOISE_BASIS=str(run/'Mountain/reference/basis.bin'),
                CAHOKIA_FLOW_BASIS=str(root/'flow/basis.bin'))
@@ -41,8 +52,9 @@ def generate(bin_dir, study, run, seed, native=False, shoulder=False, sparse=Fal
         if native:
             # Keep the guide preset fixed. This seed drives Mountain and both
             # downstream noise bases, just as it does in the graph.
-            shape = SHOULDER_SHAPE if shoulder else []
-            terrain = SHOULDER_TERRAIN if shoulder else '7 3 .4 2.01234 8 0'.split()
+            shape = map(str, settings['shape'].values())
+            terrain = [str(value) for name, value in settings['mountain'].items()
+                       if name != 'noiseSeed']
             launch([cahokia, 'shape-generate', stages, *shape], check=True, stderr=log)
             launch([cahokia, 'mountain', 'native', run/'Mountain/reference',
                     stages/'shape3.points', stages/'mountain.points',
@@ -176,7 +188,7 @@ if __name__ == '__main__':
         parser.error('Expected an unsigned 32-bit seed')
     key = str(args.seed)
     if args.shoulder:
-        key = ','.join([key, *SHOULDER_SHAPE, *SHOULDER_TERRAIN, '-1'])
+        key += '-shoulder'
     # Preview-only runs must never shadow a complete VDB graph cache.
     backend = 'sparse' if args.sparse else ('native' if args.native else 'seeded')
     run = args.study/backend/key

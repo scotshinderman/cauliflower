@@ -3,13 +3,13 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_OBJCXX_STANDARD 20)
 
 set(cahokia_sources
-    Assembly.cpp Recipe.cpp Image.cpp Renderer.mm MetalCapture.hpp
+    Assembly.cpp Recipe.cpp Image.cpp Renderer.mm MetalCapture.hpp MetalUtils.mm Bitmap.mm
     Shapes.cpp Mountain.cpp Fog.cpp HeroVolume.cpp
     NetworkVolume.cpp Shade.cpp Compare.cpp
     Billowy.cpp DensityProfile.cpp HeroTransport.cpp HeroFinish.cpp
     NodeCompute.mm Sparse.mm
     Main.mm Tests.mm Verify.mm CommandLine.mm
-    Viewer.mm Canvas.mm Graph.mm BasicWindow.mm Network.mm HeroWindow.mm SeedRun.mm
+    Viewer.mm Canvas.mm Graph.mm BasicWindow.mm Network.mm NetworkCanvas.mm HeroWindow.mm SeedRun.mm SeedSettings.mm
     ShapeMain.cpp ShapeProbe.cpp MountainMain.cpp BillowyMain.cpp
     BillowyPreview.mm sites.cpp first_pass.cpp Octave.cpp WarpCompare.cpp
     FlowCompare.cpp FirstDifference.cpp Hero.cpp HeroMeasure.cpp SeedNoise.cpp

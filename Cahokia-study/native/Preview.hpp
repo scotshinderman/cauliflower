@@ -13,7 +13,7 @@ struct Request {
 // Confined to the viewer's serial queue. A time/slice change needs only a
 // draw. Selection or bypass changes can reuse cached rasterized pieces.
 class Preview {
-    std::string resource, vdb;
+    std::string vdb;
     std::optional<Assembly> sourceGrid;
     std::optional<Renderer> renderer;
     std::optional<Request> loaded;
@@ -32,7 +32,7 @@ class Preview {
     }
 
   public:
-    Preview(std::string dir, std::string path) : resource(dir), vdb(path) {}
+    explicit Preview(std::string path) : vdb(std::move(path)) {}
     void purge() {
         loaded.reset();
         renderer.reset();
@@ -44,7 +44,7 @@ class Preview {
         if (!sourceGrid)
             sourceGrid.emplace(vdb);
         if (!renderer)
-            renderer.emplace(resource);
+            renderer.emplace();
         auto r = inputs(req);
         if (!loaded || loaded->full != req.full || loaded->guide != req.guide ||
             loaded->recipe.parts != r.parts || loaded->recipe.mask != r.mask) {

@@ -77,18 +77,18 @@ struct SparseBinding;
 class Renderer {
     struct Impl;
     std::shared_ptr<Impl> impl;
-    Image walk(const std::string &, View, unsigned, std::function<void(unsigned, const Image &)>,
+    Image walk(View, unsigned, std::function<void(unsigned, const Image &)>,
                bool ground, bool viewer, unsigned firstSample = 0);
 
   public:
-    explicit Renderer(const std::string &shaderDirectory);
+    Renderer();
     void upload(Volume volume);
     void bindSparse(const SparseBinding &);
     Image draw(View);
     Image trace(View, std::function<void(unsigned, const Image &)>, unsigned firstSample = 0);
     // Offline WDAS camera. RGB is radiance, alpha is the indirect sunlight
     // coefficient. The ground switch isolates the original preview setup.
-    Image studioPath(const std::string &, unsigned, std::function<void(unsigned, const Image &)>,
+    Image studioPath(unsigned, std::function<void(unsigned, const Image &)>,
                      bool ground = true, unsigned firstSample = 0,
                      std::function<bool()> cancelled = {});
     size_t allocatedBytes() const;

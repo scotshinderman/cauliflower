@@ -1,4 +1,5 @@
 #import "HeroWindow.hpp"
+#include "Bitmap.hpp"
 #include "HeroVolume.hpp"
 #ifdef CAHOKIA_GRAPH_SPARSE
 #include "Sparse.hpp"
@@ -237,8 +238,9 @@ float sRGBFromLinear(float value) {
         [self redraw];
 }
 - (void)resetLighting:(id)sender {
-    _view.sunDirection = {-.49f, .86f, -.04f};
-    _view.sunColor = {1, 1, 1};
+    const cloud::View defaults;
+    _view.sunDirection = defaults.sunDirection;
+    _view.sunColor = defaults.sunColor;
     [self updateLightingControls];
     [_follower syncView:_view];
     if (_path && _view.slice < 0)
@@ -283,15 +285,9 @@ float sRGBFromLinear(float value) {
     const auto &img = *_linear;
     bool slice = _view.slice >= 0;
     auto rgb = img.displayRgb(slice ? 0 : _ev, slice ? 0 : _amount);
-    auto rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
-        pixelsWide:img.width pixelsHigh:img.height bitsPerSample:8 samplesPerPixel:3
-        hasAlpha:NO isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
-        bytesPerRow:img.width*3 bitsPerPixel:24];
+    auto rep = cloud::ui::bitmap(img.width, img.height, rgb);
     if (!rep) return nil;
-    memcpy(rep.bitmapData,rgb.data(),rgb.size());
-    auto picture = [[NSImage alloc] initWithSize:rep.size];
-    [picture addRepresentation:rep];
-    _canvas.image = picture;
+    _canvas.image = cloud::ui::picture(rep);
     return rep;
 }
 - (void)applyExposure:(float)ev filmic:(float)amount {
@@ -444,8 +440,7 @@ float sRGBFromLinear(float value) {
               return;
           try {
               if (!self->_gpu)
-                  self->_gpu = std::make_unique<cloud::Renderer>(
-                      NSBundle.mainBundle.resourcePath.fileSystemRepresentation);
+                  self->_gpu = std::make_unique<cloud::Renderer>();
               if (![path isEqual:self->_resident]) {
                   cloud::GridInfo info;
                   self->_resident = nil;
@@ -601,8 +596,8 @@ float sRGBFromLinear(float value) {
 - (void)showPath:(NSString *)path {
     if (!path) {
         NSString *testKey = NSProcessInfo.processInfo.environment[@"CAHOKIA_HERO_TEST_KEY"];
-        NSString *seed = _testing ? (testKey ?: @"42") : SeedRun.defaultSeed;
-        NSString *root = [SeedRun ready:seed] ? [SeedRun rootForSeed:seed] : SeedRun.study;
+        NSString *run = _testing ? (testKey ?: @"42") : SeedRun.defaultRun;
+        NSString *root = [SeedRun ready:run] ? [SeedRun rootForRun:run] : SeedRun.study;
         path = [root stringByAppendingPathComponent:@"hero/chain/HERO_CLOUD.vdb"];
     }
     NSString *parent = path.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent
@@ -626,9 +621,7 @@ float sRGBFromLinear(float value) {
 - (void)check:(NSBitmapImageRep *)rep {
     auto dir = [NSString stringWithUTF8String:getenv("CAHOKIA_HERO_TEST")];
     NSString *name = @[ @"front.png", @"orbit.png", @"pan.png", @"zoom.png", @"reset.png" ][_step];
-    if (![[rep representationUsingType:NSBitmapImageFileTypePNG
-                            properties:@{}] writeToFile:[dir stringByAppendingPathComponent:name]
-                                             atomically:YES])
+    if (!cloud::ui::writePNG(rep, [dir stringByAppendingPathComponent:name]))
         exit(3);
     switch (_step++) {
     case 0: {
@@ -637,8 +630,7 @@ float sRGBFromLinear(float value) {
             [_preview testFilmic:percent / 100.f];
             NSBitmapImageRep *graded = (NSBitmapImageRep *)_preview.canvas.image.representations.firstObject;
             auto filename = [NSString stringWithFormat:@"filmic-%d.png", percent];
-            if (![[graded representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
-                    writeToFile:[dir stringByAppendingPathComponent:filename] atomically:YES]) exit(3);
+            if (!cloud::ui::writePNG(graded, [dir stringByAppendingPathComponent:filename])) exit(3);
         }
         auto altered = _preview.canvas.image.TIFFRepresentation;
         [_preview resetTone:nil];

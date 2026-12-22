@@ -2,6 +2,7 @@
 #include "Cloud.hpp"
 #include "LightingSettings.h"
 #include "MetalCapture.hpp"
+#include "MetalUtils.hpp"
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <cmath>
@@ -16,26 +17,10 @@
 namespace cloud {
 using namespace lighting;
 namespace {
-using Pipeline = id<MTLComputePipelineState>;
+using metal::check;
+using metal::Pipeline;
+using metal::submit;
 using Texture = id<MTLTexture>;
-
-
-void check(bool ok, NSError *error = nil)
-{
-    if (!ok)
-    {
-        NSLog(@"YO: %@", error);
-        throw std::runtime_error(error ? error.localizedDescription.UTF8String
-                                 : "Metal resource unavailable");
-    }
-}
-
-void submit(id<MTLCommandBuffer> cmd, id<MTLComputeCommandEncoder> enc) {
-    [enc endEncoding];
-    [cmd commit];
-    [cmd waitUntilCompleted];
-    check(cmd.status == MTLCommandBufferStatusCompleted, cmd.error);
-}
 
 void dispatch(id<MTLCommandQueue> q, Pipeline pipe, NSString *label, MTLSize size, MTLSize group,
               auto bind) {
@@ -49,7 +34,7 @@ void dispatch(id<MTLCommandQueue> q, Pipeline pipe, NSString *label, MTLSize siz
         [enc dispatchThreads:size threadsPerThreadgroup:group];
         submit(cmd, enc);
     }
-};
+}
 
 MTLSize extent(Texture tex) { return MTLSizeMake(tex.width, tex.height, tex.depth); }
 
@@ -61,50 +46,22 @@ struct Renderer::Impl {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
     id<MTLBuffer> pixels;
-    Pipeline light, orbit, extended, flow, warp, shoulder;
+    metal::PipelineCache kernels, sparseKernels;
     Texture rest, target, field;
     id<MTLBuffer> pages;
-    unsigned sparseBlocks = 0;
-    id<MTLLibrary> sparseLibrary;
-    Pipeline sparseLight, sparseOrbit;
+    unsigned sparseBlocks;
     Grid grid;
     
-    explicit Impl(const std::string &) {
+    Impl() {
+        sparseBlocks = 0;
         capture::Scopes &s = capture::Scopes::instance();
         device = s.device;
-        check(device != nil);
         queue = s.preview.queue;
-        check(queue != nil);
-        auto lib = [device newDefaultLibrary];
-        check(lib != nil);
-        light = pipeline(lib, @"render", false);
-        orbit = pipeline(lib, @"orbitRender", false);
-        extended = pipeline(lib, @"render", true);
-        flow = pipeline(lib, @"flow");
-        shoulder = pipeline(lib, @"shoulderFlow");
-        warp = pipeline(lib, @"warp");
+        id<MTLLibrary> lib = [device newDefaultLibrary];
+        check(lib != nil, nil, "Cahokia default Metal library is unavailable");
+        kernels = metal::PipelineCache(lib);
     }
-    
-    Pipeline pipeline(id<MTLLibrary> lib, NSString *name) {
-        NSError *error = nil;
-        auto fn = [lib newFunctionWithName:name];
-        check(fn != nil);
-        auto result = [device newComputePipelineStateWithFunction:fn error:&error];
-        check(result != nil, error);
-        return result;
-    }
-    Pipeline pipeline(id<MTLLibrary> lib, NSString *name, bool extraSky,
-                      bool sparseDensity = false) {
-        MTLFunctionConstantValues *constants = [MTLFunctionConstantValues new];
-        [constants setConstantValue:&extraSky type:MTLDataTypeBool atIndex:0];
-        [constants setConstantValue:&sparseDensity type:MTLDataTypeBool atIndex:1];
-        NSError *error = nil;
-        auto fn = [lib newFunctionWithName:name constantValues:constants error:&error];
-        check(fn != nil, error);
-        auto result = [device newComputePipelineStateWithFunction:fn error:&error];
-        check(result != nil, error);
-        return result;
-    }
+
     // Rebuild for every trial. Only the final angular moments and boundary
     // statistic are needed after iteration. All scratch storage is private.
     id<MTLBuffer> solveDiffusion(float extinction, const View &view) {
@@ -115,10 +72,7 @@ struct Renderer::Impl {
         auto started = Clock::now();
         auto cells = size_t(sparseBlocks) * cellsPerBrick;
         auto scratch = [&](NSString *label, size_t bytes) {
-            auto b = [device newBufferWithLength:bytes options:MTLResourceStorageModePrivate];
-            check(b != nil);
-            b.label = label;
-            return b;
+            return metal::makeBuffer(device, label, bytes, MTLResourceStorageModePrivate);
         };
         auto origins = scratch(@"Diffusion brick origins", sizeof(simd_int4) * sparseBlocks),
              links = scratch(@"Diffusion neighbor links", cells * directions * sizeof(int));
@@ -130,7 +84,7 @@ struct Renderer::Impl {
         auto a = scratch(@"Directional intensity A", intensityBytes);
         auto b = scratch(@"Directional intensity B", intensityBytes);
         auto run = [&](NSString *name, size_t n, auto bind) {
-            dispatch(solveQueue, pipeline(sparseLibrary, name), name, MTLSizeMake(n, 1, 1),
+            dispatch(solveQueue, sparseKernels.get(name), name, MTLSizeMake(n, 1, 1),
                      MTLSizeMake(128, 1, 1), bind);
         };
         run(@"diffusionOrigins", pageCount, [&](auto e) {
@@ -146,7 +100,7 @@ struct Renderer::Impl {
             [e setBytes:&extinction length:sizeof(extinction) atIndex:4];
             [e setBytes:&sunDirection length:sizeof(sunDirection) atIndex:5];
         });
-        auto pipe = pipeline(sparseLibrary, @"diffuseLight");
+        auto pipe = sparseKernels.get(@"diffuseLight");
         constexpr unsigned steps = 128, stepsPerSubmit = 16;
         static_assert(steps % stepsPerSubmit == 0);
         for (unsigned base = 0; base < steps; base += stepsPerSubmit)
@@ -187,18 +141,8 @@ struct Renderer::Impl {
 
     Texture texture(NSString *label, unsigned w, unsigned h, unsigned d,
                     MTLPixelFormat format = MTLPixelFormatR32Float) {
-        auto desc = [MTLTextureDescriptor new];
-        desc.textureType = MTLTextureType3D;
-        desc.pixelFormat = format;
-        desc.width = w;
-        desc.height = h;
-        desc.depth = d;
-        desc.storageMode = MTLStorageModeShared;
-        desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
-        auto result = [device newTextureWithDescriptor:desc];
-        check(result != nil);
-        result.label = label;
-        return result;
+        return metal::makeTexture3D(device, label, MTLSizeMake(w, h, d), format,
+                                    MTLStorageModeShared);
     }
     void reset() {
         pages = nil;
@@ -242,11 +186,11 @@ struct Renderer::Impl {
         // The inverse field stores world displacements. Warp converts
         // them to texels using this grid's spacing for either animation.
         simd_float2 params = {hero ? time : frame / 144.f, float(grid.spacing)};
-        [enc setComputePipelineState:(hero ? shoulder : flow)];
+        [enc setComputePipelineState:kernels.get(hero ? @"shoulderFlow" : @"flow")];
         [enc setTexture:field atIndex:0];
         [enc setBytes:&params length:sizeof(params) atIndex:0];
         [enc dispatchThreads:extent(field) threadsPerThreadgroup:MTLSizeMake(8, 4, 4)];
-        [enc setComputePipelineState:warp];
+        [enc setComputePipelineState:kernels.get(@"warp")];
         [enc setTexture:rest atIndex:0];
         [enc setTexture:field atIndex:1];
         [enc setTexture:target atIndex:2];
@@ -281,10 +225,9 @@ struct Renderer::Impl {
         simd_uint2 size = {view.width, height};
         size_t bytes = sizeof(simd_float4) * size.x * size.y;
         if (pixels.length < bytes) {
-            pixels = [device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
-            pixels.label = @"Preview linear RGBA";
+            pixels = metal::makeBuffer(device, @"Preview linear RGBA", bytes,
+                                       MTLResourceStorageModeShared);
         }
-        check(pixels != nil);
         float step = grid.spacing;
         
         // Half-voxel primary steps and full-voxel sun steps preserve the study's integration rule.
@@ -316,6 +259,10 @@ struct Renderer::Impl {
                          : view.transport == 5 ? @"Sky and fill"
                          : view.draft          ? @"Draft preview"
                                                : @"Preview";
+        const bool sparse = pages != nil, extraSky = !sparse && view.frame >= 0;
+        const bool rotated = settings.steps.w > 0 && view.slice < 0 && !extraSky;
+        Pipeline pipe = (sparse ? sparseKernels : kernels)
+                            .preview(rotated ? @"orbitRender" : @"render", extraSky, sparse);
         // Short submissions keep the desktop responsive on integrated GPUs.
         for (unsigned x = 0; x < size.x; x += 32)
             @autoreleasepool {
@@ -327,9 +274,6 @@ struct Renderer::Impl {
                 auto enc = [cmd computeCommandEncoder];
                 enc.label = cmd.label;
                 check(enc != nil);
-                bool rotated = settings.steps.w > 0 && view.slice < 0;
-                Pipeline pipe = pages ? (rotated ? sparseOrbit : sparseLight)
-                : (view.frame >= 0 ? extended : rotated ? orbit : light);
                 [enc setComputePipelineState:pipe];
                 if (pages) [enc setBuffer:pages offset:0 atIndex:4];
                 [enc setTexture:density atIndex:0];
@@ -347,7 +291,7 @@ struct Renderer::Impl {
         return image;
     }
 };
-Renderer::Renderer(const std::string &dir) : impl(std::make_shared<Impl>(dir)) {}
+Renderer::Renderer() : impl(std::make_shared<Impl>()) {}
 void Renderer::upload(Volume v) { impl->upload(v); }
 size_t Renderer::allocatedBytes() const {
     return impl->rest.allocatedSize + impl->target.allocatedSize + impl->field.allocatedSize +
@@ -355,22 +299,18 @@ size_t Renderer::allocatedBytes() const {
 }
 void Renderer::reset() { impl->reset(); }
 Image Renderer::draw(View v) { return impl->draw(v); }
-// Compile the offline kernels separately so the live preview stays small.
-Image Renderer::studioPath(const std::string &dir, unsigned samples,
+Image Renderer::studioPath(unsigned samples,
                            std::function<void(unsigned, const Image &)> progress, bool ground,
                            unsigned firstSample, std::function<bool()> cancelled) {
     View view;
     view.cancelled = std::move(cancelled);
-    return walk(dir, view, samples, progress, ground, false, firstSample);
+    return walk(view, samples, progress, ground, false, firstSample);
 }
 
 void Renderer::bindSparse(const SparseBinding &b) {
     auto &r = *impl;
-    if (r.sparseLibrary != b.library) {
-        r.sparseLight = r.pipeline(b.library, @"render", false, true);
-        r.sparseOrbit = r.pipeline(b.library, @"orbitRender", false, true);
-        r.sparseLibrary = b.library;
-    }
+    if (r.sparseKernels.library() != b.library)
+        r.sparseKernels = metal::PipelineCache(b.library);
     r.reset();
     r.pages = b.pages;
     r.sparseBlocks = b.blocks;
@@ -382,7 +322,7 @@ Image Renderer::trace(View view, std::function<void(unsigned, const Image &)> pr
                       unsigned firstSample) {
     if (view.width < 8 || view.width > 800 || view.slice >= 0 || !view.samples)
         throw std::runtime_error("Invalid trace view");
-    return walk({}, view, view.samples, progress, false, true, firstSample);
+    return walk(view, view.samples, progress, false, true, firstSample);
 }
 
 namespace {
@@ -410,7 +350,7 @@ void accumulateOrders(Moments *rows, const ShadowPair &sample, float indirect) {
 }
 } // namespace
 
-Image Renderer::walk(const std::string &, View view, unsigned samples,
+Image Renderer::walk(View view, unsigned samples,
                      std::function<void(unsigned, const Image &)> progress, bool ground, bool viewer,
                      unsigned firstSample) {
     auto &r = *impl;
@@ -423,12 +363,11 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
     auto tex = r.rest;
     if (!tex || !samples)
         throw std::runtime_error("Missing grid or samples");
-    auto lib = r.pages ? r.sparseLibrary : [r.device newDefaultLibrary];
-    check(lib != nil);
-    bool sparse = r.pages != nil;
-    auto build = r.pipeline(lib, sparse ? @"sparseBrickMax" : @"brickMax");
-    auto start = r.pipeline(lib, sparse ? @"sparseStartWalk" : @"startWalk");
-    auto advance = r.pipeline(lib, sparse ? @"sparseAdvanceWalk" : @"advanceWalk");
+    const bool sparse = r.pages != nil;
+    auto &kernels = sparse ? r.sparseKernels : r.kernels;
+    auto build = kernels.get(sparse ? @"sparseBrickMax" : @"brickMax");
+    auto start = kernels.get(sparse ? @"sparseStartWalk" : @"startWalk");
+    auto advance = kernels.get(sparse ? @"sparseAdvanceWalk" : @"advanceWalk");
     // Physical crop dimensions are independent of atlas packing.
     unsigned nx = r.grid.nx, ny = r.grid.ny, nz = r.grid.nz;
     auto bricks = [](unsigned n) { return (n + brick - 1) / brick; };
@@ -437,10 +376,7 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
     const unsigned width = viewer ? view.width : 333, height = viewer ? width * 5 / 8 : 180;
     const unsigned N = width * height, batch = std::min(8u, 480000u / N);
     auto buffer = [&](NSString *label, size_t bytes) {
-        auto b = [r.device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
-        check(b != nil);
-        b.label = label;
-        return b;
+        return metal::makeBuffer(r.device, label, bytes, MTLResourceStorageModeShared);
     };
     const size_t paths = size_t(N) * batch;
     auto a = buffer(@"Path states A", paths * sizeof(Walk));
@@ -523,7 +459,7 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
                 if (r.pages) {
                     boundsInput =
                         r.texture(@"Peak density per brick", bricks(nx), bricks(ny), bricks(nz));
-                    dispatch(stage.queue, r.pipeline(lib, @"blockPeaks"), @"Reduce brick peaks",
+                    dispatch(stage.queue, kernels.get(@"blockPeaks"), @"Reduce brick peaks",
                              extent(major), MTLSizeMake(4, 4, 4), [&](auto enc) {
                                  [enc setTexture:tex atIndex:0];
                                  [enc setTexture:boundsInput atIndex:1];
@@ -572,9 +508,7 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
                                  [enc setBuffer:field offset:0 atIndex:9];
                          });
                 live = *(unsigned *)count.contents;
-                auto tmp = a;
-                a = b;
-                b = tmp;
+                std::swap(a, b);
             }
         }
         auto data = (simd_float4 *)results.contents;

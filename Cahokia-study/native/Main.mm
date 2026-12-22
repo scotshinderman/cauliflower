@@ -9,7 +9,7 @@ int commandAssemblyRender(int argc, char **argv) {
             return 2;
         }
         try {
-            cloud::Renderer renderer(CAHOKIA_DIR);
+            cloud::Renderer renderer;
             cloud::Assembly assembly(argv[1]);
             auto r = cloud::readAssembly(CAHOKIA_DIR "/assembly.txt");
             r.mask = std::stod(argv[3]);

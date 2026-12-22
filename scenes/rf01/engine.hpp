@@ -13,14 +13,26 @@ struct Level {
 };
 struct Engine {
     Compute gpu;
-    NSMutableDictionary *states = [NSMutableDictionary dictionary];
+    NSMutableDictionary *states;
     id<MTLCommandBuffer> cmd;
     id<MTLComputeCommandEncoder> enc;
     Buf buf(int count = V) {
-        return [gpu.device newBufferWithLength:4ull * count options:MTLResourceStorageModeShared];
+        Buf result = [gpu.device newBufferWithLength:4ull * count
+                                             options:MTLResourceStorageModeShared];
+        if (!result)
+            throw std::runtime_error("Metal buffer allocation failed");
+        return result;
     }
-    Buf levels = buf(4 * Z), m = buf(4 * V), p = buf(), spec = buf(2 * V), c = buf();
+    Buf levels, m, p, spec, c;
     const bool bomex;
+    void allocate() {
+        states = [NSMutableDictionary dictionary];
+        levels = buf(4 * Z);
+        m = buf(4 * V);
+        p = buf();
+        spec = buf(2 * V);
+        c = buf();
+    }
     void initializeLevels() {
         if (bomex) {
             // Hydrostatic reference anchored at the BOMEX surface.
@@ -46,9 +58,11 @@ struct Engine {
     }
     Engine(NSString *source, MTLCompileOptions *opts = nil, bool bm = false)
         : gpu(source, opts), bomex(bm) {
+        allocate();
         initializeLevels();
     }
     explicit Engine(NSURL *libraryURL) : gpu(libraryURL), bomex(false) {
+        allocate();
         initializeLevels();
     }
     void begin() {

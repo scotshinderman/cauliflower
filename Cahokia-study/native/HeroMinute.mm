@@ -12,10 +12,18 @@ void readBuffer(fs::path file, Buf b) {
 }
 struct Minute:Engine {
     static constexpr int W=592,D=320;
-    Buf a=buf(2*V),m1=buf(4*V),a1=buf(2*V),b=buf(2*V),rz=buf(),params=buf(4);
-    Buf stats=buf(4*H),section=buf(4*N*Z),image=buf(4*W*D);
+    Buf a,m1,a1,b,rz,params,stats,section,image;
     id<MTLTexture> tex;
     Minute(fs::path dir):Engine([NSBundle.mainBundle URLForResource:@"minute" withExtension:@"metallib"]){
+        a=buf(2*V);
+        m1=buf(4*V);
+        a1=buf(2*V);
+        b=buf(2*V);
+        rz=buf();
+        params=buf(4);
+        stats=buf(4*H);
+        section=buf(4*N*Z);
+        image=buf(4*W*D);
         readBuffer(dir/"levels.f32",levels);
         auto desc=[MTLTextureDescriptor new];
         desc.textureType=MTLTextureType3D;
@@ -24,7 +32,7 @@ struct Minute:Engine {
         desc.usage=MTLTextureUsageShaderRead|MTLTextureUsageShaderWrite;
         desc.storageMode=MTLStorageModePrivate;
         tex=[gpu.device newTextureWithDescriptor:desc];
-        if(!tex||!a||!m1||!a1||!b||!rz||!image||!stats||!section) throw runtime_error("Metal allocation");
+        if(!tex) throw runtime_error("Metal allocation");
     }
     void step(float dt,bool enhanced) {
         struct Params {float dt,alpha; int row,mode;};

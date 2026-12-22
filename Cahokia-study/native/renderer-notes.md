@@ -123,7 +123,7 @@ python3 "$src/sampling_report.py" "$out" "$out/reference/path.pfm"
 
 For a two-way comparison use `--timed-spatial` in place of `--timed-hero` and a new output directory. The guide starts empty on each run. Allocating buffers, tracing pilot paths, reducing their observations and using the learned distribution are all inside the timer. The same report script detects the pair.
 
-The selected modes run twice, in reverse order on the second trial. Each trial has a separate random sample range disjoint from the first 1024 samples. Volume loading, a shared warm-up and file writes are outside the timer. Each mode pays for pipeline setup, brick bounds, tracing, readback and accumulation. The last completed batch of eight samples per pixel before the deadline supplies the image. A running GPU dispatch may finish slightly later.
+The selected modes run twice, in reverse order on the second trial. Each trial has a separate random sample range disjoint from the first 1024 samples. Volume loading, a shared warm-up and file writes are outside the timer. The warm-up also compiles the pipelines. Each mode pays for brick bounds, tracing, readback and accumulation. The last completed batch of eight samples per pixel before the deadline supplies the image. A running GPU dispatch may finish slightly later.
 
 The report saves comparison.png, timing.csv and errors.csv. It computes linear RGB RMSE over pixels where reference red exceeds 0.08, excluding the flat sky. The reference is itself noisy. The repeat_noise column estimates noise from the RMS of the two independent images' difference divided by sqrt(2). Neither measure establishes convergence for other cameras, clouds or environments.
 
@@ -134,8 +134,8 @@ The last path component below identifies the stage. The command generates the sp
 volume from its inputs and does not read a density VDB.
 
 ```sh
-key='999,1,2,0.25,1,30,0.75,1,2,3,7,3,0.9,2.01234,8,0,-1'
-hero="$HOME/Downloads/Cahokia-study/Billowy/native/$key/Billowy/hero/chain/HERO_CLOUD.vdb"
+run=999-shoulder
+hero="$HOME/Downloads/Cahokia-study/Billowy/native/$run/Billowy/hero/chain/HERO_CLOUD.vdb"
 out="$HOME/Downloads/Cahokia-study/Disney-transport/tracer-999/variance"
 mkdir -p "$out"
 "$app" disney-transport --variance "$out" "$hero" 160

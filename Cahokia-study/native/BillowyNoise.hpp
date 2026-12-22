@@ -67,19 +67,28 @@ inline float cellular(V p) {
             }
     return best;
 }
-struct Displacement {
-    const XNoise4 *basis = selectedBasis();
-    const Flow *flow = selectedFlow();
-    bool detail;
+// Only the two presets in basic_billowy_cloud.hip. The first shrinks
+// its feature size and amplitude together. The second runs once.
+struct BillowyPreset {
     float amplitude, scale, offset, gamma;
-    // Only the two presets in basic_billowy_cloud.hip. The first shrinks
-    // its feature size and amplitude together. The second runs once.
-    Displacement(bool fine, int pass) : detail(fine) {
+    float reach; // Conservative bound on the outward displacement.
+    BillowyPreset(bool fine, int pass) {
         float attenuation = std::pow(.432801f, pass);
         amplitude = fine ? .5f : attenuation;
         scale = fine ? .5f : 1.82801f * attenuation;
         offset = fine ? 100.f : 1.82801f * pass;
         gamma = 2.2f * std::pow(.35f, pass);
+        reach = amplitude * (fine ? .6f : .75f);
+    }
+};
+struct Displacement : BillowyPreset {
+    const XNoise4 *basis;
+    const Flow *flow;
+    bool detail;
+    Displacement(bool fine, int pass) : BillowyPreset(fine, pass) {
+        basis = selectedBasis();
+        flow = selectedFlow();
+        detail = fine;
     }
     // Approximate VEX flow noise with decorrelated 3D simplex channels.
     // Coordinates move in noise space, never in the source density grid.

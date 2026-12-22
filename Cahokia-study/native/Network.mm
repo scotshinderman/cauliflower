@@ -1,193 +1,15 @@
 #import "Network.hpp"
 #include "Basic.hpp"
+#include "Bitmap.hpp"
 #import "HeroWindow.hpp"
+#import "NetworkCanvas.hpp"
 #include "NetworkVolume.hpp"
 #import "SeedRun.hpp"
 #include <algorithm>
 
-// The inventory owns the links, port order and layout. The Disney source is
-// a viewer reference and is deliberately outside the 28 SOPs.
-static NSColor *color(double r, double g, double b) {
-    return [NSColor colorWithSRGBRed:r green:g blue:b alpha:1];
-}
-static NSColor *teal() { return color(.32, .86, .77); }
-static NSColor *amber() { return color(1, .73, .43); }
-static NSRect nodeBox(NSDictionary *n) {
-    NSArray<NSNumber *> *at = n[@"at"];
-    return NSMakeRect(14 + at[0].intValue * 213, 14 + at[1].intValue * 61, 181, 37);
-}
-@interface NetworkCanvas : NSView
-@property(nonatomic, copy) NSArray<NSDictionary *> *nodes;
-@property(nonatomic, copy) void (^choose)(NSInteger);
-@property(nonatomic) NSInteger selected;
-@property(nonatomic) BOOL disney;
-@property(nonatomic, copy) void (^showDisney)(void);
-- (void)fit;
-@end
-@implementation NetworkCanvas {
-    CGFloat _zoom;
-    NSPoint _offset, _last;
-    NSSize _previous;
-}
-- (BOOL)isFlipped {
-    return YES;
-}
-- (void)fit {
-    _previous = self.bounds.size;
-    _zoom = MIN(_previous.width / 638., _previous.height / 675.);
-    _offset =
-        NSMakePoint((_previous.width - 638 * _zoom) / 2, (_previous.height - 675 * _zoom) / 2);
-    self.needsDisplay = YES;
-}
-- (void)drawRect:(NSRect)dirty {
-    [color(.065, .08, .105) setFill];
-    NSRectFill(self.bounds);
-    if (!NSEqualSizes(self.bounds.size, _previous))
-        [self fit];
-    if (!_zoom)
-        return;
-    [NSGraphicsContext saveGraphicsState];
-    auto tx = [NSAffineTransform transform];
-    [tx translateXBy:_offset.x yBy:_offset.y];
-    [tx scaleBy:_zoom];
-    [tx concat];
-    for (int y = 0; y < 675; y += 16)
-        for (int x = 0; x < 638; x += 16) {
-            [color(.15, .18, .21) setFill];
-            NSRectFill(NSMakeRect(x, y, 1.4, 1.4));
-        }
-    // Reference tile has no HIP ports. Keep it separate from the network.
-    auto tile = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(14, 14, 181, 66)
-                                                xRadius:7
-                                                yRadius:7];
-    [(_disney ? color(.32, .22, .15) : color(.17, .15, .14)) setFill];
-    [tile fill];
-    [amber() setStroke];
-    tile.lineWidth = _disney ? 2 : 1;
-    [tile stroke];
-    [@"Disney VDB" drawAtPoint:NSMakePoint(26, 24)
-                withAttributes:@{
-                    NSFontAttributeName : [NSFont boldSystemFontOfSize:15],
-                    NSForegroundColorAttributeName : amber()
-                }];
-    [@"External reference" drawAtPoint:NSMakePoint(26, 47)
-                        withAttributes:@{
-                            NSFontAttributeName : [NSFont systemFontOfSize:13],
-                            NSForegroundColorAttributeName : NSColor.whiteColor
-                        }];
-    NSArray *names = [_nodes valueForKey:@"name"];
-    for (NSDictionary *node in _nodes) {
-        NSRect b = nodeBox(node);
-        NSArray *inputs = node[@"inputs"];
-        for (NSUInteger j = 0; j < inputs.count; j++) {
-            NSUInteger i = [names indexOfObject:inputs[j]];
-            if (i == NSNotFound)
-                continue;
-            NSRect a = nodeBox(_nodes[i]);
-            BOOL active = !_disney && (i == _selected || node == _nodes[_selected]);
-            NSColor *stroke = active ? teal() : color(.43, .51, .60);
-            [stroke setStroke];
-            [stroke setFill];
-            auto path = [NSBezierPath bezierPath];
-            CGFloat shift = (j - (inputs.count - 1) * .5) * 31;
-            NSPoint p, q;
-            if (b.origin.x - a.origin.x > 300) {
-                p = NSMakePoint(NSMidX(a), NSMaxY(a));
-                q = NSMakePoint(NSMidX(b), NSMaxY(b));
-                [path moveToPoint:p];
-                [path lineToPoint:NSMakePoint(p.x, 668)];
-                [path lineToPoint:NSMakePoint(q.x, 668)];
-                [path lineToPoint:q];
-            } else if (a.origin.x == b.origin.x && fabs(a.origin.y - b.origin.y) < 65) {
-                BOOL down = b.origin.y > a.origin.y;
-                p = NSMakePoint(NSMidX(a), down ? NSMaxY(a) : NSMinY(a));
-                q = NSMakePoint(NSMidX(b) + shift, down ? NSMinY(b) : NSMaxY(b));
-                [path moveToPoint:p];
-                [path lineToPoint:q];
-            } else {
-                // Long links use the inter-column gutter, including the clip bypass.
-                BOOL right = NSMidX(b) > NSMidX(a);
-                if (a.origin.x == b.origin.x)
-                    right = NSMidX(b) > 400;
-                p = NSMakePoint(right ? NSMaxX(a) : NSMinX(a), NSMidY(a));
-                q = NSMakePoint((right != (a.origin.x == b.origin.x)) ? NSMinX(b) : NSMaxX(b),
-                                NSMidY(b) + shift * .25);
-                CGFloat gutter = p.x + (right ? 1 : -1) * (a.origin.x == b.origin.x ? 8 : 20);
-                [path moveToPoint:p];
-                [path lineToPoint:NSMakePoint(gutter, p.y)];
-                [path lineToPoint:NSMakePoint(gutter, q.y)];
-                [path lineToPoint:q];
-            }
-            path.lineWidth = active ? 2.4 : 1.35;
-            [path stroke];
-            [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(q.x - 3.5, q.y - 3.5, 7, 7)] fill];
-        }
-    }
-    for (NSUInteger i = 0; i < _nodes.count; i++) {
-        NSRect box = nodeBox(_nodes[i]);
-        BOOL selected = !_disney && i == _selected;
-        auto path = [NSBezierPath bezierPathWithRoundedRect:box xRadius:6 yRadius:6];
-        [(selected ? color(.10, .29, .32) : color(.14, .17, .215)) setFill];
-        [path fill];
-        [(selected ? teal() : color(.26, .31, .37)) setStroke];
-        path.lineWidth = selected ? 2 : 1;
-        [path stroke];
-        [((i == 17 || i == 18 || i == 20 || i >= 26) ? color(.48, .53, .60) : teal()) setFill];
-        NSRectFill(NSMakeRect(box.origin.x + 6, box.origin.y + 8, 3, 21));
-        NSString *name = _nodes[i][@"name"];
-        if ([name isEqual:@"HERO_CLOUD_AMBIEND_OCCLUSION"])
-            name = @"HERO · Ambient occlusion";
-        CGFloat font =
-            MIN(14., 14 * 157 /
-                         [name sizeWithAttributes:@{
-                             NSFontAttributeName : [NSFont systemFontOfSize:14
-                                                                     weight:NSFontWeightMedium]
-                         }]
-                             .width);
-        [name drawAtPoint:NSMakePoint(box.origin.x + 15, NSMidY(box) - font * .62)
-            withAttributes:@{
-                NSFontAttributeName : [NSFont systemFontOfSize:font weight:NSFontWeightMedium],
-                NSForegroundColorAttributeName : selected ? NSColor.whiteColor
-                                                          : color(.83, .87, .93)
-            }];
-    }
-    [NSGraphicsContext restoreGraphicsState];
-}
-- (void)mouseDown:(NSEvent *)e {
-    _last = [self convertPoint:e.locationInWindow fromView:nil];
-    auto p = NSMakePoint((_last.x - _offset.x) / _zoom, (_last.y - _offset.y) / _zoom);
-    if (NSPointInRect(p, NSMakeRect(14, 14, 181, 66))) {
-        self.showDisney();
-        return;
-    }
-    for (NSUInteger i = 0; i < _nodes.count; i++)
-        if (NSPointInRect(p, nodeBox(_nodes[i]))) {
-            self.choose(i);
-            break;
-        }
-}
-- (void)mouseDragged:(NSEvent *)e {
-    auto p = [self convertPoint:e.locationInWindow fromView:nil];
-    _offset.x += p.x - _last.x;
-    _offset.y += p.y - _last.y;
-    _last = p;
-    self.needsDisplay = YES;
-}
-- (void)zoomBy:(CGFloat)factor event:(NSEvent *)e {
-    auto p = [self convertPoint:e.locationInWindow fromView:nil];
-    CGFloat scale = std::clamp(_zoom * factor, .4, 3.) / _zoom;
-    _offset.x = p.x + (_offset.x - p.x) * scale;
-    _offset.y = p.y + (_offset.y - p.y) * scale;
-    _zoom *= scale;
-    self.needsDisplay = YES;
-}
-- (void)magnifyWithEvent:(NSEvent *)e {
-    [self zoomBy:1 + e.magnification event:e];
-}
-- (void)scrollWheel:(NSEvent *)e {
-    [self zoomBy:exp(e.scrollingDeltaY * .012) event:e];
-}
-@end
+using cloud::ui::bitmap;
+using cloud::ui::picture;
+using namespace network::theme;
 
 @interface NetworkRoot : NSView
 @end
@@ -201,26 +23,6 @@ static NSRect nodeBox(NSDictionary *n) {
 }
 @end
 
-static NSBitmapImageRep *bitmap(const cloud::Image &img) {
-    auto bytes = img.rgb();
-    auto rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
-                                                       pixelsWide:img.width
-                                                       pixelsHigh:img.height
-                                                    bitsPerSample:8
-                                                  samplesPerPixel:3
-                                                         hasAlpha:NO
-                                                         isPlanar:NO
-                                                   colorSpaceName:NSDeviceRGBColorSpace
-                                                      bytesPerRow:img.width * 3
-                                                     bitsPerPixel:24];
-    memcpy(rep.bitmapData, bytes.data(), bytes.size());
-    return rep;
-}
-static NSImage *picture(NSBitmapImageRep *rep) {
-    auto image = [[NSImage alloc] initWithSize:rep.size];
-    [image addRepresentation:rep];
-    return image;
-}
 static NSString *text(const std::string &s) { return [NSString stringWithUTF8String:s.c_str()]; }
 static NSString *latest(NSString *base) {
     auto fm = NSFileManager.defaultManager;
@@ -241,13 +43,6 @@ static NSString *latest(NSString *base) {
     return nil;
 }
 
-static const struct {
-    double low, high;
-    bool whole;
-} limits[] = {{0, 1000000, true}, {.2, 8, false},     {.1, 2, false},  {0, 3, false},
-              {0, 1000000, true}, {0, 2, false},      {.1, 4, false},  {.1, 4, false},
-              {1, 6, true},       {.01, 1000, false}, {0, 100, false}, {0, 1, false},
-              {1.8, 3, false},    {0, 12, true},      {0, 1, true},    {-1, 4294967295., true}};
 @implementation NetworkWindow {
     NSMutableArray<NSTextField *> *_fields, *_labels;
     NSButton *_apply, *_defaults, *_result;
@@ -269,7 +64,7 @@ static const struct {
     NSView *_traceControls;
     NSBitmapImageRep *_testLeft, *_testRight;
     SeedRun *_cook;
-    NSString *_activeRoot, *_lastSeed;
+    NSString *_activeRoot, *_lastRun;
     NSSegmentedControl *_basis;
     NSTextField *_seedField, *_job, *_seedTitle;
     NSButton *_generate;
@@ -365,18 +160,14 @@ static const struct {
     _traceLaunch = [NSProcessInfo.processInfo.arguments containsObject:@"--compare-trace"];
     _pairedLaunch = _traceLaunch || _previousLaunch ||
                     [NSProcessInfo.processInfo.arguments containsObject:@"--compare-houdini"];
-    _lastSeed = (_test || (_pairedLaunch && !_traceLaunch)) ? @"42" : SeedRun.defaultSeed;
-    // A saved variant encodes all generator settings. Loading that key prevents
-    // the seed field alone from accidentally requesting a different cloud.
+    _lastRun = (_test || (_pairedLaunch && !_traceLaunch)) ? @"42" : SeedRun.defaultRun;
+    // A run ID selects a saved folder. Its settings.json fills the editors.
     NSArray<NSString *> *args = NSProcessInfo.processInfo.arguments;
     NSUInteger saved = [args indexOfObject:@"--saved-run"];
     if (saved != NSNotFound && saved+1 < args.count) {
         NSString *key = args[saved+1];
-        NSCharacterSet *bad =
-            [NSCharacterSet characterSetWithCharactersInString:@"0123456789.,eE+-"].invertedSet;
-        if ([key rangeOfCharacterFromSet:bad].location == NSNotFound &&
-            [key hasPrefix:@(key.longLongValue).stringValue] && [SeedRun ready:key])
-            _lastSeed = key;
+        if ([SeedRun ready:key])
+            _lastRun = key;
         else if (_test)
             exit(19);
     }
@@ -407,7 +198,7 @@ static const struct {
     if (_previousLaunch)
         [_referenceSource selectItemAtIndex:3];
     if (_traceLaunch) [_referenceSource selectItemAtIndex:4];
-    _activeRoot = [SeedRun rootForSeed:_lastSeed];
+    _activeRoot = [SeedRun rootForRun:_lastRun];
     _basis = [self segments:@[ @"Native", @"Houdini tables" ]];
     [_basis setEnabled:[NSFileManager.defaultManager
                            isReadableFileAtPath:[SeedRun.study stringByAppendingPathComponent:
@@ -418,7 +209,7 @@ static const struct {
         @"Switch between generated noise and the saved Houdini-calibrated native chain";
     _seedTitle = [self label:@"Seed" size:12];
     _seedField =
-        [NSTextField textFieldWithString:[_lastSeed componentsSeparatedByString:@","].firstObject];
+        [NSTextField textFieldWithString:[self seedText]];
     _seedField.font = [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightRegular];
     [(NSTextFieldCell *)_seedField.cell setSendsActionOnEndEditing:NO];
     _seedField.target = self;
@@ -429,17 +220,14 @@ static const struct {
     _generate.toolTip = @"Reuse a native cloud or generate from independent particles";
     [_root addSubview:_seedField];
     [_root addSubview:_generate];
-    _job = [self
-        label:[@"Seed "
-                  stringByAppendingString:[_lastSeed componentsSeparatedByString:@","].firstObject]
-         size:12];
+    _job = [self label:[@"Seed " stringByAppendingString:_lastRun] size:12];
     _job.textColor = teal();
     _cook = [SeedRun new];
     _cook.progress = ^(NSString *label) {
       [weak progress:label];
     };
-    _cook.finished = ^(NSString *seed, NSString *error) {
-      [weak cooked:seed error:error];
+    _cook.finished = ^(NSString *run, NSString *error) {
+      [weak cooked:run error:error];
     };
     _preview = [[HeroPreview alloc] initWithQueue:queue status:_status testing:_test != nil];
     _traceControls = [_preview traceControls];
@@ -498,7 +286,7 @@ static const struct {
         [_window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
     }
-    if (!_basis.selectedSegment && ![SeedRun ready:_lastSeed]) {
+    if (!_basis.selectedSegment && ![SeedRun ready:_lastRun]) {
         // A new installation has neither captured volumes nor point samples.
         _activeRoot = nil;
         if (!_cook.running)
@@ -534,23 +322,18 @@ static const struct {
 // Keep both drafts alive across selection changes, including the asynchronous
 // point preview refresh. Field order matches the native CLI argument lists.
 - (void)buildEditors {
-    NSArray *names = @[
-        @"Shape seed", @"Length", @"Width", @"Distortion", @"Offset", @"Lift", @"Min radius",
-        @"Max radius", @"Generations", @"Element size", @"Amplitude", @"Roughness", @"Lacunarity",
-        @"Octaves", @"Raw (0/1)", @"Noise seed"
-    ];
-    NSArray *values = [SeedRun parameters:_lastSeed];
+    NSArray *values = [SeedRun settings:_lastRun].values;
     _fields = [NSMutableArray array];
     _labels = [NSMutableArray array];
-    for (NSUInteger i = 0; i < names.count; i++) {
-        auto label = [self label:names[i] size:12];
+    for (NSUInteger i = 0; i < SeedFieldCount; i++) {
+        auto label = [self label:@(seedFields[i].label) size:12];
         [_labels addObject:label];
         auto f = [NSTextField textFieldWithString:values[i]];
         f.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightRegular];
         [(NSTextFieldCell *)f.cell setSendsActionOnEndEditing:NO];
         f.target = self;
         f.action = @selector(startSeed:);
-        f.toolTip = [self hint:(int) i];
+        f.toolTip = [self hint:i];
         [_root addSubview:f];
         [_fields addObject:f];
     }
@@ -569,8 +352,8 @@ static const struct {
 }
 - (void)defaultNode:(id)sender {
     [self inspector];
-    NSArray *values = [SeedRun parameters:@"42"];
-    for (int j = 0; j < 16; j++)
+    NSArray *values = [SeedSettings standard:0].values;
+    for (NSUInteger j = 0; j < SeedFieldCount; j++)
         if (!_fields[j].hidden)
             _fields[j].stringValue = values[j];
 }
@@ -583,11 +366,11 @@ static const struct {
     _scroll.hidden = edit;
     NSRect box = _scroll.frame;
     CGFloat col = floor(box.size.width / 3);
-    for (int j = 0; j < 16; j++) {
+    for (NSUInteger j = 0; j < SeedFieldCount; j++) {
         auto f = _fields[j], label = _labels[j];
-        label.hidden = f.hidden = !edit || (j < 9) != (_canvas.selected == 0);
+        label.hidden = f.hidden = !edit || (j < ShapeFieldCount) != (_canvas.selected == 0);
         f.enabled = !_cook.running;
-        int k = j < 9 ? j : j - 9;
+        NSUInteger k = j < ShapeFieldCount ? j : j - ShapeFieldCount;
         CGFloat x = box.origin.x + col * (k % 3), y = box.origin.y + 26 * (k / 3);
         label.frame = NSMakeRect(x, y + 3, 87, 20);
         f.frame = NSMakeRect(x + 88, y, col - 98, 23);
@@ -599,28 +382,29 @@ static const struct {
     _defaults.frame = NSMakeRect(x + 164, y, 130, 28);
     _result.frame = NSMakeRect(x + 298, y, 173, 28);
 }
-- (NSString *)hint:(int)i {
-    auto p = limits[i];
-    NSString *range = [NSString
+- (NSString *)hint:(NSUInteger)i {
+    const auto &p = seedFields[i];
+    if (p.hint)
+        return @(p.hint);
+    return [NSString
         stringWithFormat:@"%@%@ to %@", p.whole ? @"Integer  " : @"", @(p.low), @(p.high)];
-    if (i == 15)
-        return @"−1 follows the main seed. Use 0 to 4294967295 for Mountain only.";
-    if (i == 14)
-        return @"0 remaps noise using its distribution. 1 uses the raw noise.";
-    return range;
 }
-- (NSString *)runKey {
-    NSMutableArray *values = [NSMutableArray array];
-    for (int j = 0; j < 16; j++) {
+// The seed number typed by the user, without a variant suffix.
+- (NSString *)seedText {
+    return @([SeedRun settings:_lastRun].seed).stringValue;
+}
+// nil after pointing out the first invalid field.
+- (SeedSettings *)editedSettings {
+    NSMutableArray<NSNumber *> *values = [NSMutableArray array];
+    for (NSUInteger j = 0; j < SeedFieldCount; j++) {
         auto f = _fields[j];
         NSScanner *scan = [NSScanner scannerWithString:f.stringValue];
-        auto p = limits[j];
         double n;
-        BOOL order = j == 7;
-        if (![scan scanDouble:&n] || !scan.isAtEnd || !(n >= p.low && n <= p.high) ||
-            (p.whole && floor(n) != n) || (order && n < [values[6] doubleValue])) {
+        BOOL order = j == MaxRadius;
+        if (![scan scanDouble:&n] || !scan.isAtEnd || ![SeedSettings accepts:n field:j] ||
+            (order && n < [values[MinRadius] doubleValue])) {
             _tabs.selectedSegment = 1;
-            [self select:j < 9 ? 0 : 1];
+            [self select:j < ShapeFieldCount ? 0 : 1];
             _info.stringValue =
                 [NSString stringWithFormat:@"%@  ·  %@", _labels[j].stringValue,
                                            order ? @"Must be at least Min radius and at most 4"
@@ -629,13 +413,9 @@ static const struct {
             [f selectText:nil];
             return nil;
         }
-        NSString *value = p.whole ? @((long long)n).stringValue : @((float)n).stringValue;
-        [values addObject:value];
+        [values addObject:@(n)];
     }
-    if ([values isEqual:[SeedRun parameters:@"42"]])
-        return _seedField.stringValue;
-    return [NSString
-        stringWithFormat:@"%@,%@", _seedField.stringValue, [values componentsJoinedByString:@","]];
+    return [SeedSettings seed:uint32_t(_seedField.stringValue.longLongValue) numbers:values];
 }
 - (void)layout {
     CGFloat w = _root.bounds.size.width, h = _root.bounds.size.height;
@@ -741,25 +521,24 @@ static const struct {
         return;
     }
     _seedField.stringValue = @(value.longLongValue).stringValue;
-    NSString *key = [self runKey];
-    if (!key)
+    SeedSettings *settings = [self editedSettings];
+    if (!settings)
         return;
     if ([self editingNode])
         [self inspector];
     _basis.selectedSegment = 0;
     _basis.enabled = _seedField.enabled = NO;
     _generate.title = @"Cancel";
-    [_cook start:key previous:_lastSeed];
+    [_cook start:settings previous:_lastRun];
     [self layoutEditor];
 }
 - (void)basisChanged:(id)sender {
     if (_basis.selectedSegment == 0) {
         _seedField.enabled = _generate.enabled = YES;
-        _seedField.stringValue = [_lastSeed componentsSeparatedByString:@","].firstObject;
-        if ([SeedRun ready:_lastSeed]) {
-            _activeRoot = [SeedRun rootForSeed:_lastSeed];
-            _job.stringValue = [@"Seed "
-                stringByAppendingString:[_lastSeed componentsSeparatedByString:@","].firstObject];
+        _seedField.stringValue = [self seedText];
+        if ([SeedRun ready:_lastRun]) {
+            _activeRoot = [SeedRun rootForRun:_lastRun];
+            _job.stringValue = [@"Seed " stringByAppendingString:_lastRun];
             [self refresh];
         } else
             [self startSeed:nil];
@@ -770,7 +549,7 @@ static const struct {
         [self refresh];
     }
 }
-- (void)cooked:(NSString *)seed error:(NSString *)error {
+- (void)cooked:(NSString *)run error:(NSString *)error {
     if (_quitting) {
         [NSApp replyToApplicationShouldTerminate:YES];
         return;
@@ -782,19 +561,19 @@ static const struct {
         _job.stringValue = error;
         _job.toolTip = error;
         if ([error isEqual:@"Cancelled"])
-            _seedField.stringValue = [_lastSeed componentsSeparatedByString:@","].firstObject;
+            _seedField.stringValue = [self seedText];
         if (_test) {
             NSLog(@"%@", error);
             exit(12);
         }
     } else {
-        _lastSeed = seed;
-        _seedField.stringValue = [seed componentsSeparatedByString:@","].firstObject;
-        _activeRoot = [SeedRun rootForSeed:seed];
-        _job.stringValue = [@"Seed " stringByAppendingString:_seedField.stringValue];
+        _lastRun = run;
+        _seedField.stringValue = [self seedText];
+        _activeRoot = [SeedRun rootForRun:run];
+        _job.stringValue = [@"Seed " stringByAppendingString:_lastRun];
         _job.toolTip = nil;
         if (!_test)
-            [NSUserDefaults.standardUserDefaults setObject:seed forKey:@"BillowySeed"];
+            [NSUserDefaults.standardUserDefaults setObject:run forKey:@"BillowySeed"];
         if (_test && getenv("CAHOKIA_SPARSE_TEST") && _step==6) {
             [self showResult:nil];
         } else if (_test && _pairedLaunch && getenv("CAHOKIA_NODE_TEST")) {
@@ -973,13 +752,12 @@ static const struct {
     }
     _a.stringValue = disney ? _b.stringValue : name;
     if (file && SeedRun.sparse && ![_activeRoot isEqual:SeedRun.study]) {
-        _a.stringValue = [NSString stringWithFormat:@"%@   ·   Sparse Metal %@",name,_seedField.stringValue];
+        _a.stringValue = [NSString stringWithFormat:@"%@   ·   Sparse Metal %@",name,_lastRun];
         if ([name isEqual:@"vdbfromparticles1"])
             detail = @"Particle fog · Sparse Metal rasterization";
     } else if (file && [file hasPrefix:[SeedRun.study stringByAppendingString:@"/native/"]])
         _a.stringValue =
-            [NSString stringWithFormat:@"%@   ·   Native %@", name,
-                                       [_lastSeed componentsSeparatedByString:@","].firstObject];
+            [NSString stringWithFormat:@"%@   ·   Native %@", name, _lastRun];
     else if (file && [file hasPrefix:[SeedRun.study stringByAppendingString:@"/hero/chain/"]])
         _a.stringValue = [name stringByAppendingString:@"   ·   Calibrated"];
     _a.textColor = disney ? amber() : teal();
@@ -1047,7 +825,7 @@ static const struct {
           try {
               auto path =
                   [@"~/Downloads/wdas_cloud/wdas_cloud_half.vdb" stringByExpandingTildeInPath];
-              cloud::Renderer gpu(NSBundle.mainBundle.resourcePath.fileSystemRepresentation);
+              cloud::Renderer gpu;
               auto result = network::render(path.fileSystemRepresentation, true, gpu);
               auto shaded = bitmap(result.shaded), slice = bitmap(result.slice);
               auto rows = [NSMutableArray array];
@@ -1094,7 +872,7 @@ static const struct {
     _previousRun = latest(SeedRun.study.stringByDeletingLastPathComponent);
     NSString *previous = _previousRun;
     NSString *shape =
-        [directory isEqual:previous] ? @"shape3.points" : [SeedRun shapeFile:_lastSeed];
+        [directory isEqual:previous] ? @"shape3.points" : ([SeedRun settings:_lastRun].shapeFile ?: @"shape3.points");
     for (int i = 0; i < 2; i++) {
         _particles[i] = _referencePoints[i] = _previousPoints[i] = nil;
         _pointRows[i] = nil;
@@ -1157,9 +935,7 @@ static const struct {
     });
 }
 - (void)save:(NSBitmapImageRep *)rep name:(NSString *)name {
-    if (![[rep representationUsingType:NSBitmapImageFileTypePNG
-                            properties:@{}] writeToFile:[_test stringByAppendingPathComponent:name]
-                                             atomically:YES])
+    if (!cloud::ui::writePNG(rep, [_test stringByAppendingPathComponent:name]))
         exit(3);
 }
 - (void)capture:(NSString *)name {
@@ -1186,11 +962,11 @@ static const struct {
     [self capture:[name stringByAppendingString:@"-viewer.png"]];
     _testLeft = _testRight = nil;
     if (_traceLaunch && getenv("CAHOKIA_TRACE_SEEDS")) {
-        if (![SeedRun ready:_lastSeed] || ![[self runKey] isEqual:_lastSeed]) exit(20);
-        NSLog(@"Loaded %@", _lastSeed);
+        if (![SeedRun ready:_lastRun] || ![[self editedSettings] isEqual:[SeedRun settings:_lastRun]]) exit(20);
+        NSLog(@"Loaded %@", _lastRun);
         if (_step++ == 0) {
             _seedField.stringValue = NSProcessInfo.processInfo.environment[@"CAHOKIA_TRACE_SEEDS"];
-            if (![SeedRun ready:[self runKey]]) exit(21);
+            if (![SeedRun ready:[SeedRun runFor:[self editedSettings]]]) exit(21);
             [_preview setTraceSamples:32];
             [self startSeed:nil];
             return;
@@ -1206,16 +982,16 @@ static const struct {
         _tabs.selectedSegment = 1;
         _canvas.choose(_step - 1);
         if (_step == 1) {
-            _fields[8].stringValue = @"7";
-            if ([self runKey])
+            _fields[Generations].stringValue = @"7";
+            if ([self editedSettings])
                 exit(18);
             [self inspector];
-            _fields[8].stringValue = @"2";
-            _fields[0].stringValue = @"12";
-            _fields[1].stringValue = @"1.6";
+            _fields[Generations].stringValue = @"2";
+            _fields[ShapeSeed].stringValue = @"12";
+            _fields[GuideLength].stringValue = @"1.6";
         } else {
-            _fields[10].stringValue = @"1.5";
-            _fields[15].stringValue = @"76";
+            _fields[Amplitude].stringValue = @"1.5";
+            _fields[NoiseSeed].stringValue = @"76";
         }
         [self capture:_step == 1 ? @"shape-form.png" : @"mountain-form.png"];
         _step++;
@@ -1250,7 +1026,7 @@ static const struct {
         [_generate performClick:nil];
         break;
     case 1:
-        if (![_lastSeed isEqual:seed] || !NSEqualRects(_savedFrame, _left.frame))
+        if (![_lastRun isEqual:seed] || !NSEqualRects(_savedFrame, _left.frame))
             exit(13);
         [self save:rep name:@"generated.png"];
         [self capture:@"generated-ui.png"];
@@ -1282,11 +1058,11 @@ static const struct {
             [_preview setTraceSamples:0];
             _tabs.selectedSegment=1;
             _canvas.choose(1);
-            _fields[11].stringValue=@"0.6";
+            _fields[Roughness].stringValue=@"0.6";
             [self startSeed:nil];
             break;
         case 6:
-            if (_cook.running || ![_lastSeed containsString:@",0.6,"]) return;
+            if (_cook.running || ![[SeedRun settings:_lastRun].values[Roughness] isEqual:@"0.6"]) return;
             if (!NSEqualRects(_savedFrame,_left.frame)) exit(31);
             exit(0);
         default: exit(32);
@@ -1300,7 +1076,7 @@ static const struct {
     case 0:
         [self save:rep name:@"front.png"];
         if (getenv("CAHOKIA_NATIVE_TEST"))
-            exit([SeedRun ready:_lastSeed] ? 0 : 13);
+            exit([SeedRun ready:_lastRun] ? 0 : 13);
         [self capture:@"network.png"];
         _savedFrame = _left.frame;
         [_preview moveX:-.16 y:-.07 pan:NO];

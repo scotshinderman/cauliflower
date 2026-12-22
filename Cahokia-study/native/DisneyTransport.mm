@@ -17,8 +17,9 @@ static unsigned sampleCount(std::string_view arg) {
         throw std::runtime_error("Expected 1 to 65536 samples per pixel");
     return n;
 }
-// One upload and a warm-up outside the timer. Each timed call includes
-// pipeline setup, majorant construction, path tracing and accumulation.
+// One upload and a warm-up outside the timer. The warm-up
+// also compiles the pipelines. Each timed call includes majorant construction,
+// path tracing and accumulation.
 // Only complete batches before the deadline count. Write files afterwards.
 static void benchmark(cloud::Renderer &gpu, const std::string &dir, unsigned seconds, bool spatial) {
     using Clock = std::chrono::steady_clock;
@@ -29,7 +30,7 @@ static void benchmark(cloud::Renderer &gpu, const std::string &dir, unsigned sec
     std::ofstream log(dir + "/timing.csv");
     log.exceptions(std::ios::badbit | std::ios::failbit);
     log << "trial,mode,budget_s,spp,last_batch_s,elapsed_s\n";
-    gpu.studioPath(CAHOKIA_DIR, 8, [](unsigned, const cloud::Image &) {});
+    gpu.studioPath(8, [](unsigned, const cloud::Image &) {});
     for (int trial = 0; trial < 2; ++trial) {
         for (size_t j = 0; j < modes.size(); ++j) @autoreleasepool {
             // Reverse the second pass to mitigate order and thermal effects.
@@ -49,7 +50,7 @@ static void benchmark(cloud::Renderer &gpu, const std::string &dir, unsigned sec
                 }
             };
             // Disjoint sample ranges from the saved 1024 spp reference.
-            gpu.studioPath(CAHOKIA_DIR, 30000, capture, true, 2048 + 30000*trial,
+            gpu.studioPath(30000, capture, true, 2048 + 30000*trial,
                            [&] { return elapsed() >= seconds; });
             double wall = elapsed();
             if (!count || count == 30000)
@@ -67,7 +68,7 @@ static void benchmarkViewer(const std::string &dir, const std::string &hero, uns
     bool compareSparse = !variant.empty();
     using Clock = std::chrono::steady_clock;
     setenv("CAHOKIA_SAMPLING", "classic", 1);
-    cloud::Renderer dense(CAHOKIA_DIR), sparse(CAHOKIA_DIR);
+    cloud::Renderer dense, sparse;
     cloud::SparseCache graph;
     cloud::GridInfo info;
     auto binding = cloud::graphVolume(graph, hero, info, [] { return false; });
@@ -130,7 +131,7 @@ int commandDisneyTransport(int argc, char **argv) {
         if (argc < 3 || argc > 5)
             return 2;
         try {
-            cloud::Renderer gpu(CAHOKIA_DIR);
+            cloud::Renderer gpu;
             std::string dir = argv[2];
             const std::string mode = argv[1];
             if (mode == "--variance" && argc == 5) {
@@ -168,7 +169,7 @@ int commandDisneyTransport(int argc, char **argv) {
                 cloud::View view{666};
                 view.transport = 4;
                 gpu.draw(view).write(dir + "/studio");
-                gpu.studioPath(CAHOKIA_DIR, sampleCount(argv[4]),
+                gpu.studioPath(sampleCount(argv[4]),
                                [&](unsigned n, const cloud::Image &image) {
                                    if (n%64==0 || n==8) image.write(dir + "/path");
                                    std::cout << n << " spp" << std::endl;
@@ -188,7 +189,7 @@ int commandDisneyTransport(int argc, char **argv) {
                 if (trace) {
                     const bool ground = mode == "--path";
                     const auto output = dir + (ground ? "/path" : "/path-no-ground");
-                    gpu.studioPath(CAHOKIA_DIR, argc == 4 ? sampleCount(argv[3]) : 512,
+                    gpu.studioPath(argc == 4 ? sampleCount(argv[3]) : 512,
                                    [&](unsigned n, const cloud::Image &image) {
                                        double indirect = 0, L = 0;
                                        for (auto pixel : image.pixels) {

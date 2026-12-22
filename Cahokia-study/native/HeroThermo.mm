@@ -271,12 +271,12 @@ cloud::Volume restore(const fs::path &dir, bool target) {
 void render(const fs::path &dir, const string &which) {
     if (which != "target" && which != "reconstructed")
         throw runtime_error("Unknown render branch");
-    cloud::Renderer gpu(CAHOKIA_DIR);
+    cloud::Renderer gpu;
     auto v = restore(dir, which == "target");
     // Identical to the disney-transport --hero command, including the sample sequence.
     v.grid.spacing = .416666667 * (1225. / 736.) * 4 / 1.62 * 800 / v.grid.nx;
     gpu.upload(std::move(v));
-    gpu.studioPath(CAHOKIA_DIR, 1024,
+    gpu.studioPath(1024,
                    [](unsigned n, const cloud::Image &) {
                        if (n % 128 == 0)
                            cout << n << " spp" << endl;

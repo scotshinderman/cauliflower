@@ -29,7 +29,7 @@ The default path uses [ShapeNative.hpp](ShapeNative.hpp) for the editable guides
 
 ## Density and billows
 
-For native runs, replace the leading Billowy directory below with `Billowy/native/<key>/Billowy`. The previous comparison lives under `Billowy/seeded/<seed>/Billowy` from billowy2 onward.
+For native runs, replace the leading Billowy directory below with `Billowy/native/<run>/Billowy`. The previous comparison lives under `Billowy/seeded/<seed>/Billowy` from billowy2 onward.
 
 Each row reads scalar density and writes a new density grid on the same transform under `Billowy/corrected-chain/chain`.
 

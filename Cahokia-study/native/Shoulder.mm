@@ -36,7 +36,7 @@ void saveFrame(const cloud::Image &frame, const fs::path &out, int index) {
 
 void render(const fs::path &input, const fs::path &out, int steps, bool buds) {
     fs::create_directories(out);
-    cloud::Renderer gpu(CAHOKIA_DIR);
+    cloud::Renderer gpu;
     gpu.upload(cloud::heroVolume(input.string()));
     cloud::View view{1152};
     auto original = gpu.draw(view);

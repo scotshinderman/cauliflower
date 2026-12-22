@@ -1,13 +1,16 @@
 #include "Sparse.hpp"
 // Headless Basic Billowy preview. Inputs are XYZR particles and the two
 // seeded noise tables. Only page counts and finished RGBA images are read back.
+#include "BillowyNoise.hpp"
+#include "Bitmap.hpp"
 #include "Cloud.hpp"
 #include "Flow.hpp"
 #include "LightingSettings.h"
 #include "MetalCapture.hpp"
+#include "MetalUtils.hpp"
 #include "NodeComputeTypes.hpp"
 #include "XNoise4.hpp"
-#import <Cocoa/Cocoa.h>
+#import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <chrono>
 #include <cstring>
@@ -28,72 +31,59 @@ unsigned atlasDepth(unsigned blocks) {
 constexpr unsigned leafVoxelCount = nodecompute::leafVoxelCount;
 
 struct CloudGPU {
-    cloud::capture::Scopes& s = cloud::capture::Scopes::instance();
-    id<MTLDevice> gpu = s.device;
-    id<MTLCommandQueue> queue = s.generation.queue;
-    id<MTLLibrary> lib;
-    std::map<std::string, id<MTLComputePipelineState>> kernels;
+    id<MTLDevice> gpu;
+    id<MTLCommandQueue> queue;
+    cloud::metal::PipelineCache kernels;
     id<MTLTexture> atlas;
     Buf origins, pages, basis, flow, body;
-    unsigned n = 0, low = 0;
-    size_t peak = 0;
-    Clock::time_point start = Clock::now();
+    // A single live recipe owns all compact stage atlases. Only construction
+    // uses padded fields. The command line skips intermediate snapshots.
+    const bool graph;
+    std::map<std::string, cloud::SparseBinding> stages;
+    unsigned n, low;
+    size_t peak;
+    Clock::time_point start;
+
+    explicit CloudGPU(bool keepStages) : graph(keepStages) {
+        n = low = 0;
+        peak = 0;
+        start = Clock::now();
+        auto &scopes = cloud::capture::Scopes::instance();
+        gpu = scopes.device;
+        queue = scopes.generation.queue;
+        NSURL *url = [NSBundle.mainBundle URLForResource:@"sparse" withExtension:@"metallib"];
+        NSError *error = nil;
+        id<MTLLibrary> lib = url ? [gpu newLibraryWithURL:url error:&error] : nil;
+        cloud::metal::check(lib != nil, error, "Cahokia sparse Metal library is unavailable");
+        kernels = cloud::metal::PipelineCache(lib);
+    }
     double elapsed() const { return std::chrono::duration<double>(Clock::now() - start).count(); }
     void mark(const char *name) {
         std::cerr << name << " " << elapsed() << " s, Metal bytes " << gpu.currentAllocatedSize
                   << "\n";
     }
-    CloudGPU() {
-        if (!queue)
-            throw std::runtime_error("Metal device required");
-        NSURL *url = [NSBundle.mainBundle URLForResource:@"sparse" withExtension:@"metallib"];
-        NSError *error = nil;
-        lib = url ? [gpu newLibraryWithURL:url error:&error] : nil;
-        if (!lib)
-            throw std::runtime_error(error ? error.localizedDescription.UTF8String
-                                           : "Cahokia sparse Metal library is unavailable");
-    }
     // Transfer ownership to the calling scope, avoiding an autoreleased
     // reference that would keep scratch volumes alive through rendering.
     Buf alloc(NSString *label, size_t bytes, const void *data = nullptr, bool shared = false)
         __attribute__((ns_returns_retained)) {
-        if (!bytes || bytes > gpu.maxBufferLength)
-            throw std::runtime_error("Invalid Metal buffer size");
-        Buf buf = [gpu newBufferWithLength:bytes
-                                   options:(shared || data) ? MTLResourceStorageModeShared
-                                                            : MTLResourceStorageModePrivate];
-        if (!buf)
-            throw std::runtime_error("Sparse Metal allocation failed");
-        buf.label = label;
-        if (data)
-            memcpy(buf.contents, data, bytes);
+        Buf buf = cloud::metal::makeBuffer(gpu, label, bytes,
+                                           (shared || data) ? MTLResourceStorageModeShared
+                                                            : MTLResourceStorageModePrivate,
+                                           data);
         peak = std::max<size_t>(peak, gpu.currentAllocatedSize);
         return buf;
+    }
+    id<MTLTexture> atlasTexture(NSString *label, unsigned blocks, MTLPixelFormat format)
+        __attribute__((ns_returns_retained)) {
+        return cloud::metal::makeTexture3D(
+            gpu, label, MTLSizeMake(atlasWidth, atlasWidth, atlasDepth(blocks)), format,
+            MTLStorageModePrivate);
     }
     Buf scalar(NSString *label) __attribute__((ns_returns_retained)) {
         return alloc(label, sizeof(float) * n);
     }
-    id<MTLComputePipelineState> kernel(const char *name) {
-        auto &p = kernels[name];
-        if (!p) {
-            NSError *err = nil;
-            id<MTLFunction> fn;
-            if (!std::strcmp(name, "render") || !std::strcmp(name, "orbitRender")) {
-                MTLFunctionConstantValues *constants = [MTLFunctionConstantValues new];
-                bool extraSky = false, useSparseDensity = true;
-                [constants setConstantValue:&extraSky type:MTLDataTypeBool atIndex:0];
-                [constants setConstantValue:&useSparseDensity type:MTLDataTypeBool atIndex:1];
-                fn = [lib newFunctionWithName:@(name) constantValues:constants error:&err];
-            } else {
-                fn = [lib newFunctionWithName:@(name)];
-            }
-            if (!fn)
-                throw std::runtime_error(name);
-            p = [gpu newComputePipelineStateWithFunction:fn error:&err];
-            if (!p)
-                throw std::runtime_error(err.localizedDescription.UTF8String);
-        }
-        return p;
+    cloud::metal::Pipeline kernel(NSString *name) {
+        return [name isEqual:@"render"] ? kernels.preview(name, false, true) : kernels.get(name);
     }
     template <class F>
     void submit(const char *name, F encode, NSString *detail = nil,
@@ -103,13 +93,9 @@ struct CloudGPU {
             cmd.label = detail ? [NSString stringWithFormat:@"%@ · %s", detail, name] : @(name);
             auto e = [cmd computeCommandEncoder];
             e.label = cmd.label;
-            [e setComputePipelineState:kernel(name)];
+            [e setComputePipelineState:kernel(@(name))];
             encode(e);
-            [e endEncoding];
-            [cmd commit];
-            [cmd waitUntilCompleted];
-            if (cmd.error)
-                throw std::runtime_error(cmd.error.localizedDescription.UTF8String);
+            cloud::metal::submit(cmd, e);
         }
     }
     template <class T>
@@ -135,10 +121,6 @@ struct CloudGPU {
             },
             detail);
     }
-    // A single live recipe owns all compact stage atlases. Only construction
-    // uses padded fields. The command line skips intermediate snapshots.
-    bool graph = false;
-    std::map<std::string, cloud::SparseBinding> stages;
     void capture(const char *name, Buf src, unsigned length, unsigned mode = 0) {
         if (!graph)
             return;
@@ -163,18 +145,9 @@ struct CloudGPU {
             run("countRows", rowsN, 0, {visible, rows}, 1, node);
             run("scanRows", 1, rowsN, {rows, counts}, 1, node);
             unsigned blocks = static_cast<unsigned *>(counts.contents)[1];
-            auto d = [MTLTextureDescriptor new];
-            d.textureType = MTLTextureType3D;
-            d.pixelFormat =
-                std::string(name) == "HERO_CLOUD" ? MTLPixelFormatR32Float : MTLPixelFormatR16Float;
-            d.storageMode = MTLStorageModePrivate;
-            d.usage = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead;
-            d.width = d.height = atlasWidth;
-            d.depth = atlasDepth(blocks);
-            auto tex = [gpu newTextureWithDescriptor:d];
-            if (!tex)
-                throw std::runtime_error("Cannot allocate stage atlas");
-            tex.label = label(@"Volume atlas");
+            auto tex = atlasTexture(label(@"Volume atlas"), blocks,
+                                    std::string_view(name) == "HERO_CLOUD" ? MTLPixelFormatR32Float
+                                                                           : MTLPixelFormatR16Float);
             if (blocks) {
                 Buf compact = alloc(label(@"Compact brick origins"), blocks * sizeof(simd_int4));
                 run("compactPages", rowsN, 0, {visible, compact, rows}, 1, node);
@@ -191,7 +164,7 @@ struct CloudGPU {
                     },
                     node);
             }
-            stages[name] = {lib, visible, tex, blocks};
+            stages[name] = {kernels.library(), visible, tex, blocks};
         }
     }
     void raster(const Path &root) {
@@ -254,15 +227,12 @@ struct CloudGPU {
             @autoreleasepool {
                 bool fine = pass == 4;
                 int k = fine ? 0 : pass;
-                float a = std::pow(.432801f, k);
+                const billowy::BillowyPreset preset(fine, k);
                 Params cfg{};
-                cfg.preset.x = fine ? .5f : a;
-                cfg.preset.y = fine ? .5f : 1.82801f * a;
-                cfg.preset.z = fine ? 100.f : 1.82801f * k;
-                cfg.preset.w = 2.2f * float(std::pow(.35f, k));
+                cfg.preset = {preset.amplitude, preset.scale, preset.offset, preset.gamma};
                 cfg.dx = .05f;
                 cfg.fine = fine;
-                cfg.reach = cfg.preset.x * (fine ? .6f : .75f);
+                cfg.reach = preset.reach;
                 cfg.history.size.x = history != nil;
                 cfg.history.size.y = k < 3 && !fine;
                 Buf sdf = distance(.5f, fine ? 1 : 2, 24);
@@ -327,19 +297,33 @@ struct CloudGPU {
         capture("HERO_CLOUD", body, n);
         mark("finish");
     }
+    // The graph can yield between steps. The command line runs all of them.
+    static constexpr unsigned buildSteps = 7;
+    void build(unsigned step, const Path &root) {
+        switch (step) {
+        case 0:
+            return raster(root);
+        case 1:
+            return profile(0);
+        case 2:
+            return billows();
+        case 3:
+            return billows(true);
+        case 4:
+            return profile(1);
+        case 5:
+            return wisps();
+        case 6:
+            return finish();
+        default:
+            throw std::logic_error("Invalid sparse build step");
+        }
+    }
+    void releaseConstruction() { body = pages = origins = basis = flow = nil; }
     void pack() {
-        auto d = [MTLTextureDescriptor new];
-        d.textureType = MTLTextureType3D;
-        d.pixelFormat = MTLPixelFormatR32Float;
-        d.storageMode = MTLStorageModePrivate;
-        d.usage = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead;
-        d.width = d.height = atlasWidth;
-        d.depth = atlasDepth(n / leafVoxelCount);
-        atlas = [gpu newTextureWithDescriptor:d];
-        if (!atlas)
-            throw std::runtime_error("Cannot allocate sparse atlas");
+        atlas = atlasTexture(@"HERO_CLOUD · Volume atlas", n / leafVoxelCount,
+                             MTLPixelFormatR32Float);
         peak = std::max<size_t>(peak, gpu.currentAllocatedSize);
-        atlas.label = @"HERO_CLOUD · Volume atlas";
         submit("packAtlas", [&](id<MTLComputeCommandEncoder> e) {
             [e setBuffer:pages offset:0 atIndex:0];
             [e setBuffer:origins offset:0 atIndex:1];
@@ -358,8 +342,10 @@ struct CloudGPU {
         Settings settings{};
         settings.span = {cropX * spacing, cropY * spacing, cropZ * spacing, 0};
         settings.steps = {spacing / 2, spacing, slice ? (cropZ / 2 + .5f) / cropZ : -1.f, 0};
-        settings.sunDirection = {-.49f, .86f, -.04f, 0};
-        settings.sunColor = {1, 1, 1, 0};
+        const cloud::View view; // Default sun, shared with the viewer.
+        settings.sunDirection = {view.sunDirection[0], view.sunDirection[1], view.sunDirection[2],
+                                 0};
+        settings.sunColor = {view.sunColor[0], view.sunColor[1], view.sunColor[2], 0};
         size_t bytes = size.x * size.y * 16;
         Buf pixels = alloc(@"Preview linear RGBA", bytes, nullptr, true);
         for (unsigned x = 0; x < size.x; x += 32) {
@@ -390,7 +376,8 @@ namespace cloud {
 struct SparseGraph {
     CloudGPU gpu;
     Path key;
-    unsigned next = 0;
+    unsigned next;
+    explicit SparseGraph(const Path &root) : gpu(true), key(root) { next = 0; }
 };
 // Resolve logical stage names on the viewer's serial Metal queue. A click on
 // an earlier stage never rewinds the construction state.
@@ -401,9 +388,7 @@ SparseBinding graphVolume(SparseCache &session, const std::string &path, GridInf
     auto node = file.stem().string();
     if (!cache || cache->key != root) {
         cache.reset();
-        cache = std::make_shared<SparseGraph>();
-        cache->key = root;
-        cache->gpu.graph = true;
+        cache = std::make_shared<SparseGraph>(root);
     }
     auto &g = cache->gpu;
     bool hit = g.stages.count(node);
@@ -415,36 +400,11 @@ SparseBinding graphVolume(SparseCache &session, const std::string &path, GridInf
                 if (cancelled())
                     return {};
                 @autoreleasepool {
-                    switch (cache->next) {
-                    case 0:
-                        g.raster(root);
-                        break;
-                    case 1:
-                        g.profile(0);
-                        break;
-                    case 2:
-                        g.billows();
-                        break;
-                    case 3:
-                        g.billows(true);
-                        break;
-                    case 4:
-                        g.profile(1);
-                        break;
-                    case 5:
-                        g.wisps();
-                        break;
-                    case 6:
-                        g.finish();
-                        g.body = nil;
-                        g.pages = nil;
-                        g.origins = nil;
-                        g.basis = nil;
-                        g.flow = nil;
-                        break;
-                    default:
+                    if (cache->next == CloudGPU::buildSteps)
                         throw std::runtime_error("Unsupported sparse graph stage " + node);
-                    }
+                    g.build(cache->next, root);
+                    if (cache->next + 1 == CloudGPU::buildSteps)
+                        g.releaseConstruction();
                     ++cache->next;
                 }
             }
@@ -469,59 +429,27 @@ SparseBinding graphVolume(SparseCache &session, const std::string &path, GridInf
 }
 } // namespace cloud
 #endif
-static void save(const cloud::Image &image, std::string path) {
-    auto rgb = image.rgb();
-    auto rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil
-                                                       pixelsWide:image.width
-                                                       pixelsHigh:image.height
-                                                    bitsPerSample:8
-                                                  samplesPerPixel:3
-                                                         hasAlpha:NO
-                                                         isPlanar:NO
-                                                   colorSpaceName:NSDeviceRGBColorSpace
-                                                      bytesPerRow:image.width * 3
-                                                     bitsPerPixel:24];
-    memcpy(rep.bitmapData, rgb.data(), rgb.size());
-    NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-    if (![png writeToFile:[NSString stringWithUTF8String:path.c_str()] atomically:YES])
-        throw std::runtime_error("Cannot write " + path);
-}
 int commandSparsePreview(int argc, char **argv) {
     @autoreleasepool {
         try {
             if (argc != 2)
                 throw std::runtime_error("Expected a seed run directory");
             Path root = argv[1], dest = root / "Billowy/hero/chain";
-            CloudGPU gpu;
+            CloudGPU gpu(false);
             double generated;
             {
                 cloud::capture::Region region(cloud::capture::Scopes::instance().generation);
-                @autoreleasepool {
-                    gpu.raster(root);
-                }
-                @autoreleasepool {
-                    gpu.profile(0);
-                }
-                @autoreleasepool {
-                    gpu.billows();
-                    gpu.billows(true);
-                }
-                @autoreleasepool {
-                    gpu.profile(1);
-                }
-                @autoreleasepool {
-                    gpu.wisps();
-                }
-                @autoreleasepool {
-                    gpu.finish();
-                }
+                for (unsigned step = 0; step < CloudGPU::buildSteps; ++step)
+                    @autoreleasepool {
+                        gpu.build(step, root);
+                    }
                 generated = gpu.elapsed();
                 @autoreleasepool {
                     gpu.pack();
                 }
             }
-            save(gpu.draw(false), (dest / "HERO_CLOUD.png").string());
-            save(gpu.draw(true), (dest / "HERO_CLOUD.slice.png").string());
+            cloud::ui::savePNG(gpu.draw(false), (dest / "HERO_CLOUD.png").string());
+            cloud::ui::savePNG(gpu.draw(true), (dest / "HERO_CLOUD.slice.png").string());
             std::cout << "regenerate_s " << generated << " preview_s " << gpu.elapsed() - generated
                       << " peak_metal_bytes " << gpu.peak << " blocks " << gpu.n / leafVoxelCount
                       << "\n";

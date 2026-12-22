@@ -37,7 +37,7 @@ The first launch can generate seed 42 from scratch. Select a node to inspect its
 | Second profile and clips | Restore interior density and split the wispy lower band from the body. | [Hero.cpp](Hero.cpp) |
 | Wisps and composite | Backtrace the lower band, rejoin by maximum density, then sharpen using a blurred copy. | [HeroTransport.cpp](HeroTransport.cpp), [HeroFinish.cpp](HeroFinish.cpp) |
 
-The native cache root is `~/Downloads/Cahokia-study/Billowy/native/<key>/Billowy`. Inspect `corrected-chain/chain` for particles and the first volume stages, then `hero/chain` for clips, wisps and `HERO_CLOUD.vdb`. The viewer uses the positive part of the signed final density. The original file stays intact.
+The native cache root is `~/Downloads/Cahokia-study/Billowy/native/<run>/Billowy`. Inspect `corrected-chain/chain` for particles and the first volume stages, then `hero/chain` for clips, wisps and `HERO_CLOUD.vdb`. The viewer uses the positive part of the signed final density. The original file stays intact.
 
 [Metal node acceleration](BUILD.md#metal-node-acceleration) is opt-in for new generations. It covers the noise, surface gradients, displacement and density sampling of both billow nodes and the velocity and six advection passes of the wisp node. The CPU implementation remains available for comparison.
 
@@ -89,7 +89,8 @@ open -n /var/tmp/cahokia-recovery/Cahokia-study/native/Cahokia.app --args --comp
 ```
 
 The default graph keeps one active recipe in GPU memory. Its two panes can share the same snapshot.
-Point edits are saved under `~/Downloads/Cahokia-study/Billowy/sparse/<key>`. Existing native runs
+Point edits are saved under `~/Downloads/Cahokia-study/Billowy/sparse/<run>`. A run is named by its seed, with `-1`, `-2` and so on for edited versions.
+Its `settings.json` holds the parameters. Regenerating with the same settings reuses the run. Existing native runs
 supply points and tables directly. Intermediate display snapshots use 16-bit floats. HERO_CLOUD
 and the working density use 32-bit floats. Signed fog is clamped for display only. **Attributes**
 reports the atlas format, occupied blocks and cache status. Selecting a new recipe's volume, closing

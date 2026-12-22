@@ -7,7 +7,7 @@ int commandVerify(int argc, char **argv) {
         if (argc != 3)
             return 2;
         try {
-            cloud::Renderer renderer(CAHOKIA_DIR);
+            cloud::Renderer renderer;
             std::string dir = argv[1];
             auto pts = basic::generate({});
             basic::Parameters defaults;

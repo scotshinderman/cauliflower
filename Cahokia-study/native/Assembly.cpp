@@ -33,11 +33,19 @@ struct Row {
     std::vector<float> data;
 };
 struct Cache {
-    Part part{};
-    double mask = -1;
-    bool guide = false;
+    Part part;
+    double mask;
+    bool guide;
     std::vector<Row> rows;
-    size_t used = 0, stamp = 0;
+    size_t used, stamp;
+    // The default mask never matches a recipe.
+    Cache() : Cache(Part{}, -1, false) {}
+    Cache(const Part &p, double m, bool g) {
+        part = p;
+        mask = m;
+        guide = g;
+        used = stamp = 0;
+    }
     void measure() {
         used = sizeof(Cache) + rows.capacity() * sizeof(Row) + part.name.capacity();
         for (const auto &row : rows)
@@ -121,7 +129,11 @@ void rasterize(const Source &source, const Part &p, double strength, bool guide,
 struct Assembly::Impl {
     Source::Ptr source;
     std::map<std::string, Cache> cache;
-    size_t bytes = 0, clock = 0, hits = 0;
+    size_t bytes, clock, hits;
+    explicit Impl(const std::string &path) {
+        source = loadDensity(path);
+        bytes = clock = hits = 0;
+    }
     // Evict whole outputs. The VDB, the one in-flight raster and GPU working
     // textures are separate from this budget. No per-node full 3D textures.
     void evict() {
@@ -134,9 +146,7 @@ struct Assembly::Impl {
         }
     }
 };
-Assembly::Assembly(const std::string &path) : impl(std::make_shared<Impl>()) {
-    impl->source = loadDensity(path);
-}
+Assembly::Assembly(const std::string &path) : impl(std::make_shared<Impl>(path)) {}
 void Assembly::clearCache() {
     impl->cache.clear();
     impl->bytes = 0;
@@ -161,7 +171,7 @@ Volume Assembly::build(const Recipe &r, Grid grid, bool guide) {
         if (cache.part != p || cache.mask != r.mask || cache.guide != guide) {
             impl->bytes -= cache.used;
             cache = {};
-            Cache fresh{p, r.mask, guide, {}};
+            Cache fresh(p, r.mask, guide);
             rasterize(*impl->source, p, r.mask, guide, result, &fresh);
             fresh.measure();
             cache = std::move(fresh);

@@ -4,9 +4,11 @@
 #include <string>
 #include <vector>
 
+static NSArray<NSString *> *const backends = @[ @"native", @"sparse" ];
+
 @implementation SeedRun {
-    NSString *_seed, *_work, *_reuse, *_mountain;
-    NSArray<NSString *> *_params;
+    NSString *_run, *_work, *_reuse, *_mountain;
+    SeedSettings *_settings;
     NSFileHandle *_log;
     NSUInteger _step;
     BOOL _cancelled;
@@ -25,35 +27,74 @@
         return [test stringByAppendingPathComponent:@"Billowy"];
     return [@"~/Downloads/Cahokia-study/Billowy" stringByExpandingTildeInPath];
 }
-+ (NSString *)rootForSeed:(NSString *)seed {
-    NSString *legacy = [[self study] stringByAppendingPathComponent:
-        [NSString stringWithFormat:@"native/%@/Billowy",seed]];
++ (NSString *)folder:(NSString *)run backend:(NSString *)backend {
+    return [[[self study] stringByAppendingPathComponent:backend] stringByAppendingPathComponent:run];
+}
++ (NSString *)rootForRun:(NSString *)run {
+    NSString *native = [[self folder:run backend:@"native"] stringByAppendingPathComponent:@"Billowy"];
     // A previous VDB cook can supply the same points and tables directly.
     if (![self sparse] || [NSFileManager.defaultManager isReadableFileAtPath:
-            [legacy stringByAppendingPathComponent:@"corrected-chain/chain/mountain.points"]])
-        return legacy;
-    return [[self study] stringByAppendingPathComponent:
-        [NSString stringWithFormat:@"sparse/%@/Billowy",seed]];
+            [native stringByAppendingPathComponent:@"corrected-chain/chain/mountain.points"]])
+        return native;
+    return [[self folder:run backend:@"sparse"] stringByAppendingPathComponent:@"Billowy"];
 }
-// Serialized in shape-generate argument order, then mountain and its seed.
-+ (NSArray<NSString *> *)parameters:(NSString *)key {
-    NSArray *parts = [key componentsSeparatedByString:@","];
-    if (parts.count == 17)
-        return [parts subarrayWithRange:NSMakeRange(1, 16)];
-    return @[
-        @"1", @"2", @"0.25", @"1", @"30", @"1", @"1", @"2", @"3", @"7", @"3", @"0.4", @"2.01234",
-        @"8", @"0", @"-1"
-    ];
++ (SeedSettings *)settings:(NSString *)run {
+    // IDs come from the command line and preferences. Never let one leave the cache.
+    NSRange form = [run rangeOfString:@"^[0-9]{1,10}(-[A-Za-z0-9]+)?$"
+                              options:NSRegularExpressionSearch];
+    if (!run.length || form.location == NSNotFound)
+        return nil;
+    NSString *number = [run componentsSeparatedByString:@"-"].firstObject;
+    if (number.longLongValue > UINT32_MAX)
+        return nil;
+    auto seed = uint32_t(number.longLongValue);
+    for (NSString *backend in backends) {
+        NSString *path =
+            [[self folder:run backend:backend] stringByAppendingPathComponent:@"settings.json"];
+        if (![NSFileManager.defaultManager fileExistsAtPath:path])
+            continue;
+        SeedSettings *saved = [SeedSettings load:path];
+        return saved.seed == seed ? saved : nil;
+    }
+    return [run isEqual:number] ? [SeedSettings standard:seed] : nil;
 }
-+ (NSString *)shapeFile:(NSString *)key {
-    return [NSString stringWithFormat:@"shape%@.points", [self parameters:key][8]];
++ (BOOL)exists:(NSString *)run {
+    for (NSString *backend in backends)
+        if ([NSFileManager.defaultManager fileExistsAtPath:[self folder:run backend:backend]])
+            return YES;
+    return NO;
 }
-+ (BOOL)ready:(NSString *)seed {
-    NSString *root = [self rootForSeed:seed];
++ (NSString *)runFor:(SeedSettings *)settings {
+    NSString *seed = @(settings.seed).stringValue;
+    if (settings.standard && [[self settings:seed] isEqual:settings])
+        return seed;
+    // Named variants such as 999-shoulder match by settings too.
+    NSMutableSet<NSString *> *saved = [NSMutableSet set];
+    for (NSString *backend in backends) {
+        NSString *folder = [[self study] stringByAppendingPathComponent:backend];
+        [saved addObjectsFromArray:[NSFileManager.defaultManager contentsOfDirectoryAtPath:folder
+                                                                                    error:nil] ?: @[]];
+    }
+    for (NSString *run in [saved.allObjects
+             sortedArrayUsingSelector:@selector(localizedStandardCompare:)])
+        if (([run isEqual:seed] || [run hasPrefix:[seed stringByAppendingString:@"-"]]) &&
+            [[self settings:run] isEqual:settings])
+            return run;
+    for (NSUInteger n = 1;; ++n) {
+        NSString *run = [NSString stringWithFormat:@"%@-%lu", seed, (unsigned long)n];
+        if (![self exists:run])
+            return run;
+    }
+}
++ (BOOL)ready:(NSString *)run {
+    SeedSettings *settings = [self settings:run];
+    if (!settings)
+        return NO;
+    NSString *root = [self rootForRun:run];
     NSString *stages = [root stringByAppendingPathComponent:@"corrected-chain/chain"];
     if ([self sparse]) {
         for (NSString *path in @[
-            [stages stringByAppendingPathComponent:[self shapeFile:seed]],
+            [stages stringByAppendingPathComponent:settings.shapeFile],
             [stages stringByAppendingPathComponent:@"mountain.points"],
             [root stringByAppendingPathComponent:@"flow/basis.bin"],
             [root.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Mountain/reference/basis.bin"]
@@ -61,7 +102,7 @@
         return YES;
     }
     for (NSString *name in @[
-             [self shapeFile:seed], @"mountain.points", @"density.vdb", @"clip5.vdb",
+             settings.shapeFile, @"mountain.points", @"density.vdb", @"clip5.vdb",
              @"profile1.vdb"
          ]) {
         if (![NSFileManager.defaultManager
@@ -86,25 +127,26 @@
     }
     return YES;
 }
-+ (NSString *)defaultSeed {
++ (NSString *)defaultRun {
     NSString *last = [NSUserDefaults.standardUserDefaults stringForKey:@"BillowySeed"];
     return last && [self ready:last] ? last : @"42";
 }
 - (BOOL)running {
-    return _seed != nil;
+    return _run != nil;
 }
-- (void)start:(NSString *)seed previous:(NSString *)previous {
-    if (_seed)
+- (void)start:(SeedSettings *)settings previous:(NSString *)previous {
+    if (_run)
         return;
-    if ([SeedRun ready:seed]) {
-        self.finished(seed, nil);
+    NSString *run = [SeedRun runFor:settings];
+    if ([SeedRun ready:run]) {
+        self.finished(run, nil);
         return;
     }
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *parent = [SeedRun rootForSeed:seed]
-                           .stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+    NSString *folder = [SeedRun rootForRun:run].stringByDeletingLastPathComponent;
+    NSString *parent = folder.stringByDeletingLastPathComponent;
     NSError *err = nil;
-    if ([fm fileExistsAtPath:[parent stringByAppendingPathComponent:seed]]) {
+    if ([fm fileExistsAtPath:folder]) {
         self.finished(nil, @"Incomplete seed folder. Choose another seed.");
         return;
     }
@@ -119,21 +161,20 @@
     _work =
         [parent stringByAppendingPathComponent:[@".building-"
                                                    stringByAppendingString:NSUUID.UUID.UUIDString]];
-    _params = [SeedRun parameters:seed];
+    _settings = settings;
     _mountain = nil;
     _reuse = nil;
-    // Only the first nine settings affect the sphere stream. Copy the final
+    // Only the shape settings affect the sphere stream. Copy the final
     // generation so each published run remains independently reloadable.
-    NSRange shape = NSMakeRange(0, 9);
-    if (previous && [[_params subarrayWithRange:shape]
-                        isEqual:[[SeedRun parameters:previous] subarrayWithRange:shape]]) {
-        NSString *old = [[SeedRun rootForSeed:previous]
-            stringByAppendingPathComponent:@"corrected-chain/chain"];
-        NSString *path = [old stringByAppendingPathComponent:[SeedRun shapeFile:previous]];
+    SeedSettings *old = previous ? [SeedRun settings:previous] : nil;
+    if ([old.shapeArguments isEqual:settings.shapeArguments]) {
+        NSString *path = [[[SeedRun rootForRun:previous]
+            stringByAppendingPathComponent:@"corrected-chain/chain"]
+            stringByAppendingPathComponent:old.shapeFile];
         if ([fm isReadableFileAtPath:path])
             _reuse = path;
     }
-    _seed = seed;
+    _run = run;
     _step = 0;
     _cancelled = NO;
     [self next];
@@ -145,15 +186,15 @@
     }
     [_log closeFile];
     _log = nil;
-    NSString *seed = _seed;
-    _seed = nil;
+    NSString *run = _run;
+    _run = nil;
     if (error && _work)
         [NSFileManager.defaultManager removeItemAtPath:_work error:nil];
     _work = nil;
-    self.finished(error ? nil : seed, error);
+    self.finished(error ? nil : run, error);
 }
 - (void)cancel {
-    if (!_seed)
+    if (!_run)
         return;
     _cancelled = YES;
 }
@@ -171,11 +212,15 @@
             [self finish:error.localizedDescription];
             return;
         }
+        if (![_settings save:[_work stringByAppendingPathComponent:@"settings.json"] error:&error]) {
+            [self finish:error.localizedDescription];
+            return;
+        }
         NSString *path = [_work stringByAppendingPathComponent:@"progress.log"];
         [fm createFileAtPath:path contents:nil attributes:nil];
         _log = [NSFileHandle fileHandleForWritingAtPath:path];
     }
-    NSString *points = [chain stringByAppendingPathComponent:[SeedRun shapeFile:_seed]];
+    NSString *points = [chain stringByAppendingPathComponent:_settings.shapeFile];
     if (_step == 1 && _reuse) {
         if (![fm copyItemAtPath:_reuse toPath:points error:&error]) {
             [self finish:error.localizedDescription];
@@ -189,7 +234,7 @@
     ];
     if (SeedRun.sparse) labels = @[@"Noise tables", @"Cloud shape", @"Mountain points"];
     if (_step == labels.count) {
-        NSString *dest = [SeedRun rootForSeed:_seed].stringByDeletingLastPathComponent;
+        NSString *dest = [SeedRun rootForRun:_run].stringByDeletingLastPathComponent;
         if (![fm moveItemAtPath:_work toPath:dest error:&error]) {
             [self finish:error.localizedDescription];
             return;
@@ -201,11 +246,10 @@
     NSArray *args;
     if (!_step) {
         operation = @"seed-noise";
-        args = @[ [_seed componentsSeparatedByString:@","].firstObject, _work ];
+        args = @[ @(_settings.seed).stringValue, _work ];
     } else if (_step == 1) {
         operation = @"shape-generate";
-        args = [@[ chain ]
-            arrayByAddingObjectsFromArray:[_params subarrayWithRange:NSMakeRange(0, 9)]];
+        args = [@[ chain ] arrayByAddingObjectsFromArray:_settings.shapeArguments];
     } else if (_step == 2) {
         operation = @"mountain";
         NSMutableArray *terrain = [NSMutableArray
@@ -214,7 +258,7 @@
                                    ?: _work) stringByAppendingPathComponent:@"Mountain/reference"],
                              points, [chain stringByAppendingPathComponent:@"mountain.points"],
                              nil];
-        [terrain addObjectsFromArray:[_params subarrayWithRange:NSMakeRange(9, 6)]];
+        [terrain addObjectsFromArray:_settings.mountainArguments];
         if (!SeedRun.sparse) [terrain addObject:[chain stringByAppendingPathComponent:@"density.vdb"]];
         args = terrain;
     } else if (_step <= 7) {
@@ -235,11 +279,11 @@
     }
     // An optional second basis belongs exclusively to Mountain. The
     // downstream stages always use the main seed's noise and flow tables.
-    BOOL buildingBasis = _step == 2 && !_mountain && _params[15].longLongValue >= 0;
+    BOOL buildingBasis = _step == 2 && !_mountain && _settings.noiseSeed;
     if (buildingBasis) {
         _mountain = [_work stringByAppendingPathComponent:@"terrain"];
         operation = @"seed-noise";
-        args = @[ _params[15], _mountain ];
+        args = @[ _settings.noiseSeed, _mountain ];
     }
     NSString *label = labels[_step];
     NSString *progress = [NSString stringWithFormat:@"%lu/%lu  %@", (unsigned long)_step + 1,
