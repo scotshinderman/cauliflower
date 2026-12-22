@@ -7,28 +7,33 @@ namespace cloud::capture {
 
 // Keep one entry per operation in Xcode even as graph stages and panes are
 // replaced. Queue scopes exclude unrelated work from the other windows.
-struct Stage {
-    id<MTLCommandQueue> queue;
-    id<MTLCaptureScope> scope;
+
+struct Stage
+{
+    id<MTLCommandQueue> queue = nil;
+    id<MTLCaptureScope> scope = nil;
+
+    // FIXME: bad design.
     std::mutex mutex;
 
-    Stage(id<MTLDevice> device, NSString *name) {
+    void init(id<MTLDevice> device, NSString *name)
+    {
         queue = [device newCommandQueue];
-        if (!queue) return;
         queue.label = name;
         scope = [[MTLCaptureManager sharedCaptureManager] newCaptureScopeWithCommandQueue:queue];
         scope.label = name;
-    }
+        
+        assert( queue != nil );
+    }    
 };
 
 struct Scopes
 {
     id<MTLDevice> device = nil;
-    
-    Stage generation{device, @"Cloud Generation"};
-    Stage preview{device, @"Preview Rendering"};
-    Stage diffusion{device, @"Diffusion"};
-    Stage tracing{device, @"Path Tracing"};
+    Stage generation;
+    Stage preview;
+    Stage diffusion;
+    Stage tracing;
 
     static Scopes& instance() {
         static Scopes s;
@@ -36,9 +41,16 @@ struct Scopes
     }
 
 private:
+    
     Scopes()
     {
         device = MTLCreateSystemDefaultDevice();
+        
+        generation.init(device, @"Cloud Generation");
+        preview.init(device, @"Preview Rendering");
+        diffusion.init(device, @"Diffusion");
+        tracing.init(device, @"Path Tracing");
+
         [MTLCaptureManager sharedCaptureManager].defaultCaptureScope = preview.scope;
     }
 };

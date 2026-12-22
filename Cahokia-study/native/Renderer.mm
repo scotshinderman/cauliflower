@@ -20,10 +20,14 @@ using Pipeline = id<MTLComputePipelineState>;
 using Texture = id<MTLTexture>;
 
 
-void check(bool ok, NSError *error = nil) {
+void check(bool ok, NSError *error = nil)
+{
     if (!ok)
+    {
+        NSLog(@"YO: %@", error);
         throw std::runtime_error(error ? error.localizedDescription.UTF8String
                                  : "Metal resource unavailable");
+    }
 }
 
 void submit(id<MTLCommandBuffer> cmd, id<MTLComputeCommandEncoder> enc) {
