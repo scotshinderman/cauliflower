@@ -1,6 +1,9 @@
 // Unbiased free flights in the trilinear density. One continuation and
 // one shadow ray per path. Distances are in voxel units. The WDAS cloud
 // has unit albedo. Guided continuations carry a phase/PDF correction.
+#ifndef CAHOKIA_SPARSE
+typedef texture3d<float> PreviewDensity;
+#endif
 using namespace lighting;
 // Four decisions bound the accumulated importance weights on long paths.
 // Choosing a continuation at order 16 first affects lighting at order 17.

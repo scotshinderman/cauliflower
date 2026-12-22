@@ -10,6 +10,7 @@
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
 #include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -76,7 +77,16 @@ struct CloudGPU {
         auto &p = kernels[name];
         if (!p) {
             NSError *err = nil;
-            auto fn = [lib newFunctionWithName:@(name)];
+            id<MTLFunction> fn;
+            if (!std::strcmp(name, "render") || !std::strcmp(name, "orbitRender")) {
+                MTLFunctionConstantValues *constants = [MTLFunctionConstantValues new];
+                bool extraSky = false, useSparseDensity = true;
+                [constants setConstantValue:&extraSky type:MTLDataTypeBool atIndex:0];
+                [constants setConstantValue:&useSparseDensity type:MTLDataTypeBool atIndex:1];
+                fn = [lib newFunctionWithName:@(name) constantValues:constants error:&err];
+            } else {
+                fn = [lib newFunctionWithName:@(name)];
+            }
             if (!fn)
                 throw std::runtime_error(name);
             p = [gpu newComputePipelineStateWithFunction:fn error:&err];

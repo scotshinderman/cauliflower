@@ -93,9 +93,11 @@ struct Renderer::Impl {
         check(result != nil, error);
         return result;
     }
-    Pipeline pipeline(id<MTLLibrary> lib, NSString *name, bool extraSky) {
+    Pipeline pipeline(id<MTLLibrary> lib, NSString *name, bool extraSky,
+                      bool sparseDensity = false) {
         MTLFunctionConstantValues *constants = [MTLFunctionConstantValues new];
         [constants setConstantValue:&extraSky type:MTLDataTypeBool atIndex:0];
+        [constants setConstantValue:&sparseDensity type:MTLDataTypeBool atIndex:1];
         NSError *error = nil;
         auto fn = [lib newFunctionWithName:name constantValues:constants error:&error];
         check(fn != nil, error);
@@ -358,8 +360,8 @@ Image Renderer::studioPath(const std::string &dir, unsigned samples,
 void Renderer::bindSparse(const SparseBinding &b) {
     auto &r = *impl;
     if (r.sparseLibrary != b.library) {
-        r.sparseLight = r.pipeline(b.library, @"sparseRender");
-        r.sparseOrbit = r.pipeline(b.library, @"sparseOrbitRender");
+        r.sparseLight = r.pipeline(b.library, @"render", false, true);
+        r.sparseOrbit = r.pipeline(b.library, @"orbitRender", false, true);
         r.sparseLibrary = b.library;
     }
     r.reset();
