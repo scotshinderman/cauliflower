@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "runs": [
+    {"name": "control"},
+    {"name": "broader", "element": 10, "roughness": 0.32},
+    {"name": "tighter", "element": 4.75, "roughness": 0.57, "amplitude": 1.8, "octaves": 5}
+  ]
+}
