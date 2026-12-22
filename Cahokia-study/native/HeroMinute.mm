@@ -52,6 +52,8 @@ struct Minute:Engine {
         s.corner.w=4;
         s.span={352*h,240*h,224*h,0};
         s.steps={h/6,h/3,0,0};
+        s.sunDirection={-.2717f,.7660f,.5826f,0};
+        s.sunColor={1,1,1,0};
         unsigned size[]={W,D},offset=0;
         [enc setBuffer:image offset:0 atIndex:0];
         [enc setBytes:&s length:sizeof s atIndex:1];

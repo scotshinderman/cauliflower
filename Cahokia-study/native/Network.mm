@@ -675,8 +675,8 @@ static const struct {
     _info.frame = NSMakeRect(x, y + 31, r, 21);
     _scroll.frame = NSMakeRect(x, y + 59, r, h - y - 103);
     [self layoutEditor];
-    _traceControls.frame = NSMakeRect(x+r-312,h-37,219,28);
-    _status.frame = NSMakeRect(x, h - 31, r - 317, 20);
+    _traceControls.frame = NSMakeRect(x + r - 343, h - 37, 252, 28);
+    _status.frame = NSMakeRect(x, h - 31, r - 348, 20);
     _reload.frame = NSMakeRect(w - 94, h - 37, 82, 30);
 }
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)table {

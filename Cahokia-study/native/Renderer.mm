@@ -124,6 +124,8 @@ struct Renderer::Impl {
              links = scratch(@"Diffusion neighbor links", cells * directions * sizeof(int));
         auto medium = scratch(@"Transmission and sunlight", cells * sizeof(Medium)),
              result = scratch(@"Radiance, flux and escape", cells * sizeof(DiffuseCell));
+        simd_float4 sunDirection = {view.sunDirection[0], view.sunDirection[1],
+                                    view.sunDirection[2], 0};
         const size_t intensityBytes = cells * directions * sizeof(float);
         auto a = scratch(@"Directional intensity A", intensityBytes);
         auto b = scratch(@"Directional intensity B", intensityBytes);
@@ -142,6 +144,7 @@ struct Renderer::Impl {
             [e setBuffer:medium offset:0 atIndex:2];
             [e setBuffer:links offset:0 atIndex:3];
             [e setBytes:&extinction length:sizeof(extinction) atIndex:4];
+            [e setBytes:&sunDirection length:sizeof(sunDirection) atIndex:5];
         });
         auto pipe = pipeline(sparseLibrary, @"diffuseLight");
         constexpr unsigned steps = 128, stepsPerSubmit = 16;
@@ -165,6 +168,7 @@ struct Renderer::Impl {
                 [e setBuffer:medium offset:0 atIndex:0];
                 [e setBuffer:links offset:0 atIndex:1];
                 [e setBuffer:result offset:0 atIndex:4];
+                [e setBytes:&sunDirection length:sizeof(sunDirection) atIndex:6];
                 for (unsigned k = base; k < base + stepsPerSubmit; ++k) {
                     unsigned last = k + 1 == steps;
                     [e setBytes:&last length:sizeof(last) atIndex:5];
@@ -290,6 +294,9 @@ struct Renderer::Impl {
             .span = {step * grid.nx, step * grid.ny, step * grid.nz, 0},
             .steps = {step * .5f, step, view.slice, 0}
         };
+        settings.sunDirection = {view.sunDirection[0], view.sunDirection[1], view.sunDirection[2],
+                                 0};
+        settings.sunColor = {view.sunColor[0], view.sunColor[1], view.sunColor[2], 0};
         
         // The front/reset view preserves the original camera arithmetic.
         // Pan is in screen units. Camera rotation never rotates the sun.
@@ -442,6 +449,8 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
     auto count = buffer(@"Surviving path count", sizeof(unsigned));
     TraceConfig c{};
     c.span = {float(nx), float(ny), float(nz), float(r.grid.spacing * 1.62)};
+    c.sunDirection = {view.sunDirection[0], view.sunDirection[1], view.sunDirection[2], 0};
+    c.sunColor = {view.sunColor[0], view.sunColor[1], view.sunColor[2], 0};
     const bool diagnostic = !view.varianceDir.empty();
     const bool canDiffuse = viewer && sparse && r.sparseBlocks && !diagnostic;
     const char *env = std::getenv("CAHOKIA_SAMPLING");

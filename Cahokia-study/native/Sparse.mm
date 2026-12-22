@@ -358,6 +358,8 @@ struct CloudGPU {
         Settings settings{};
         settings.span = {cropX * spacing, cropY * spacing, cropZ * spacing, 0};
         settings.steps = {spacing / 2, spacing, slice ? (cropZ / 2 + .5f) / cropZ : -1.f, 0};
+        settings.sunDirection = {-.49f, .86f, -.04f, 0};
+        settings.sunColor = {1, 1, 1, 0};
         size_t bytes = size.x * size.y * 16;
         Buf pixels = alloc(@"Preview linear RGBA", bytes, nullptr, true);
         for (unsigned x = 0; x < size.x; x += 32) {

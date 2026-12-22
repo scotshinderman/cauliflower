@@ -37,7 +37,8 @@ kernel void diffusionOrigins(device const int *pages, device int4 *origins,
 }
 kernel void diffusionMedium(texture3d<float> atlas [[texture(0)]], device const int *pages,
                             device const int4 *origins, device Medium *medium, device int *links,
-                            constant float &extinction, uint i [[thread_position_in_grid]]) {
+                            constant float &extinction, constant float4 &sunDirection,
+                            uint i [[thread_position_in_grid]]) {
     int3 cell = origins[i / cellsPerBrick].xyz + cellOffset(i);
     bool valid = all(cell >= 0) && all(cell < coarseExtent);
     float3 p = (float3(cell) + .5f) * cellWidth;
@@ -53,7 +54,7 @@ kernel void diffusionMedium(texture3d<float> atlas [[texture(0)]], device const 
         }
     float tau = 0;
     if (valid && rho > 0) {
-        float3 sun = normalize(sunVector);
+        float3 sun = normalize(sunDirection.xyz);
         for (float t = 1; tau < 16; t += 2) {
             float3 q = p + t * sun;
             if (any(q < 0) || any(q >= n))
@@ -95,11 +96,12 @@ kernel void diffusionMedium(texture3d<float> atlas [[texture(0)]], device const 
 // the local half-cell self term analytically to preserve a constant field.
 kernel void diffuseLight(device const Medium *medium, device const int *links,
                          device const float *src, device float *dst, device DiffuseCell *field,
-                         constant uint &last, uint i [[thread_position_in_grid]]) {
+                         constant uint &last, constant float4 &sunDirection,
+                         uint i [[thread_position_in_grid]]) {
     Medium m = medium[i];
     float incoming[directions];
     float sum = m.transmission.w, norm = 0;
-    float3 flux = last ? normalize(sunVector) * sum : float3(0);
+    float3 flux = last ? normalize(sunDirection.xyz) * sum : float3(0);
     for (uint k = 0; k < directions; ++k) {
         int neighbor = links[i * directions + k];
         float v = neighbor < 0 ? 0 : src[neighbor * directions + k];

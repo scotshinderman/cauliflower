@@ -10,7 +10,6 @@ constant bool extendedSky [[function_constant(0)]];
 #endif
 constant bool sparseDensity [[function_constant(1)]];
 
-constant float3 sunVector = float3(-.49f, .86f, -.04f);
 constant constexpr float cloudG = .877f;
 constexpr sampler linearVolume(coord::normalized, address::clamp_to_edge, filter::linear);
 
@@ -113,6 +112,7 @@ float4 march(texture3d<float> density, device const int *pages, float3 o, float3
         float tauSeg = sigma * ds;
         float alpha = tauSeg < .001f ? tauSeg * (1 - .5f * tauSeg) : 1 - exp(-tauSeg);
         float3 irradiance = studio ? float3(2.6, 2.5, 2.3) : float3(2.69, 2.50, 1.93);
+        irradiance *= s.sunColor.xyz;
         // The viewer tracer replaces only sunlight. Keep the same backdrop,
         // visibility probes, atmosphere and exposure as the preview.
         if (s.corner.w == 5) direct = 0;
@@ -154,7 +154,7 @@ kernel void render(texture3d<float> density [[texture(0)]], device const int *pa
         float3 o, d;
         studioRay(xy, s.span.xyz, o, d);
         pixels[id.x + size.x * id.y] =
-            march(density, pages, o, d, studioSun(), s, 1 - xy.y, false);
+            march(density, pages, o, d, normalize(s.sunDirection.xyz), s, 1 - xy.y, false);
         return;
     }
     float3 o = float3(xy.x, 1 - xy.y, 1.01) * s.span.xyz;
@@ -163,7 +163,7 @@ kernel void render(texture3d<float> density [[texture(0)]], device const int *pa
         pixels[id.x + size.x * id.y] = float4(float3(v / 2.2f), 1);
         return;
     }
-    float3 sun = normalize(sunVector);
+    float3 sun = normalize(s.sunDirection.xyz);
     pixels[id.x + size.x * id.y] =
         march(density, pages, o, float3(0, 0, -1), sun, s, 1 - xy.y, false);
 }
@@ -179,7 +179,7 @@ kernel void orbitRender(texture3d<float> density [[texture(0)]],
         return;
 
     float2 xy = (float2(id) + .5f) / float2(size);
-    float3 sun = normalize(sunVector);
+    float3 sun = normalize(s.sunDirection.xyz);
     float2 plane =
         (float2(xy.x, 1 - xy.y) - .5f - float2(s.right.w, s.up.w)) * s.span.xy / s.steps.w;
     float3 o = .5f * s.span.xyz + plane.x * s.right.xyz + plane.y * s.up.xyz +

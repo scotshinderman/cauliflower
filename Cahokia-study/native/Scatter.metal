@@ -207,13 +207,13 @@ kernel void CAHOKIA_ADVANCE_WALK(
 #endif
     Walk w = input[i];
     float3 n = c.span.xyz;
-    float3 sun = c.viewer ? normalize(sunVector) : studioSun();
+    float3 sun = c.viewer ? normalize(c.sunDirection.xyz) : studioSun();
     float3 sky = float3(.03, .07, .23), E = float3(2.6, 2.5, 2.3);
     if (c.viewer) {
         sky = float3(0);
         float altitude = 1 - (float((w.pixel / c.width) % c.height) + .5f) / c.height;
         float air = .03f + .55f * (1 - altitude) * (1 - altitude);
-        E = float3(2.69, 2.50, 1.93) * (1 - air);
+        E = float3(2.69, 2.50, 1.93) * (1 - air) * c.sunColor.xyz;
     }
     for (uint k = 0; k < c.iterations; k++) {
         bool shadow = w.pending > 0;

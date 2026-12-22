@@ -59,6 +59,7 @@ struct TraceConfig {
     float zoom;
     Vec4 right, up, eye;
     unsigned sampling;
+    Vec4 sunDirection, sunColor;
 };
 
 struct Walk {
@@ -91,7 +92,7 @@ struct Medium {
 } // namespace lighting
 
 struct Settings {
-    lighting::Vec4 corner, span, steps, right, up, eye;
+    lighting::Vec4 corner, span, steps, right, up, eye, sunDirection, sunColor;
 };
 
 #endif

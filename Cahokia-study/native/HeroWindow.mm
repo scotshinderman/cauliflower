@@ -8,6 +8,15 @@
 #include <atomic>
 #include <cmath>
 
+namespace {
+float linearFromSRGB(float value) {
+    return value <= .04045f ? value / 12.92f : std::pow((value + .055f) / 1.055f, 2.4f);
+}
+float sRGBFromLinear(float value) {
+    return value <= .0031308f ? 12.92f * value : 1.055f * std::pow(value, 1 / 2.4f) - .055f;
+}
+} // namespace
+
 @interface HeroCanvas : NSImageView
 @property(nonatomic, copy) void (^moveCamera)(CGFloat, CGFloat, BOOL);
 @property(nonatomic, copy) void (^zoomCamera)(CGFloat);
@@ -58,9 +67,12 @@
     HeroCanvas *_canvas;
     NSButton *_trace;
     NSPopUpButton *_samples;
-    NSPopover *_tonePanel;
+    NSPopover *_tonePanel, *_lightingPanel;
     NSSlider *_exposure, *_filmic;
     NSTextField *_evLabel, *_filmLabel;
+    NSSlider *_sunAzimuth, *_sunElevation;
+    NSTextField *_sunAzimuthLabel, *_sunElevationLabel;
+    NSColorWell *_sunColor;
     float _ev, _amount;
     // Main thread only. Keep HDR data so adjusting exposure recovers highlights.
     std::shared_ptr<const cloud::Image> _linear;
@@ -106,11 +118,11 @@
     return _canvas;
 }
 - (NSView *)traceControls {
-    NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(0,0,219,28)];
+    NSView *box = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 252, 28)];
     _trace = [NSButton checkboxWithTitle:@"Path trace" target:self action:@selector(traceChanged:)];
-    _trace.frame = NSMakeRect(0,3,102,22);
+    _trace.frame = NSMakeRect(0, 3, 100, 22);
     _trace.toolTip = @"Trace sunlight in the active volume. Uncheck to cancel and restore the preview.";
-    _samples = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(99,0,88,28) pullsDown:NO];
+    _samples = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(99, 0, 81, 28) pullsDown:NO];
     for (NSNumber *n in @[@8,@32,@64,@128,@256,@512,@1024]) {
         [_samples addItemWithTitle:[NSString stringWithFormat:@"%@ spp",n]];
         _samples.lastItem.tag = n.integerValue;
@@ -119,15 +131,118 @@
     _samples.target = self;
     _samples.action = @selector(traceChanged:);
     _samples.toolTip = @"Samples per pixel. Higher counts reduce grain and take longer.";
-    auto tone = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"sun.max"
+    auto light = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"sun.max"
+                      accessibilityDescription:@"Sun direction and color"]
+                      target:self action:@selector(showLighting:)];
+    light.frame = NSMakeRect(181, 0, 30, 28);
+    light.toolTip = @"Sun direction and color";
+    auto tone = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"circle.lefthalf.filled"
                       accessibilityDescription:@"Exposure and filmic highlights"]
                       target:self action:@selector(showTone:)];
-    tone.frame = NSMakeRect(188,0,31,28);
+    tone.frame = NSMakeRect(221, 0, 30, 28);
     tone.toolTip = @"Exposure and filmic highlights";
+    [box addSubview:light];
     [box addSubview:tone];
     [box addSubview:_trace];
     [box addSubview:_samples];
     return box;
+}
+- (void)updateLightingControls {
+    if (!_sunAzimuth)
+        return;
+    const auto &d = _view.sunDirection;
+    _sunAzimuth.doubleValue = std::atan2(d[2], d[0]) * 180 / M_PI;
+    _sunElevation.doubleValue = std::atan2(d[1], std::hypot(d[0], d[2])) * 180 / M_PI;
+    _sunColor.color = [NSColor colorWithSRGBRed:sRGBFromLinear(_view.sunColor[0])
+                                          green:sRGBFromLinear(_view.sunColor[1])
+                                           blue:sRGBFromLinear(_view.sunColor[2])
+                                          alpha:1];
+    [self updateLightingLabels];
+}
+- (void)updateLightingLabels {
+    _sunAzimuthLabel.stringValue =
+        [NSString stringWithFormat:@"Azimuth    %+.0f°", _sunAzimuth.doubleValue];
+    _sunElevationLabel.stringValue =
+        [NSString stringWithFormat:@"Elevation    %.0f°", _sunElevation.doubleValue];
+}
+- (void)prepareLightingControls {
+    if (_lightingPanel)
+        return;
+    _lightingPanel = [NSPopover new];
+    _lightingPanel.behavior = NSPopoverBehaviorTransient;
+    auto controller = [NSViewController new];
+    auto panel = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 292, 244)];
+    _sunAzimuthLabel = [NSTextField labelWithString:@""];
+    _sunElevationLabel = [NSTextField labelWithString:@""];
+    _sunAzimuthLabel.frame = NSMakeRect(16, 209, 260, 19);
+    _sunElevationLabel.frame = NSMakeRect(16, 151, 260, 19);
+    _sunAzimuth = [NSSlider sliderWithValue:0
+                                  minValue:-180
+                                  maxValue:180
+                                    target:self
+                                    action:@selector(lightingChanged:)];
+    _sunElevation = [NSSlider sliderWithValue:0
+                                     minValue:0
+                                     maxValue:90
+                                       target:self
+                                       action:@selector(lightingChanged:)];
+    _sunAzimuth.frame = NSMakeRect(16, 179, 260, 22);
+    _sunElevation.frame = NSMakeRect(16, 121, 260, 22);
+    _sunAzimuth.continuous = _sunElevation.continuous = NO;
+    _sunAzimuth.accessibilityLabel = @"Sun azimuth";
+    _sunElevation.accessibilityLabel = @"Sun elevation";
+    auto colorLabel = [NSTextField labelWithString:@"Sun color"];
+    colorLabel.frame = NSMakeRect(16, 72, 120, 20);
+    _sunColor = [NSColorWell new];
+    _sunColor.frame = NSMakeRect(222, 65, 54, 30);
+    _sunColor.color = NSColor.whiteColor;
+    _sunColor.target = self;
+    _sunColor.action = @selector(lightingChanged:);
+    _sunColor.accessibilityLabel = @"Sun color";
+    auto reset = [NSButton buttonWithTitle:@"Reset lighting"
+                                    target:self
+                                    action:@selector(resetLighting:)];
+    reset.frame = NSMakeRect(16, 14, 128, 30);
+    for (NSView *item in @[
+             _sunAzimuthLabel, _sunElevationLabel, _sunAzimuth, _sunElevation, colorLabel, _sunColor,
+             reset
+         ])
+        [panel addSubview:item];
+    controller.view = panel;
+    _lightingPanel.contentViewController = controller;
+    [self updateLightingControls];
+}
+- (void)showLighting:(NSButton *)sender {
+    [self prepareLightingControls];
+    [_lightingPanel showRelativeToRect:sender.bounds
+                                ofView:sender
+                         preferredEdge:NSRectEdgeMinY];
+}
+- (void)lightingChanged:(id)sender {
+    NSColor *rgb = [_sunColor.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    if (!rgb) {
+        _status.stringValue = @"Unable to read the selected sun color";
+        return;
+    }
+    double azimuth = _sunAzimuth.doubleValue * M_PI / 180;
+    double elevation = _sunElevation.doubleValue * M_PI / 180;
+    double horizontal = std::cos(elevation);
+    _view.sunDirection = {float(horizontal * std::cos(azimuth)), float(std::sin(elevation)),
+                          float(horizontal * std::sin(azimuth))};
+    _view.sunColor = {linearFromSRGB(float(rgb.redComponent)), linearFromSRGB(float(rgb.greenComponent)),
+                      linearFromSRGB(float(rgb.blueComponent))};
+    [self updateLightingLabels];
+    [_follower syncView:_view];
+    if (_path && _view.slice < 0)
+        [self redraw];
+}
+- (void)resetLighting:(id)sender {
+    _view.sunDirection = {-.49f, .86f, -.04f};
+    _view.sunColor = {1, 1, 1};
+    [self updateLightingControls];
+    [_follower syncView:_view];
+    if (_path && _view.slice < 0)
+        [self redraw];
 }
 - (void)prepareToneControls {
     if (!_tonePanel) {
@@ -226,17 +341,20 @@
       if (peer && peer->_path)
           [leader zoom:factor];
     };
-    [follower syncCamera:_view];
+    [follower syncView:_view];
 }
-- (void)syncCamera:(const cloud::View &)view {
+- (void)syncView:(const cloud::View &)view {
     if (_view.yaw == view.yaw && _view.pitch == view.pitch && _view.zoom == view.zoom &&
-        _view.panX == view.panX && _view.panY == view.panY)
+        _view.panX == view.panX && _view.panY == view.panY &&
+        _view.sunDirection == view.sunDirection && _view.sunColor == view.sunColor)
         return;
     _view.yaw = view.yaw;
     _view.pitch = view.pitch;
     _view.zoom = view.zoom;
     _view.panX = view.panX;
     _view.panY = view.panY;
+    _view.sunDirection = view.sunDirection;
+    _view.sunColor = view.sunColor;
     if (_path && _view.slice < 0)
         [self redraw];
 }
@@ -256,6 +374,7 @@
     _view = cloud::View{};
     _view.slice = depth;
     _view.samples = samples;
+    [self updateLightingControls];
     [self redraw];
 }
 - (void)moveX:(CGFloat)x y:(CGFloat)y pan:(BOOL)pan {
@@ -294,7 +413,7 @@
     });
 }
 - (void)redraw {
-    [_follower syncCamera:_view];
+    [_follower syncView:_view];
     if (!_path)
         return;
     uint64_t token = ++_ticket;
@@ -459,14 +578,14 @@
     auto hint = [NSTextField
         labelWithString:@"Drag to orbit    ·    Shift-drag to pan    ·    Scroll or pinch to zoom"];
     auto controls = [_preview traceControls];
-    controls.frame = NSMakeRect(16,10,219,28);
+    controls.frame = NSMakeRect(16, 10, 252, 28);
     [root addSubview:controls];
     hint.stringValue = @"Drag to orbit · Shift-drag to pan";
-    hint.frame = NSMakeRect(243,14,194,20);
+    hint.frame = NSMakeRect(276, 14, 194, 20);
     hint.font = [NSFont systemFontOfSize:12];
     hint.textColor = NSColor.secondaryLabelColor;
     [root addSubview:hint];
-    _status.frame = NSMakeRect(440, 14, w - 550, 20);
+    _status.frame = NSMakeRect(471, 14, w - 581, 20);
     _status.alignment = NSTextAlignmentRight;
     _status.autoresizingMask = NSViewWidthSizable;
     _status.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium];

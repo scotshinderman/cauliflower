@@ -70,6 +70,8 @@ struct View {
     std::string varianceDir; // Optional classic viewer diagnostics. Empty during normal draws.
     int transport =
         0; // 0 viewer, 1 single sun, 2 four sun terms, 3 sun + fill before atmosphere, 4 WDAS scene
+    std::array<float, 3> sunDirection{-0.49f, 0.86f, -0.04f};
+    std::array<float, 3> sunColor{1, 1, 1};
 };
 struct SparseBinding;
 class Renderer {
