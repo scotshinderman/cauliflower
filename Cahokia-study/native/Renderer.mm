@@ -66,9 +66,10 @@ struct Renderer::Impl {
     Grid grid;
     
     explicit Impl(const std::string &) {
-        device = capture::scopes().device;
+        capture::Scopes &s = capture::Scopes::instance();
+        device = s.device;
         check(device != nil);
-        queue = capture::scopes().preview.queue;
+        queue = s.preview.queue;
         check(queue != nil);
         auto lib = [device newDefaultLibrary];
         check(lib != nil);
@@ -102,7 +103,7 @@ struct Renderer::Impl {
     // statistic are needed after iteration. All scratch storage is private.
     id<MTLBuffer> solveDiffusion(float extinction, const View &view) {
         using Clock = std::chrono::steady_clock;
-        auto &stage = capture::scopes().diffusion;
+        auto &stage = capture::Scopes::instance().diffusion;
         capture::Region region(stage);
         auto solveQueue = stage.queue;
         auto started = Clock::now();
@@ -261,8 +262,9 @@ struct Renderer::Impl {
             target = nil;
             field = nil;
         }
+        
         if (moving && pages) throw std::runtime_error("Motion requires dense input");
-        capture::Region region(capture::scopes().preview);
+        capture::Region region(capture::Scopes::instance().preview);
         Texture density = moving ? deform(view.frame, view.shoulder, view.buds) : rest;
         unsigned height = view.transport == 4 ? view.width * 180 / 333
         : view.width * (view.frame < 0 ? 5 : 6.25) / 8;
@@ -498,7 +500,7 @@ Image Renderer::walk(const std::string &, View view, unsigned samples,
         c.first = firstSample + j;
         c.count = N * std::min(batch, samples - j);
         {
-            auto &stage = capture::scopes().tracing;
+            auto &stage = capture::Scopes::instance().tracing;
             capture::Region region(stage);
             // Flight bounds are part of the first batch only.
             if (j == 0) {

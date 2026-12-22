@@ -21,20 +21,28 @@ struct Stage {
     }
 };
 
-struct Scopes {
-    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+struct Scopes
+{
+    id<MTLDevice> device = nil;
+    
     Stage generation{device, @"Cloud Generation"};
     Stage preview{device, @"Preview Rendering"};
     Stage diffusion{device, @"Diffusion"};
     Stage tracing{device, @"Path Tracing"};
 
-    Scopes() { [MTLCaptureManager sharedCaptureManager].defaultCaptureScope = preview.scope; }
+    static Scopes& instance() {
+        static Scopes s;
+        return s;
+    }
+
+private:
+    Scopes()
+    {
+        device = MTLCreateSystemDefaultDevice();
+        [MTLCaptureManager sharedCaptureManager].defaultCaptureScope = preview.scope;
+    }
 };
 
-inline Scopes &scopes() {
-    static Scopes value;
-    return value;
-}
 
 // Two windows can request the same operation concurrently. Pair begin/end
 // even on cancellation or an exception, and release before publishing to UI.

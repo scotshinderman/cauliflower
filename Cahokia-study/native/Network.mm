@@ -550,7 +550,7 @@ static const struct {
         [(NSTextFieldCell *)f.cell setSendsActionOnEndEditing:NO];
         f.target = self;
         f.action = @selector(startSeed:);
-        f.toolTip = [self hint:i];
+        f.toolTip = [self hint:(int) i];
         [_root addSubview:f];
         [_fields addObject:f];
     }

@@ -27,8 +27,9 @@ unsigned atlasDepth(unsigned blocks) {
 constexpr unsigned leafVoxelCount = nodecompute::leafVoxelCount;
 
 struct CloudGPU {
-    id<MTLDevice> gpu = cloud::capture::scopes().device;
-    id<MTLCommandQueue> queue = cloud::capture::scopes().generation.queue;
+    cloud::capture::Scopes& s = cloud::capture::Scopes::instance();
+    id<MTLDevice> gpu = s.device;
+    id<MTLCommandQueue> queue = s.generation.queue;
     id<MTLLibrary> lib;
     std::map<std::string, id<MTLComputePipelineState>> kernels;
     id<MTLTexture> atlas;
@@ -341,7 +342,7 @@ struct CloudGPU {
         mark("atlas");
     }
     cloud::Image draw(bool slice) {
-        auto &preview = cloud::capture::scopes().preview;
+        auto &preview = cloud::capture::Scopes::instance().preview;
         cloud::capture::Region region(preview);
         simd_uint2 size = slice ? simd_uint2{cropX, cropY} : simd_uint2{1296, 810};
         Settings settings{};
@@ -396,7 +397,7 @@ SparseBinding graphVolume(SparseCache &session, const std::string &path, GridInf
     bool hit = g.stages.count(node);
     try {
         if (!hit) {
-            capture::Region region(capture::scopes().generation);
+            capture::Region region(capture::Scopes::instance().generation);
             while (!g.stages.count(node)) {
                 // Yield at a consistent checkpoint. A new camera or node can resume here.
                 if (cancelled())
@@ -482,7 +483,7 @@ int commandSparsePreview(int argc, char **argv) {
             CloudGPU gpu;
             double generated;
             {
-                cloud::capture::Region region(cloud::capture::scopes().generation);
+                cloud::capture::Region region(cloud::capture::Scopes::instance().generation);
                 @autoreleasepool {
                     gpu.raster(root);
                 }

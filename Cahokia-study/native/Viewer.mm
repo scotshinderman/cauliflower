@@ -255,7 +255,7 @@ NSString* message(const std::exception& e){return [NSString stringWithUTF8String
     if(sender==_enable){ [self toggle:_selected];return; }
     if(sender==_motion || sender==_time){
         _r.motion=_motion.state;
-        _r.frame=std::lround(_time.doubleValue);
+        _r.frame = (int) std::lround(_time.doubleValue);
         if(!_pin.state && _selected<deform)_selected=deform;
     }
     if(sender==_mask)_r.mask=_mask.doubleValue;
