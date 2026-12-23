@@ -1,5 +1,6 @@
 // Frame zero only. Use the real RF01 thermo dispatch on a new scalar state.
 // The projection and transport kernels are never dispatched by this tool.
+#include "Animate.hpp"
 #include "Compute.hpp"
 #include "HeroVolume.hpp"
 #include <algorithm>
@@ -110,6 +111,8 @@ void convert(const char *path, const fs::path &dir, bool wedge, bool writeStates
     auto v = cloud::heroVolume(path);
     auto fog = restrictFog(v);
     double initial = accumulate(v.density.begin(), v.density.end(), 0.) / 27;
+    if (!wedge)
+        cloud::writeDetail(v, dir.string()); // Beside target.f32, for the tower96 command.
     v.density = {};
     auto halo = smooth(fog, 8);
     MTLCompileOptions *opts = [MTLCompileOptions new];

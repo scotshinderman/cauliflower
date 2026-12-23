@@ -13,5 +13,7 @@ struct SparseGraph;
 struct SparseCache {
     std::shared_ptr<SparseGraph> current;
 };
+// One frame of density from the simulator. See Detail::write in tower.mm.
+SparseBinding readBlocks(const std::string &path);
 SparseBinding graphVolume(SparseCache&, const std::string&, GridInfo&, const std::function<bool()>&);
 }

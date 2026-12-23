@@ -13,12 +13,12 @@ add_library(cahokia_core STATIC
     MetalCapture.hpp MetalUtils.mm Renderer.mm NodeCompute.mm Sparse.mm
     # Windows
     Bitmap.mm Viewer.mm Canvas.mm Graph.mm BasicWindow.mm HeroWindow.mm Network.mm
-    NetworkCanvas.mm NetworkTest.mm SeedRun.mm SeedSettings.mm
+    NetworkCanvas.mm NetworkTest.mm SeedRun.mm SeedSettings.mm MovieRun.mm
     # Commands
     CommandLine.mm Main.mm Tests.mm Verify.mm ShapeMain.cpp ShapeProbe.cpp
     MountainMain.cpp BillowyMain.cpp BillowyPreview.mm sites.cpp first_pass.cpp Octave.cpp
     WarpCompare.cpp FlowCompare.cpp FirstDifference.cpp HeroMeasure.cpp DisneyTransport.mm
-    HeroThermo.mm HeroMinute.mm Shoulder.mm Fit.cpp)
+    HeroThermo.mm HeroMinute.mm Shoulder.mm Animate.mm Fit.cpp)
 set_property(TARGET cahokia_core PROPERTY NO_SYSTEM_FROM_IMPORTED ON)
 target_compile_options(cahokia_core PUBLIC "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
 target_compile_definitions(cahokia_core
@@ -33,7 +33,8 @@ target_include_directories(cahokia_core PRIVATE "${PROJECT_SOURCE_DIR}/scenes/rf
 set_source_files_properties(HeroMinute.mm PROPERTIES COMPILE_DEFINITIONS "RF_N=384")
 target_link_libraries(cahokia_core
     PUBLIC OpenVDB::openvdb rf01_common
-    PRIVATE "-framework QuartzCore")
+    PRIVATE "-framework QuartzCore" "-framework AVFoundation" "-framework CoreVideo"
+            "-framework CoreMedia" "-framework UniformTypeIdentifiers")
 add_dependencies(cahokia_core rf01_shaders)
 
 set(cahokia_resources Billowy.json assembly.txt)
@@ -79,6 +80,17 @@ endfunction()
 cahokia_metallib(default Lighting.metal Motion.metal NodeCompute.metal)
 cahokia_metallib(sparse SparseLibrary.metal)
 cahokia_metallib(minute MinuteLibrary.metal)
+
+# Animation runs the cloud solver as a helper, which compiles its own shaders.
+set(tower_shaders "${PROJECT_BINARY_DIR}/scenes/rf01/tower-all.metal")
+add_dependencies(Cahokia tower96 rf01_shaders)
+set_property(TARGET Cahokia APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:tower96>" "${tower_shaders}")
+add_custom_command(TARGET Cahokia POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "$<TARGET_FILE:tower96>" "$<TARGET_BUNDLE_DIR:Cahokia>/Contents/MacOS/tower96"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${tower_shaders}" "$<TARGET_BUNDLE_DIR:Cahokia>/Contents/Resources/tower-all.metal"
+    VERBATIM)
 
 # Sign last. Copying a resource afterwards would invalidate the signature.
 add_custom_command(TARGET Cahokia POST_BUILD

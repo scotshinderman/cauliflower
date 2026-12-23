@@ -21,6 +21,7 @@ int commandDisneyTransport(int argc, char **argv);
 int commandHeroThermo(int argc, char **argv);
 int commandHeroMinute(int argc, char **argv);
 int commandShoulder(int argc, char **argv);
+int commandAnimate(int argc, char **argv);
 int commandSparsePreview(int argc, char **argv);
 int commandFit(int argc, char **argv);
 

@@ -320,7 +320,7 @@ void Renderer::bindSparse(const SparseBinding &b) {
 
 Image Renderer::trace(View view, std::function<void(unsigned, const Image &)> progress,
                       unsigned firstSample) {
-    if (view.width < 8 || view.width > 800 || view.slice >= 0 || !view.samples)
+    if (view.width < 8 || view.width > 1280 || view.slice >= 0 || !view.samples)
         throw std::runtime_error("Invalid trace view");
     return walk(view, view.samples, progress, false, true, firstSample);
 }
@@ -374,7 +374,7 @@ Image Renderer::walk(View view, unsigned samples,
     auto major = r.texture(@"Flight extinction bounds", bricks(nx), bricks(ny), bricks(nz));
 
     const unsigned width = viewer ? view.width : 333, height = viewer ? width * 5 / 8 : 180;
-    const unsigned N = width * height, batch = std::min(8u, 480000u / N);
+    const unsigned N = width * height, batch = std::clamp(480000u / N, 1u, 8u);
     auto buffer = [&](NSString *label, size_t bytes) {
         return metal::makeBuffer(r.device, label, bytes, MTLResourceStorageModeShared);
     };

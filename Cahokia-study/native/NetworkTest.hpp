@@ -12,6 +12,8 @@
 - (void)renderedReference:(NSBitmapImageRep *)rep;
 // YES if the test chose what to show after a finished generation.
 - (BOOL)cooked;
+// Called when an animation ends.
+- (void)recorded:(NSURL *)movie error:(NSString *)error;
 - (void)save:(NSBitmapImageRep *)rep name:(NSString *)name;
 // Prints the reason and exits with status 1.
 - (void)fail:(NSString *)reason;

@@ -31,6 +31,7 @@ constexpr Command commands[] = {
     {"hero-thermo", commandHeroThermo},
     {"hero-minute", commandHeroMinute},
     {"shoulder", commandShoulder},
+    {"animate", commandAnimate},
     {"sparse-preview", commandSparsePreview},
     {"fit", commandFit},
 };

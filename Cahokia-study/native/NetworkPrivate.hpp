@@ -1,5 +1,6 @@
 #pragma once
 #import "HeroWindow.hpp"
+#import "MovieRun.hpp"
 #import "Network.hpp"
 #import "NetworkCanvas.hpp"
 #import "SeedRun.hpp"
@@ -31,7 +32,8 @@
     NSSegmentedControl *_basis;
     NSTextField *_seedField, *_job, *_seedTitle;
     NSButton *_generate;
-    NSButton *_reset;
+    NSButton *_reset, *_animate;
+    MovieRun *_movie;
     NSSegmentedControl *_output;
     NSImage *_disneyImages[2];
     NSArray *_disneyRows, *_stageRows;
@@ -48,6 +50,7 @@
 }
 - (void)startSeed:(id)sender;
 - (void)showResult:(id)sender;
+- (void)record:(cloud::Animation)shot to:(NSURL *)movie;
 - (void)basisChanged:(id)sender;
 - (void)change:(id)sender;
 - (void)inspector;

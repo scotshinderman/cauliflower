@@ -4,8 +4,8 @@
 #include <stdexcept>
 #include <functional>
 
-// Feed RGBA bitmaps to the system H.264 encoder on the render queue. Publish
-// the final file only after the last frame and MP4 index are safely written.
+// Feed 8-bit RGB or RGBA bitmaps to the system H.264 encoder on the render queue.
+// Publish the final file only after the last frame and MP4 index are safely written.
 class Movie {
     AVAssetWriter *writer;
     AVAssetWriterInput *track;
@@ -69,7 +69,7 @@ class Movie {
         for (int y = 0; y < image.pixelsHigh; y++) {
             auto src = image.bitmapData + y * image.bytesPerRow;
             auto dst = (uint8_t *)CVPixelBufferGetBaseAddress(pixel) + y * CVPixelBufferGetBytesPerRow(pixel);
-            for (int x = 0; x < image.pixelsWide; x++, src += 4, dst += 4) {
+            for (int x = 0; x < image.pixelsWide; x++, src += image.samplesPerPixel, dst += 4) {
                 dst[0] = src[2];
                 dst[1] = src[1];
                 dst[2] = src[0];

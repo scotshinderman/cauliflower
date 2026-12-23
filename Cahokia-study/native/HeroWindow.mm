@@ -391,6 +391,37 @@ float sRGBFromLinear(float value) {
     _view.zoom = std::clamp(float(_view.zoom * factor), .3f, 8.f);
     [self redraw];
 }
+- (cloud::Animation)shot {
+    cloud::Animation shot{_view, _ev, _amount, cloud::Animation::longest};
+    shot.view.slice = -1;
+    return shot;
+}
+- (void)writeForm:(NSString *)path to:(NSString *)folder then:(void (^)(NSString *))done {
+    dispatch_async(_queue, ^{
+      NSString *error = nil;
+      @autoreleasepool {
+          try {
+              if ([self usesGraph:path]) {
+                  cloud::GridInfo info;
+                  cloud::writeForm(cloud::graphVolume(*self->_graph, path.fileSystemRepresentation, info,
+                                                      [] { return false; }),
+                                   folder.fileSystemRepresentation);
+              } else
+                  cloud::writeForm(cloud::heroVolume(path.fileSystemRepresentation),
+                                   folder.fileSystemRepresentation);
+          } catch (const std::exception &e) {
+              error = [NSString stringWithUTF8String:e.what()];
+          }
+          self->_graph->current.reset();
+      }
+      dispatch_async(dispatch_get_main_queue(), ^{ done(error); });
+    });
+}
+// Generated runs come from the GPU stage graph. Others are saved volumes.
+- (BOOL)usesGraph:(NSString *)path {
+    return SeedRun.sparse && ([path hasPrefix:[SeedRun.study stringByAppendingString:@"/sparse/"]] ||
+                              [path hasPrefix:[SeedRun.study stringByAppendingString:@"/native/"]]);
+}
 - (void)purgeStages {
 #ifdef CAHOKIA_GRAPH_SPARSE
     // The active renderer retains its bound texture across a pressure purge.
@@ -445,8 +476,7 @@ float sRGBFromLinear(float value) {
                   cloud::GridInfo info;
                   self->_resident = nil;
 #ifdef CAHOKIA_GRAPH_SPARSE
-                  if (SeedRun.sparse && ([path hasPrefix:[SeedRun.study stringByAppendingString:@"/sparse/"]] ||
-                                         [path hasPrefix:[SeedRun.study stringByAppendingString:@"/native/"]])) {
+                  if ([self usesGraph:path]) {
                       auto stage=cloud::graphVolume(*self->_graph,path.fileSystemRepresentation,info,
                           [self,token]{ return token!=self->_ticket; });
                       if (!stage.atlas) return;

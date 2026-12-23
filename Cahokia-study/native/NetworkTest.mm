@@ -1,6 +1,7 @@
 #import "NetworkTest.hpp"
 #include "Bitmap.hpp"
 #import "NetworkPrivate.hpp"
+#import <AVFoundation/AVFoundation.h>
 #include <cstdio>
 #include <cstdlib>
 
@@ -185,12 +186,59 @@ NSData *pixels(NSBitmapImageRep *rep) {
             otherwise:@"The edited cloud reused the standard run"];
         [self require:![image isEqual:_moved] otherwise:@"The edited cloud matches the original"];
         [self requireSameLayout];
-        [self pass:@"Sparse graph checks passed"];
+        // A short movie of the edited cloud, through the helper and the path tracer.
+        auto shot = [w->_preview shot];
+        shot.view.samples = 8;
+        // Cancel a longer one first, once its first frame is done.
+        auto report = w->_movie.progress;
+        __weak NetworkWindow *window = w;
+        w->_movie.progress = ^(NSString *label) {
+          report(label);
+          NetworkWindow *strong = window;
+          if (strong && [label hasPrefix:@"Movie 1/6"])
+              [strong->_animate performClick:nil];
+        };
+        shot.seconds = 5;
+        [w record:shot to:[self movie:@"cancelled.mp4"]];
+        [self require:w->_movie.running otherwise:@"The animation did not start"];
         break;
     }
     default:
         [self fail:@"Unexpected extra render"];
     }
+}
+
+- (NSURL *)movie:(NSString *)name {
+    return [NSURL fileURLWithPath:[_folder stringByAppendingPathComponent:name]];
+}
+- (void)recorded:(NSURL *)movie error:(NSString *)error {
+    NetworkWindow *w = _owner;
+    if ([movie isEqual:[self movie:@"cancelled.mp4"]]) {
+        [self require:[error isEqual:@"Cancelled"] && ![movie checkResourceIsReachableAndReturnError:nil]
+            otherwise:@"Cancelling an animation did not stop it"];
+        auto shot = [w->_preview shot];
+        shot.seconds = 1;
+        shot.view.samples = 8;
+        return [w record:shot to:[self movie:@"movie.mp4"]];
+    }
+    [self require:!error otherwise:[@"Animation: " stringByAppendingString:error ?: @""]];
+    [self require:!w->_movie.running && w->_generate.enabled otherwise:@"The controls stayed locked"];
+    auto asset = [AVURLAsset URLAssetWithURL:movie options:nil];
+    auto images = [AVAssetImageGenerator assetImageGeneratorWithAsset:asset];
+    [images generateCGImageAsynchronouslyForTime:kCMTimeZero
+                               completionHandler:^(CGImageRef frame, CMTime, NSError *problem) {
+                                 auto rep = frame ? [[NSBitmapImageRep alloc] initWithCGImage:frame] : nil;
+                                 dispatch_async(dispatch_get_main_queue(), ^{
+                                   [self checkMovie:rep error:problem];
+                                 });
+                               }];
+}
+- (void)checkMovie:(NSBitmapImageRep *)rep error:(NSError *)error {
+    [self require:rep != nil otherwise:error.localizedDescription ?: @"The movie has no frames"];
+    [self save:rep name:@"movie.png"];
+    [self require:rep.pixelsWide == 960 && rep.pixelsHigh == 600 otherwise:@"Unexpected movie size"];
+    [self capture:@"movie-ui.png"];
+    [self pass:@"Sparse graph checks passed"];
 }
 
 - (void)graph:(NSBitmapImageRep *)rep {

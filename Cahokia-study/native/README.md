@@ -45,6 +45,17 @@ The native cache root is `~/Downloads/Cahokia-study/Billowy/native/<run>/Billowy
 
 [HeroVolume.cpp](HeroVolume.cpp) places stages in one 864 × 540 × 544 frame. [Renderer.mm](Renderer.mm) manages the Metal textures, pipelines and per-frame buffers. The preview in [Lighting.metal](Lighting.metal) marches optical depth with four approximate scattering orders and sky visibility probes. The tracer in [Scatter.metal](Scatter.metal) follows multiple scattering events and samples sunlight at each collision. Sparse native volumes default to eight explicit bounces followed by [interior diffusion](renderer-notes.md#interior-diffusion-for-the-sparse-viewer). Exposed paths keep tracing. Set `CAHOKIA_SAMPLING=classic` to trace throughout. Dense volumes use classic by default. Spatial guiding learns a directional distribution from the first batches of each render. See [sampling modes](renderer-notes.md#path-sampling).
 
+## Animate a cloud
+
+Click **Animate…** above the preview, choose a length and quality, and save an MP4. The movie evolves the current HERO_CLOUD with the RF01 cloud solver and uses the viewer's camera, sun, exposure and renderer. Set those first. **Cancel** stops it, and Finder shows the file when it is done.
+
+* Each frame is one second of cloud motion, played at 15 frames per second. The limit is 60 seconds because the replaced detail looks worse after that.
+* **Fast preview** takes about 3 seconds a frame on an M2 and **Path trace 64 spp** about 10, so the longest movies take about 3 and 10 minutes. Bright clouds stay grainy at 64 samples.
+* To hold detail on the sunlit side, lower the exposure or raise **Filmic highlights** first.
+* The solver settings were tuned on the edited seed 999 cloud.
+
+[Animate.mm](Animate.mm) copies the density out of the GPU and starts `tower96`, bundled in the app from [tower.mm](../../scenes/rf01/tower.mm). The solver runs on 16 m cells while the density keeps its full resolution. It hands each frame back as 8³ blocks, which load into the same sparse atlas as the graph stages. The command line uses the default camera: `Cahokia animate RUN_FOLDER MOVIE.mp4 [seconds] [samples]`.
+
 ## Animation studies
 
 | Experiment | Motion | How to view |
@@ -53,7 +64,7 @@ The native cache root is `~/Downloads/Cahokia-study/Billowy/native/<run>/Billowy
 | Native shoulder | The right shoulder swells and turns outward. Three smaller lobes move at different times. The left crown stalls. | Run the `shoulder` command on the edited seed 999 preset. |
 | Growing billows | Three scales of rounded displacement build up along the moving rim. | Add `--buds` and [encode both comparisons](BUILD.md#animate-the-shoulder). |
 
-The native shots are headless experiments. [Motion.metal](Motion.metal) traces each frame back to the finished 3D cloud and samples that volume once. The existing detail follows the motion without accumulating interpolation blur. The extra billows push the same surface outward on a staggered schedule. They improve the rim, but some stretching remains below the crest. The motion guides are specific to this edited cloud. Neither shot runs the atmospheric solver.
+The native shots are headless experiments. [Motion.metal](Motion.metal) traces each frame back to the finished 3D cloud and samples that volume once. The existing detail follows the motion without accumulating interpolation blur. The extra billows push the same surface outward on a staggered schedule. They improve the rim, but some stretching remains below the crest. The motion guides are specific to this edited cloud. Neither shot runs the atmospheric solver. **Animate…** does.
 
 ## Path tracing
 

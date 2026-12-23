@@ -1,4 +1,5 @@
 #import "Network.hpp"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include "Basic.hpp"
 #include "Bitmap.hpp"
 #import "HeroWindow.hpp"
@@ -204,6 +205,16 @@ static NSString *latest(NSString *base) {
     _reset.keyEquivalent = @"0";
     _reset.keyEquivalentModifierMask = NSEventModifierFlagCommand;
     [_root addSubview:_reset];
+    _animate = [NSButton buttonWithTitle:@"Animate…" target:self action:@selector(animate:)];
+    _animate.toolTip = @"Evolve HERO_CLOUD with the cloud solver and save an MP4 with this camera and lighting";
+    [_root addSubview:_animate];
+    _movie = [MovieRun new];
+    _movie.progress = ^(NSString *label) {
+      [weak progress:label];
+    };
+    _movie.finished = ^(NSURL *movie, NSString *error) {
+      [weak recorded:movie error:error];
+    };
     _reference = [[HeroPreview alloc] initWithQueue:queue
                                              status:_referenceStatus
                                             testing:_test != nil];
@@ -260,10 +271,11 @@ static NSString *latest(NSString *base) {
         [self refresh];
 }
 - (BOOL)cancelBeforeQuit {
-    if (!_cook.running)
+    if (!_cook.running && !_movie.running)
         return NO;
     _quitting = YES;
     [_cook cancel];
+    [_movie cancel];
     return YES;
 }
 - (void)purgeStages {
@@ -272,6 +284,7 @@ static NSString *latest(NSString *base) {
 - (void)windowWillClose:(NSNotification *)note {
     [self purgeStages];
     [_cook cancel];
+    [_movie cancel];
     [_preview stop];
     [_reference stop];
     _stage = nil;
@@ -329,7 +342,7 @@ static NSString *latest(NSString *base) {
     for (NSUInteger j = 0; j < SeedFieldCount; j++) {
         auto f = _fields[j], label = _labels[j];
         label.hidden = f.hidden = !edit || (j < ShapeFieldCount) != (_canvas.selected == 0);
-        f.enabled = !_cook.running;
+        f.enabled = !_cook.running && !_movie.running;
         NSUInteger k = j < ShapeFieldCount ? j : j - ShapeFieldCount;
         CGFloat x = box.origin.x + col * (k % 3), y = box.origin.y + 26 * (k / 3);
         label.frame = NSMakeRect(x, y + 3, 87, 20);
@@ -337,7 +350,7 @@ static NSString *latest(NSString *base) {
     }
     CGFloat x = box.origin.x, y = box.origin.y + 78;
     _apply.hidden = _defaults.hidden = _result.hidden = !edit;
-    _apply.enabled = _defaults.enabled = !_cook.running;
+    _apply.enabled = _defaults.enabled = !_cook.running && !_movie.running;
     _apply.frame = NSMakeRect(x, y, 160, 28);
     _defaults.frame = NSMakeRect(x + 164, y, 130, 28);
     _result.frame = NSMakeRect(x + 298, y, 173, 28);
@@ -399,7 +412,9 @@ static NSString *latest(NSString *base) {
     CGFloat height = MIN(h - 337, ceil(width * .625));
     _reset.frame = NSMakeRect(x + width - 76, 80, 76, 28);
     _output.frame = NSMakeRect(x + width - 196, 80, 120, 28);
-    _a.frame = NSMakeRect(x, 86, MAX(1, width - (_output.hidden ? 80 : 198)), 20);
+    CGFloat used = _reset.hidden ? 0 : _output.hidden ? 80 : 200;
+    _animate.frame = NSMakeRect(x + width - used - 100, 80, 100, 28);
+    _a.frame = NSMakeRect(x, 86, MAX(1, width - used - 104), 20);
     _b.frame = NSMakeRect(x + width + 10, 86, width, 20);
     _left.frame = NSMakeRect(x, 112, width, height);
     _right.frame = NSMakeRect(x + width + 10, 112, width, height);
@@ -463,7 +478,54 @@ static NSString *latest(NSString *base) {
 - (NSString *)heroPath {
     return [_activeRoot stringByAppendingPathComponent:@"hero/chain/HERO_CLOUD.vdb"];
 }
+// The button cancels while a movie is running.
+- (void)animate:(id)sender {
+    if (_movie.running) {
+        [_movie cancel];
+        _job.stringValue = @"Cancelling…";
+        return;
+    }
+    auto panel = [NSSavePanel savePanel];
+    auto options = [[MovieOptions alloc] initWithShot:[_preview shot]];
+    panel.title = @"Animate HERO_CLOUD";
+    panel.nameFieldStringValue = [NSString
+        stringWithFormat:@"%@.mp4", _basis.selectedSegment ? @"calibrated" : [@"seed-" stringByAppendingString:_lastRun]];
+    panel.allowedContentTypes = @[ UTTypeMPEG4Movie ];
+    panel.accessoryView = options;
+    [panel beginSheetModalForWindow:_window
+                  completionHandler:^(NSModalResponse response) {
+                    if (response == NSModalResponseOK)
+                        [self record:options.shot to:panel.URL];
+                  }];
+}
+// Generation and animation both need most of the GPU's memory.
+- (void)record:(cloud::Animation)shot to:(NSURL *)movie {
+    if (_movie.running || _cook.running)
+        return;
+    _basis.enabled = _seedField.enabled = _generate.enabled = NO;
+    _animate.title = @"Cancel";
+    [_movie start:[self heroPath] preview:_preview shot:shot to:movie];
+    [self layoutEditor];
+}
+- (void)recorded:(NSURL *)movie error:(NSString *)error {
+    if (_quitting) {
+        [NSApp replyToApplicationShouldTerminate:YES];
+        return;
+    }
+    _basis.enabled = YES;
+    _seedField.enabled = _generate.enabled = _basis.selectedSegment == 0;
+    _animate.title = @"Animate…";
+    _job.stringValue = error ?: [@"Saved " stringByAppendingString:movie.lastPathComponent];
+    _job.toolTip = error ?: movie.path;
+    [self layoutEditor];
+    if (_test)
+        [_test recorded:movie error:error];
+    else if (!error)
+        [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ movie ]];
+}
 - (void)startSeed:(id)sender {
+    if (_movie.running)
+        return;
     if (_cook.running) {
         [_cook cancel];
         _job.stringValue = @"Cancelling…";
@@ -487,7 +549,7 @@ static NSString *latest(NSString *base) {
     if ([self editingNode])
         [self inspector];
     _basis.selectedSegment = 0;
-    _basis.enabled = _seedField.enabled = NO;
+    _basis.enabled = _seedField.enabled = _animate.enabled = NO;
     _generate.title = @"Cancel";
     [_cook start:settings previous:_lastRun];
     [self layoutEditor];
@@ -514,7 +576,7 @@ static NSString *latest(NSString *base) {
         [NSApp replyToApplicationShouldTerminate:YES];
         return;
     }
-    _basis.enabled = YES;
+    _basis.enabled = _animate.enabled = YES;
     _generate.title = @"Generate";
     if (error) {
         _basis.selectedSegment = [_activeRoot isEqual:SeedRun.study] ? 1 : 0;
@@ -666,6 +728,7 @@ static NSString *latest(NSString *base) {
         (pts || disney) ? nil : [self stageFile:name root:_activeRoot houdini:NO detail:&detail];
     _style.enabled = !section && (!pts || mode == 0);
     _reset.hidden = !file || section || style;
+    _animate.hidden = disney;
     _traceControls.hidden = _reset.hidden;
     if (![_stage isEqual:file]) {
         _stage = file;

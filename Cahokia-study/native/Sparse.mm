@@ -28,6 +28,13 @@ using namespace lighting;
 unsigned atlasDepth(unsigned blocks) {
     return std::max(1u, (blocks + tilesPerLayer - 1) / tilesPerLayer) * tile;
 }
+id<MTLLibrary> sparseLibrary(id<MTLDevice> gpu) {
+    NSURL *url = [NSBundle.mainBundle URLForResource:@"sparse" withExtension:@"metallib"];
+    NSError *error = nil;
+    id<MTLLibrary> lib = url ? [gpu newLibraryWithURL:url error:&error] : nil;
+    cloud::metal::check(lib != nil, error, "Cahokia sparse Metal library is unavailable");
+    return lib;
+}
 constexpr unsigned leafVoxelCount = nodecompute::leafVoxelCount;
 
 struct CloudGPU {
@@ -51,11 +58,7 @@ struct CloudGPU {
         auto &scopes = cloud::capture::Scopes::instance();
         gpu = scopes.device;
         queue = scopes.generation.queue;
-        NSURL *url = [NSBundle.mainBundle URLForResource:@"sparse" withExtension:@"metallib"];
-        NSError *error = nil;
-        id<MTLLibrary> lib = url ? [gpu newLibraryWithURL:url error:&error] : nil;
-        cloud::metal::check(lib != nil, error, "Cahokia sparse Metal library is unavailable");
-        kernels = cloud::metal::PipelineCache(lib);
+        kernels = cloud::metal::PipelineCache(sparseLibrary(gpu));
     }
     double elapsed() const { return std::chrono::duration<double>(Clock::now() - start).count(); }
     void mark(const char *name) {
@@ -426,6 +429,70 @@ SparseBinding graphVolume(SparseCache &session, const std::string &path, GridInf
     std::cerr << "Sparse " << node << (hit ? " resident" : " generated") << " blocks " << b.blocks
               << "\n";
     return b;
+}
+SparseBinding readBlocks(const std::string &path) {
+    struct Block {
+        int32_t at[3];
+        _Float16 value[leafVoxelCount];
+    };
+    std::ifstream in(path, std::ios::binary);
+    int32_t count = 0;
+    in.read(reinterpret_cast<char *>(&count), sizeof count);
+    if (!in || count < 1 || std::filesystem::file_size(path) != sizeof count + count * sizeof(Block))
+        throw std::runtime_error("Invalid simulated frame");
+    std::vector<Block> blocks(count);
+    in.read(reinterpret_cast<char *>(blocks.data()), count * sizeof(Block));
+    if (!in)
+        throw std::runtime_error("Cannot read a simulated frame");
+
+    auto gpu = capture::Scopes::instance().device;
+    static id<MTLLibrary> library = sparseLibrary(gpu); // Keeps compiled pipelines between frames.
+    auto pages = metal::makeBuffer(gpu, @"Frame page table", pageCount * sizeof(int),
+                                   MTLResourceStorageModeShared);
+    auto table = static_cast<int *>(pages.contents);
+    memset(table, 0, pages.length);
+    constexpr int shift[] = {(startX + biasX) / brick, (startY + biasY) / brick, (startZ + biasZ) / brick};
+    auto page = [&](int x, int y, int z) {
+        return size_t((x + shift[0]) * int(pagesY) + y + shift[1]) * pagesZ + z + shift[2];
+    };
+    std::vector<int> source(pageCount); // One past the index in blocks.
+    std::vector<simd_int3> tiles;
+    for (int i = 0; i < count; i++) {
+        auto [x, y, z] = blocks[i].at;
+        if (x < 0 || y < 0 || z < 0 || x >= cropX / brick || y > cropY / brick || z >= cropZ / brick)
+            throw std::runtime_error("A simulated block lies outside the frame");
+        source[page(x, y, z)] = i + 1;
+        // Tiles also hold the first samples of the next blocks, so an empty
+        // block before an occupied one still needs a tile.
+        for (int n = 0; n < 8; n++) {
+            simd_int3 q = {x - (n & 1), y - (n >> 1 & 1), z - (n >> 2)};
+            if (q.x < 0 || q.y < 0 || q.z < 0 || table[page(q.x, q.y, q.z)])
+                continue;
+            tiles.push_back(q);
+            table[page(q.x, q.y, q.z)] = int(tiles.size());
+        }
+    }
+    auto size = MTLSizeMake(atlasWidth, atlasWidth, atlasDepth(unsigned(tiles.size())));
+    auto atlas = metal::makeTexture3D(gpu, @"Frame atlas", size, MTLPixelFormatR16Float,
+                                      MTLStorageModeShared);
+    std::array<_Float16, tileVolume> texels;
+    for (unsigned id = 0; id < tiles.size(); id++) {
+        for (unsigned v = 0; v < tileVolume; v++) {
+            int x = v % tile, y = v / tile % tile, z = v / (tile * tile);
+            auto p = tiles[id];
+            int b = source[page(p.x + x / brick, p.y + y / brick, p.z + z / brick)];
+            texels[v] = b ? blocks[b - 1].value[(x % brick * brick + y % brick) * brick + z % brick]
+                          : _Float16(0);
+        }
+        [atlas replaceRegion:MTLRegionMake3D(id % tilesAcross * tile, id / tilesAcross % tilesAcross * tile,
+                                             id / tilesPerLayer * tile, tile, tile, tile)
+                 mipmapLevel:0
+                       slice:0
+                   withBytes:texels.data()
+                 bytesPerRow:tile * sizeof(_Float16)
+               bytesPerImage:tile * tile * sizeof(_Float16)];
+    }
+    return {library, pages, atlas, unsigned(tiles.size())};
 }
 } // namespace cloud
 #endif
