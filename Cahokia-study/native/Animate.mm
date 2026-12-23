@@ -214,11 +214,11 @@ bool animate(const std::string &form, const std::string &movie, const Animation 
             if (!simulator.wait(frames / name, cancelled))
                 return false;
             gpu.bindSparse(readBlocks((frames / name).string()));
-            fs::remove(frames / name); // Lets the simulator continue.
             // New samples for each frame. A repeated pattern would look like a dirty lens.
             Image image = view.samples
                               ? gpu.trace(view, [](unsigned, const Image &) {}, i * view.samples)
                               : gpu.draw(view);
+            fs::remove(frames / name); // Lets the simulator continue.
             if (image.pixels.empty() || cancelled())
                 return false;
             auto rep = ui::bitmap(image.width, image.height,

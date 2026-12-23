@@ -101,7 +101,7 @@ struct Renderer::Impl {
             [e setBytes:&sunDirection length:sizeof(sunDirection) atIndex:5];
         });
         auto pipe = sparseKernels.get(@"diffuseLight");
-        constexpr unsigned steps = 128, stepsPerSubmit = 16;
+        constexpr unsigned steps = 128, stepsPerSubmit = 8;
         static_assert(steps % stepsPerSubmit == 0);
         for (unsigned base = 0; base < steps; base += stepsPerSubmit)
             @autoreleasepool {
@@ -263,28 +263,32 @@ struct Renderer::Impl {
         const bool rotated = settings.steps.w > 0 && view.slice < 0 && !extraSky;
         Pipeline pipe = (sparse ? sparseKernels : kernels)
                             .preview(rotated ? @"orbitRender" : @"render", extraSky, sparse);
-        // Short submissions keep the desktop responsive on integrated GPUs.
-        for (unsigned x = 0; x < size.x; x += 32)
-            @autoreleasepool {
-                if (view.cancelled && view.cancelled())
-                    return {};
-                auto cmd = [queue commandBuffer];
-                cmd.label = [NSString
-                    stringWithFormat:@"%@ · columns %u–%u", pass, x, std::min(x + 32, size.x) - 1];
-                auto enc = [cmd computeCommandEncoder];
-                enc.label = cmd.label;
-                check(enc != nil);
-                [enc setComputePipelineState:pipe];
-                if (pages) [enc setBuffer:pages offset:0 atIndex:4];
-                [enc setTexture:density atIndex:0];
-                [enc setBuffer:pixels offset:0 atIndex:0];
-                [enc setBytes:&settings length:sizeof(settings) atIndex:1];
-                [enc setBytes:&size length:sizeof(size) atIndex:2];
-                [enc setBytes:&x length:sizeof(x) atIndex:3];
-                [enc dispatchThreads:MTLSizeMake(32, size.y, 1)
-               threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
-                submit(cmd, enc);
-            }
+        // macOS stops work that keeps the screen waiting, so draw one tile at a time.
+        // Smaller tiles waste GPU time and larger ones take too long in thick cloud.
+        constexpr unsigned side = 96;
+        for (unsigned y = 0; y < size.y; y += side)
+            for (unsigned x = 0; x < size.x; x += side)
+                @autoreleasepool {
+                    if (view.cancelled && view.cancelled())
+                        return {};
+                    const simd_uint2 origin = {x, y};
+                    auto cmd = [queue commandBuffer];
+                    cmd.label = [NSString stringWithFormat:@"%@ · tile %u, %u", pass, x, y];
+                    auto enc = [cmd computeCommandEncoder];
+                    enc.label = cmd.label;
+                    check(enc != nil);
+                    [enc setComputePipelineState:pipe];
+                    if (pages)
+                        [enc setBuffer:pages offset:0 atIndex:4];
+                    [enc setTexture:density atIndex:0];
+                    [enc setBuffer:pixels offset:0 atIndex:0];
+                    [enc setBytes:&settings length:sizeof(settings) atIndex:1];
+                    [enc setBytes:&size length:sizeof(size) atIndex:2];
+                    [enc setBytes:&origin length:sizeof(origin) atIndex:3];
+                    [enc dispatchThreads:MTLSizeMake(std::min(side, size.x - x), std::min(side, size.y - y), 1)
+                        threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+                    submit(cmd, enc);
+                }
         Image image{size.x, size.y, {}};
         image.pixels.resize(size.x * size.y);
         memcpy(image.pixels.data(), pixels.contents, bytes);

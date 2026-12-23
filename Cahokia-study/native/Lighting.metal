@@ -145,8 +145,8 @@ void studioRay(float2 xy, float3 span, thread float3 &o, thread float3 &d) {
 kernel void render(texture3d<float> density [[texture(0)]], device const int *pages [[buffer(4)]],
                    device float4 *pixels [[buffer(0)]],
                    constant Settings &s [[buffer(1)]], constant uint2 &size [[buffer(2)]],
-                   constant uint &xOffset [[buffer(3)]], uint2 id [[thread_position_in_grid]]) {
-    id.x += xOffset;
+                   constant uint2 &origin [[buffer(3)]], uint2 id [[thread_position_in_grid]]) {
+    id += origin;
     if (any(id >= size))
         return;
     float2 xy = (float2(id) + .5f) / float2(size);
@@ -172,9 +172,9 @@ kernel void render(texture3d<float> density [[texture(0)]], device const int *pa
 kernel void orbitRender(texture3d<float> density [[texture(0)]],
                         device const int *pages [[buffer(4)]],
                         device float4 *pixels [[buffer(0)]], constant Settings &s [[buffer(1)]],
-                        constant uint2 &size [[buffer(2)]], constant uint &xOffset [[buffer(3)]],
+                        constant uint2 &size [[buffer(2)]], constant uint2 &origin [[buffer(3)]],
                         uint2 id [[thread_position_in_grid]]) {
-    id.x += xOffset;
+    id += origin;
     if (any(id >= size))
         return;
 

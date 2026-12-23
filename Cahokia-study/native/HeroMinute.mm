@@ -62,11 +62,11 @@ struct Minute:Engine {
         s.steps={h/6,h/3,0,0};
         s.sunDirection={-.2717f,.7660f,.5826f,0};
         s.sunColor={1,1,1,0};
-        unsigned size[]={W,D},offset=0;
+        unsigned size[]={W,D},origin[]={0,0};
         [enc setBuffer:image offset:0 atIndex:0];
         [enc setBytes:&s length:sizeof s atIndex:1];
         [enc setBytes:size length:sizeof size atIndex:2];
-        [enc setBytes:&offset length:4 atIndex:3];
+        [enc setBytes:origin length:sizeof origin atIndex:3];
         [enc dispatchThreads:MTLSizeMake(W,D,1) threadsPerThreadgroup:MTLSizeMake(8,8,1)];
     }
     void simulate(fs::path dir,string key,bool enhanced,int duration){

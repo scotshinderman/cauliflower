@@ -157,6 +157,11 @@ struct Tower : Engine {
             run(@"towerInit", V, {m, a, levels, params});
         finish();
     }
+    // macOS stops work that keeps the screen waiting, so submit in short pieces.
+    void split() {
+        finish();
+        begin();
+    }
     // As Engine::project, with a target divergence bound for its first pass.
     void projectSwell(Buf flux) {
         for (int j = 0; j < 4; j++) {
@@ -174,10 +179,13 @@ struct Tower : Engine {
             Buf u = alpha ? m1 : m, q = alpha ? a1 : a;
             begin();
             run(@"thermo", 128 * Z, {q, levels, b});
+            split();
             run(@"towerRates", V, {u, q, levels, b, p, c, rz, spec, params});
+            split();
             if (form && settings.feed > 0)
                 run(@"formFeed", V, {u, q, levels, params, form, p, c, rz, spec});
             run(@"towerEvolve", V, {m, a, m1, a1, p, c, rz, spec, params});
+            split();
             run(@"towerSwell", 128 * Z, {b, levels, params, swell});
             projectSwell(m1);
             finish();
@@ -500,14 +508,18 @@ struct Detail {
         }
     }
     // Evaluate the density for some layers of a grid, given its first corner and
-    // cell width. Slabs let other programs use the GPU in between.
+    // cell width.
     void sample(unsigned from, unsigned count, simd_float4 grid) {
+        // A few layers at a time. See Tower::split.
+        constexpr unsigned most = 8;
+        for (unsigned done = 0; done < count; done += most)
+            sampleLayers(from + done, bricks ? done : from + done, std::min(most, count - done), grid);
+    }
+    void sampleLayers(unsigned from, unsigned offset, unsigned count, simd_float4 grid) {
         tower.begin();
         [tower.enc setBytes:&settings length:sizeof settings atIndex:0];
         [tower.enc setBytes:&extent length:sizeof extent atIndex:1];
         [tower.enc setBytes:&from length:4 atIndex:2];
-        // Images keep every layer. Density is read back one slab at a time.
-        const unsigned offset = bricks ? 0 : from;
         [tower.enc setBytes:&offset length:4 atIndex:3];
         [tower.enc setBytes:&grid length:sizeof grid atIndex:4];
         pass(@"denseFog", {tower.fog, original, first, maps[0], maps[1], maps[2], bend, dense},
@@ -704,15 +716,14 @@ int main(int argc, char **argv) {
                     char name[16];
                     snprintf(name, sizeof name, bricks ? "%04d.bricks" : "%04d.ppm", frame);
                     if (bricks) {
-                        // The reader deletes each frame. Stop if it has gone.
-                        char earlier[16];
-                        snprintf(earlier, sizeof earlier, "%04d.bricks", frame - 2);
-                        while (frame > 1 && fs::exists(folder / earlier)) {
+                        // Take turns on the GPU. The reader deletes a frame once
+                        // it has drawn it. Stop if the reader has gone.
+                        detail->write(folder / name);
+                        while (fs::exists(folder / name)) {
                             if (getppid() != parent)
                                 return 1;
-                            usleep(20000);
+                            usleep(5000);
                         }
-                        detail->write(folder / name);
                     } else if (detail)
                         detail->draw(folder / name);
                     else

@@ -50,7 +50,7 @@ The native cache root is `~/Downloads/Cahokia-study/Billowy/native/<run>/Billowy
 Click **Animate…** above the preview, choose a length and quality, and save an MP4. The movie evolves the current HERO_CLOUD with the RF01 cloud solver and uses the viewer's camera, sun, exposure and renderer. Set those first. **Cancel** stops it, and Finder shows the file when it is done.
 
 * Each frame is one second of cloud motion, played at 15 frames per second. The limit is 60 seconds because the replaced detail looks worse after that.
-* **Fast preview** takes about 3 seconds a frame on an M2 and **Path trace 64 spp** about 10, so the longest movies take about 3 and 10 minutes. Bright clouds stay grainy at 64 samples.
+* **Fast preview** takes about 4 seconds a frame on an M2 and **Path trace 64 spp** about 10, so the longest movies take about 5 and 10 minutes. Bright clouds stay grainy at 64 samples.
 * To hold detail on the sunlit side, lower the exposure or raise **Filmic highlights** first.
 * The solver settings were tuned on the edited seed 999 cloud.
 

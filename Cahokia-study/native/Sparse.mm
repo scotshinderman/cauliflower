@@ -104,25 +104,29 @@ struct CloudGPU {
     template <class T>
     void run(const char *name, unsigned count, T args, std::initializer_list<Buf> buffers,
              int repeat = 1, NSString *detail = nil) {
-        submit(
-            name,
-            [&](id<MTLComputeCommandEncoder> e) {
-                [e setBytes:&args length:sizeof(args) atIndex:0];
-                int slot = 1;
-                for (Buf b : buffers)
-                    [e setBuffer:b offset:0 atIndex:slot++];
-                for (int k = 0; k < repeat; ++k) {
-                    // Iterated stencil kernels alternate the last two bindings.
-                    if (k) {
-                        auto tail = buffers.end() - 2;
-                        [e setBuffer:tail[k % 2] offset:0 atIndex:slot - 2];
-                        [e setBuffer:tail[1 - k % 2] offset:0 atIndex:slot - 1];
+        // macOS stops work that keeps the screen waiting, so submit only a few
+        // iterations at once.
+        constexpr int most = 2;
+        for (int first = 0; first < repeat; first += most)
+            submit(
+                name,
+                [&](id<MTLComputeCommandEncoder> e) {
+                    [e setBytes:&args length:sizeof(args) atIndex:0];
+                    int slot = 1;
+                    for (Buf b : buffers)
+                        [e setBuffer:b offset:0 atIndex:slot++];
+                    for (int k = first; k < std::min(first + most, repeat); ++k) {
+                        // Iterated stencil kernels alternate the last two bindings.
+                        if (k) {
+                            auto tail = buffers.end() - 2;
+                            [e setBuffer:tail[k % 2] offset:0 atIndex:slot - 2];
+                            [e setBuffer:tail[1 - k % 2] offset:0 atIndex:slot - 1];
+                        }
+                        [e dispatchThreads:MTLSizeMake(count, 1, 1)
+                            threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
                     }
-                    [e dispatchThreads:MTLSizeMake(count, 1, 1)
-                        threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
-                }
-            },
-            detail);
+                },
+                detail);
     }
     void capture(const char *name, Buf src, unsigned length, unsigned mode = 0) {
         if (!graph)
@@ -358,7 +362,8 @@ struct CloudGPU {
                     [e setBuffer:pixels offset:0 atIndex:0];
                     [e setBytes:&settings length:sizeof settings atIndex:1];
                     [e setBytes:&size length:sizeof size atIndex:2];
-                    [e setBytes:&x length:4 atIndex:3];
+                    const simd_uint2 origin = {x, 0};
+                    [e setBytes:&origin length:sizeof origin atIndex:3];
                     [e setBuffer:pages offset:0 atIndex:4];
                     [e setTexture:atlas atIndex:0];
                     [e dispatchThreads:MTLSizeMake(32, size.y, 1)
