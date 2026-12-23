@@ -29,10 +29,10 @@ endif()
 
 # Metal is compiled at runtime. Generate the WENO function once for both grids.
 set(out "${CMAKE_CURRENT_BINARY_DIR}")
-add_custom_command(OUTPUT face.metal all.metal fine.metal
+add_custom_command(OUTPUT face.metal all.metal fine.metal tower-all.metal
   COMMAND "${CMAKE_COMMAND}" "-Dpython=${Python3_EXECUTABLE}" -P "${CMAKE_CURRENT_SOURCE_DIR}/shaders.cmake"
-  DEPENDS generate.py pressure.metal bomex.metal flow.metal shaders.cmake VERBATIM)
-add_custom_target(rf01_shaders DEPENDS face.metal all.metal fine.metal)
+  DEPENDS generate.py pressure.metal bomex.metal flow.metal tower.metal shaders.cmake VERBATIM)
+add_custom_target(rf01_shaders DEPENDS face.metal all.metal fine.metal tower-all.metal)
 
 foreach(n IN ITEMS 96 192)
   set(suffix "")
@@ -49,6 +49,11 @@ foreach(n IN ITEMS 96 192)
     target_link_libraries(${target} PRIVATE rf01_common)
   endforeach()
   add_test(NAME rf01_solver_${n} COMMAND ${solver})
+  # One cloud, fed from below or evolved from a given shape. Cahokia bundles tower96.
+  add_executable(tower${n} tower.mm)
+  target_compile_definitions(tower${n} PRIVATE RF_N=${n})
+  target_link_libraries(tower${n} PRIVATE rf01_common)
+  add_dependencies(tower${n} rf01_shaders)
 endforeach()
 
 configure_file(deck.metal deck.metal COPYONLY)
@@ -63,6 +68,8 @@ endif()
 add_executable(rf01_render deck.mm)
 target_link_libraries(rf01_render PRIVATE rf01_deck)
 set_target_properties(rf01_render PROPERTIES OUTPUT_NAME deck)
+
+add_test(NAME rf01_tower COMMAND tower96)
 
 add_executable(rf01_viewer MACOSX_BUNDLE viewer.mm Studio.mm Canvas.mm RunPanel.mm)
 target_compile_definitions(rf01_viewer PRIVATE RF_N=$<IF:$<BOOL:${RF01_PAIR_FINE}>,192,96>)

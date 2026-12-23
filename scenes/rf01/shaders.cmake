@@ -4,6 +4,8 @@ execute_process(COMMAND "${python}" "${src}/generate.py"
 file(READ "${src}/pressure.metal" pressure)
 file(READ "${src}/bomex.metal" bomex)
 file(READ "${src}/flow.metal" flow)
+file(READ "${src}/tower.metal" tower)
 file(WRITE face.metal "${face}")
 file(WRITE all.metal "${pressure}${bomex}${face}${flow}")
 file(WRITE fine.metal "#define RF_N 192\n${pressure}${bomex}${face}${flow}")
+file(WRITE tower-all.metal "${pressure}${bomex}${face}${flow}${tower}")

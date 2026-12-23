@@ -27,6 +27,23 @@ In **Run Metal…**, enable **Record to disk** and choose a parent folder. Each 
 
 The `rf01_recording` test compares an uninterrupted simulation with a restart between plot frames, checks that damaged state is rejected, and reopens the disk sequence for movie export. Set `RF01_TEST_FINE=1` to test the larger grid.
 
+## Evolving a single cloud
+
+[tower.mm](tower.mm) and [tower.metal](tower.metal) run one cloud on this solver. Cahokia uses it for **Animate…**, and it also runs alone from the build's `scenes/rf01` folder:
+
+```sh
+"$cli" hero-thermo HERO_CLOUD.vdb "$form"   # $cli is the Cahokia executable
+./tower96 NEW_DIRECTORY 60 every=1 form="$form/target.f32"
+```
+
+* The flow uses 16 m cells. Three material maps follow each bit of air back to where it started, so the 4/3 m density moves without blurring.
+* Where the flow has stretched the original too far, multi-octave cellular billows grow through it. `start` and `stop` set that range of distortion, `relief` their height, and `tint=1` colours them.
+* `expansion` swells the cloud in slowly changing lobes. `updraft`, `warmth` and `lapse` control the rise.
+* The first 60 seconds look best. Later the new billows look too smooth and then appear to dissolve in.
+* `defaults` in tower.mm lists every setting. Each run saves its own in `run.json` and its measurements in `stats.csv`. Without `form`, a warm source feeds a new cloud from below.
+
+`rf01_tower` checks that a given shape is reproduced and that the fed cloud rises.
+
 ## Checkpoint velocity tools
 
 With OpenVDB enabled, run these programs from the build folder beside the shaders. Each destination must be new.
