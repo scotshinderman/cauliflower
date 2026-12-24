@@ -11,8 +11,7 @@ int main(int argc, char **argv) {
         cloud::capture::Scopes::instance();
         
         [NSApp setActivationPolicy:
-                   (getenv("CAHOKIA_HERO_TEST") || getenv("CAHOKIA_SMOKE") ||
-                    getenv("CAHOKIA_BASIC_TEST") || getenv("CAHOKIA_NETWORK_TEST"))
+                   (getenv("CAHOKIA_HERO_TEST") || getenv("CAHOKIA_BASIC_TEST") || getenv("CAHOKIA_NETWORK_TEST"))
                        ? NSApplicationActivationPolicyAccessory
                        : NSApplicationActivationPolicyRegular];
         static Viewer *delegate;
@@ -21,8 +20,6 @@ int main(int argc, char **argv) {
         NSMenu *menu = [NSMenu new];
         NSMenu *app = [NSMenu new];
         [app addItemWithTitle:@"Billowy Network…" action:@selector(network:) keyEquivalent:@"n"]
-            .target = delegate;
-        [app addItemWithTitle:@"Cloud Assembly…" action:@selector(assembly:) keyEquivalent:@"1"]
             .target = delegate;
         [app addItemWithTitle:@"Basic HIP Comparison…" action:@selector(basic:) keyEquivalent:@"2"]
             .target = delegate;

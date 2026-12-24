@@ -189,7 +189,7 @@
     _houdini.image = nil;
     _native.image = nil;
     auto ticket = ++_revision;
-    // Use the same serial queue as the assembly viewer. Retain only two
+    // Render on the queue shared by every window. Retain only two
     // display images when the comparison finishes, never three density grids.
     dispatch_async(_worker, ^{
       @autoreleasepool {

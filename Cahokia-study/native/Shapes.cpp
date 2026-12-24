@@ -1,5 +1,5 @@
 #include "Basic.hpp"
-#include "Mask.hpp"
+#include "Simplex.hpp"
 #include "Mountain.hpp"
 #include <cmath>
 #include <cstdlib>
@@ -54,7 +54,7 @@ float terrain(const Sphere &p, float size, float phase) {
     // next octave's amplitude. Phase decorrelates the two displaced axes.
     float sum = 0, weight = 1, norm = 1;
     for (int i = 0; i < 8; i++) {
-        float n = cut::simplex(p.x / size + phase, p.y / size, p.z / size - phase);
+        float n = noise::simplex(p.x / size + phase, p.y / size, p.z / size - phase);
         sum += weight * n;
         if (i)
             norm += weight * weight;
@@ -74,7 +74,7 @@ Points generate(Parameters settings) {
         for (int i = 0; i < 24; i++) {
             float x = (i / 23.f - .5f) * 22.6f;
             float z = 1.3f * row + .86f * std::cos(.21f * x + .67f) - .05f * x;
-            float r = std::clamp(1.55f + .78f * cut::simplex(x * .87f, z, settings.seed * .31f),
+            float r = std::clamp(1.55f + .78f * noise::simplex(x * .87f, z, settings.seed * .31f),
                                  1.f, 2.f);
             for (int j = 0; j < 3; j++)
                 roots.push_back(random.scatter({x, 0, z, r}, 1.5f));
@@ -94,7 +94,7 @@ Points generate(Parameters settings) {
             for (int n = 0; n < 5; n++) {
                 auto q = random.scatter(p, 1.f);
                 q.y += p.r;
-                q.r *= 1 + .25f * cut::simplex(q.x * 2, q.y * 2, q.z * 2 + settings.seed);
+                q.r *= 1 + .25f * noise::simplex(q.x * 2, q.y * 2, q.z * 2 + settings.seed);
                 next.push_back(q);
             }
         }

@@ -4,13 +4,11 @@
 #include <initializer_list>
 using namespace network::theme;
 
-// build_network.py owns the links, input order and layout. The Disney source is
-// a viewer reference and is deliberately outside the 28 SOPs.
+// build_network.py owns the links, input order and layout.
 static constexpr CGFloat margin = 14, columnWidth = 213, rowHeight = 40;
 static constexpr NSSize box = {181, 26};
 static constexpr NSSize graph = {2 * margin + 2 * columnWidth + box.width,
                                  2 * margin + 20 * rowHeight + box.height};
-static constexpr NSRect disneyTile = {{margin, margin}, {box.width, 66}};
 static int column(NSDictionary *n) { return [n[@"at"][0] intValue]; }
 static int row(NSDictionary *n) { return [n[@"at"][1] intValue]; }
 static NSRect nodeBox(NSDictionary *n) {
@@ -69,7 +67,7 @@ static void drawWire(std::initializer_list<NSPoint> points, CGFloat width) {
             above |= column(_nodes[i]) == column(node);
         }
         for (NSDictionary *source in sources) {
-            const BOOL active = !_disney && (source == _nodes[_selected] || node == _nodes[_selected]);
+            const BOOL active = source == _nodes[_selected] || node == _nodes[_selected];
             if (active != highlighted)
                 continue;
             const NSRect a = nodeBox(source);
@@ -110,29 +108,12 @@ static void drawWire(std::initializer_list<NSPoint> points, CGFloat width) {
             [color(.15, .18, .21) setFill];
             NSRectFill(NSMakeRect(x, y, 1.4, 1.4));
         }
-    // Reference tile has no HIP ports. Keep it separate from the network.
-    auto tile = [NSBezierPath bezierPathWithRoundedRect:disneyTile xRadius:7 yRadius:7];
-    [(_disney ? color(.32, .22, .15) : color(.17, .15, .14)) setFill];
-    [tile fill];
-    [amber() setStroke];
-    tile.lineWidth = _disney ? 2 : 1;
-    [tile stroke];
-    [@"Disney VDB" drawAtPoint:NSMakePoint(26, 24)
-                withAttributes:@{
-                    NSFontAttributeName : [NSFont boldSystemFontOfSize:15],
-                    NSForegroundColorAttributeName : amber()
-                }];
-    [@"External reference" drawAtPoint:NSMakePoint(26, 47)
-                        withAttributes:@{
-                            NSFontAttributeName : [NSFont systemFontOfSize:13],
-                            NSForegroundColorAttributeName : NSColor.whiteColor
-                        }];
     // Highlighted links go on top of the others.
     [self drawLinks:NO];
     [self drawLinks:YES];
     for (NSUInteger i = 0; i < _nodes.count; i++) {
         NSRect frame = nodeBox(_nodes[i]);
-        BOOL selected = !_disney && i == _selected;
+        BOOL selected = i == _selected;
         auto path = [NSBezierPath bezierPathWithRoundedRect:frame xRadius:6 yRadius:6];
         [(selected ? color(.10, .29, .32) : color(.14, .17, .215)) setFill];
         [path fill];
@@ -163,10 +144,6 @@ static void drawWire(std::initializer_list<NSPoint> points, CGFloat width) {
 - (void)mouseDown:(NSEvent *)e {
     _last = [self convertPoint:e.locationInWindow fromView:nil];
     auto p = NSMakePoint((_last.x - _offset.x) / _zoom, (_last.y - _offset.y) / _zoom);
-    if (NSPointInRect(p, disneyTile)) {
-        self.showDisney();
-        return;
-    }
     for (NSUInteger i = 0; i < _nodes.count; i++)
         if (NSPointInRect(p, nodeBox(_nodes[i]))) {
             self.choose(i);

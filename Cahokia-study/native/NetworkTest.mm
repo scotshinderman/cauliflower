@@ -7,7 +7,7 @@
 
 namespace {
 enum class Scenario {
-    Graph,    // Every volume node, compare mode and slices. Needs the Disney VDB.
+    Graph,    // Every volume node, compare mode and slices. Needs native VDB stages.
     Native,   // Generate seed 42 and stop after the first image.
     Sparse,   // Sparse stages, path tracing and an edited run. Needs no assets.
     Generate, // A new seed, then the calibrated tables and back.
@@ -278,8 +278,7 @@ NSData *pixels(NSBitmapImageRep *rep) {
         [self require:w->_view.selectedSegment == 0 otherwise:@"Selecting a node left compare mode"];
         break;
     case 3:
-        [self require:w->_right.image && w->_disneyRows.count
-            otherwise:@"The Disney reference did not load"];
+        [self require:!w->_right.hidden otherwise:@"The reference pane is hidden"];
         [self save:rep name:@"returned.png"];
         [self capture:@"compare.png"];
         w->_tabs.selectedSegment = 0;

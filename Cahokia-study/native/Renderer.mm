@@ -168,25 +168,21 @@ struct Renderer::Impl {
                 bytesPerRow:sizeof(float) * g.nx
               bytesPerImage:sizeof(float) * g.nx * g.ny];
     }
-    Texture deform(int frame, float time, bool buds) {
-        bool hero = time >= 0;
-        int height = grid.ny + (hero ? 0 : int(std::round(60 / grid.spacing)));
-        if (target && target.height != height)
-            target = field = nil;
+    Texture deform(float time, bool buds) {
         if (!target || !field) {
-            target = texture(@"Deformed density", grid.nx, height, grid.nz);
-            field = texture(@"Inverse displacement", (grid.nx + 3) / 4 + 1, (height + 3) / 4 + 1,
+            target = texture(@"Deformed density", grid.nx, grid.ny, grid.nz);
+            field = texture(@"Inverse displacement", (grid.nx + 3) / 4 + 1, (grid.ny + 3) / 4 + 1,
                             (grid.nz + 3) / 4 + 1, MTLPixelFormatRGBA16Float);
         }
         auto cmd = [queue commandBuffer];
-        cmd.label = hero ? @"Animate shoulder" : @"Animate assembly";
+        cmd.label = @"Animate shoulder";
         auto enc = [cmd computeCommandEncoder];
         enc.label = @"Compute displacement and warp density";
         check(enc != nil);
         // The inverse field stores world displacements. Warp converts
-        // them to texels using this grid's spacing for either animation.
-        simd_float2 params = {hero ? time : frame / 144.f, float(grid.spacing)};
-        [enc setComputePipelineState:kernels.get(hero ? @"shoulderFlow" : @"flow")];
+        // them to texels using this grid's spacing.
+        simd_float2 params = {time, float(grid.spacing)};
+        [enc setComputePipelineState:kernels.get(@"shoulderFlow")];
         [enc setTexture:field atIndex:0];
         [enc setBytes:&params length:sizeof(params) atIndex:0];
         [enc dispatchThreads:extent(field) threadsPerThreadgroup:MTLSizeMake(8, 4, 4)];
@@ -196,8 +192,8 @@ struct Renderer::Impl {
         [enc setTexture:target atIndex:2];
         // The original shoulder shot used half the computed displacement.
         // Keep that amplitude independent of grid width and sampling scale.
-        const float amplitude = hero ? .5f : 1.f;
-        simd_float2 warpParams = {hero && buds ? time : 0.f, float(grid.spacing) / amplitude};
+        const float amplitude = .5f;
+        simd_float2 warpParams = {buds ? time : 0.f, float(grid.spacing) / amplitude};
         [enc setBytes:&warpParams length:sizeof(warpParams) atIndex:0];
         [enc dispatchThreads:extent(target) threadsPerThreadgroup:MTLSizeMake(8, 4, 4)];
         submit(cmd, enc);
@@ -206,12 +202,12 @@ struct Renderer::Impl {
 
     Image draw(View view)
     {
-        if (!rest || !view.width || view.width > 4096 || view.frame > 144)
+        if (!rest || !view.width || view.width > 4096)
             throw std::runtime_error("Invalid view or no volume loaded");
         if (view.shoulder >= 0 && (grid.nx != cropX || grid.ny != cropY || grid.nz != cropZ ||
-                                   view.frame >= 0 || view.shoulder > 1))
+                                   view.shoulder > 1))
             throw std::runtime_error("Shoulder requires the native HERO_CLOUD crop");
-        bool moving = view.frame >= 0 || view.shoulder >= 0;
+        bool moving = view.shoulder >= 0;
         if (!moving) {
             target = nil;
             field = nil;
@@ -219,9 +215,9 @@ struct Renderer::Impl {
         
         if (moving && pages) throw std::runtime_error("Motion requires dense input");
         capture::Region region(capture::Scopes::instance().preview);
-        Texture density = moving ? deform(view.frame, view.shoulder, view.buds) : rest;
+        Texture density = moving ? deform(view.shoulder, view.buds) : rest;
         unsigned height = view.transport == 4 ? view.width * 180 / 333
-        : view.width * (view.frame < 0 ? 5 : 6.25) / 8;
+                                              : view.width * 5 / 8;
         simd_uint2 size = {view.width, height};
         size_t bytes = sizeof(simd_float4) * size.x * size.y;
         if (pixels.length < bytes) {
@@ -259,10 +255,10 @@ struct Renderer::Impl {
                          : view.transport == 5 ? @"Sky and fill"
                          : view.draft          ? @"Draft preview"
                                                : @"Preview";
-        const bool sparse = pages != nil, extraSky = !sparse && view.frame >= 0;
-        const bool rotated = settings.steps.w > 0 && view.slice < 0 && !extraSky;
+        const bool sparse = pages != nil;
+        const bool rotated = settings.steps.w > 0 && view.slice < 0;
         Pipeline pipe = (sparse ? sparseKernels : kernels)
-                            .preview(rotated ? @"orbitRender" : @"render", extraSky, sparse);
+                            .preview(rotated ? @"orbitRender" : @"render", sparse);
         // macOS stops work that keeps the screen waiting, so draw one tile at a time.
         // Smaller tiles waste GPU time and larger ones take too long in thick cloud.
         constexpr unsigned side = 96;
@@ -304,11 +300,11 @@ size_t Renderer::allocatedBytes() const {
 void Renderer::reset() { impl->reset(); }
 Image Renderer::draw(View v) { return impl->draw(v); }
 Image Renderer::studioPath(unsigned samples,
-                           std::function<void(unsigned, const Image &)> progress, bool ground,
+                           std::function<void(unsigned, const Image &)> progress,
                            unsigned firstSample, std::function<bool()> cancelled) {
     View view;
     view.cancelled = std::move(cancelled);
-    return walk(view, samples, progress, ground, false, firstSample);
+    return walk(view, samples, progress, false, firstSample);
 }
 
 void Renderer::bindSparse(const SparseBinding &b) {
@@ -326,7 +322,7 @@ Image Renderer::trace(View view, std::function<void(unsigned, const Image &)> pr
                       unsigned firstSample) {
     if (view.width < 8 || view.width > 1280 || view.slice >= 0 || !view.samples)
         throw std::runtime_error("Invalid trace view");
-    return walk(view, view.samples, progress, false, true, firstSample);
+    return walk(view, view.samples, progress, true, firstSample);
 }
 
 namespace {
@@ -355,7 +351,7 @@ void accumulateOrders(Moments *rows, const ShadowPair &sample, float indirect) {
 } // namespace
 
 Image Renderer::walk(View view, unsigned samples,
-                     std::function<void(unsigned, const Image &)> progress, bool ground, bool viewer,
+                     std::function<void(unsigned, const Image &)> progress, bool viewer,
                      unsigned firstSample) {
     auto &r = *impl;
     Image fill{};
@@ -436,7 +432,7 @@ Image Renderer::walk(View view, unsigned samples,
     c.width = width;
     c.height = height;
     c.viewer = viewer;
-    c.ground = ground;
+    c.ground = !viewer;
     c.zoom = view.zoom;
     const float cy = std::cos(view.yaw), sy = std::sin(view.yaw);
     const float cp = std::cos(view.pitch), sp = std::sin(view.pitch);

@@ -11,7 +11,7 @@ target_include_directories(rf01_common INTERFACE "${PROJECT_SOURCE_DIR}/src")
 target_compile_options(rf01_common INTERFACE -fobjc-arc)
 target_link_libraries(rf01_common INTERFACE "-framework Metal" "-framework Cocoa")
 
-# Independent of the Disney renderer. Keep the legacy raw format available
+# Keep the legacy raw format available
 # on Macs without OpenVDB and in the standalone shell build.
 option(RF01_OPENVDB "Enable RF01 field recordings when available" ON)
 if(RF01_OPENVDB)

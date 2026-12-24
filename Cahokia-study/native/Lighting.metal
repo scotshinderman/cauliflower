@@ -3,12 +3,7 @@ using namespace metal;
 
 #include "LightingSettings.h"
 
-#ifdef CAHOKIA_MINUTE
-constant bool extendedSky = false;
-#else
-constant bool extendedSky [[function_constant(0)]];
-#endif
-constant bool sparseDensity [[function_constant(1)]];
+constant bool sparseDensity [[function_constant(0)]];
 
 constant constexpr float cloudG = .877f;
 constexpr sampler linearVolume(coord::normalized, address::clamp_to_edge, filter::linear);
@@ -76,7 +71,7 @@ float4 march(texture3d<float> density, device const int *pages, float3 o, float3
     float T = 1;
     float3 L = 0;
     // Keep the original arithmetic in each specialization to preserve pixel rounding.
-    float altitude = extendedSky ? min(o.y / 240.f, 1.f) : (orbit ? screenY : o.y / span.y);
+    float altitude = orbit ? screenY : o.y / span.y;
     float3 sky = mix(float3(.085, .108, .229), float3(.006, .028, .182), altitude);
 
     for (float t = hit.x; t < hit.y && T > .0001f; t += s.steps.x) {
@@ -97,18 +92,14 @@ float4 march(texture3d<float> density, device const int *pages, float3 o, float3
         float direct = 0, weight = 1, g = cloudG, extinctionScale = 1;
         for (int k = 0; k < 4; ++k) {
             direct += weight * phase(dot(d, sun), g) * exp(-extinctionScale * tau);
-            if (s.corner.w == 1)
-                break;
             weight *= .8f;
             extinctionScale *= .28f;
             g *= .42f;
         }
-        // Match the WDAS example's sky at full visibility, preserving
+        // Match the studio scene's sky at full visibility, preserving
         // the viewer's fractional occlusion response.
         if (studio)
             diffuseFill *= float3(.03, .07, .23) / float3(.111, .116, .23);
-        if (s.corner.w == 1 || s.corner.w == 2)
-            diffuseFill = float3(0);
         float tauSeg = sigma * ds;
         float alpha = tauSeg < .001f ? tauSeg * (1 - .5f * tauSeg) : 1 - exp(-tauSeg);
         float3 irradiance = studio ? float3(2.6, 2.5, 2.3) : float3(2.69, 2.50, 1.93);
@@ -121,15 +112,13 @@ float4 march(texture3d<float> density, device const int *pages, float3 o, float3
     }
     if (studio)
         return float4(L + T * float3(.03, .07, .23), 1 - T);
-    if (s.corner.w > 0 && s.corner.w != 5)
-        return float4(L, 1 - T);
     float air = .03 + .55 * pow(1 - altitude, 2.f);
     return float4(mix(L + T * sky, sky, air), 1 - T);
 }
 
 float3 studioSun() { return normalize(float3(-.2717, .7660, .5826)); }
 void studioRay(float2 xy, float3 span, thread float3 &o, thread float3 &d) {
-    // WDAS perspective camera in the original VDB coordinate system.
+    // Fixed perspective camera from the WDAS cloud scene, in its coordinates.
     float3 eye = float3(648.064, -82.473, -63.856);
     float3 f = normalize(float3(6.021, 100.043, -43.679) - eye);
     float3 right = normalize(cross(f, float3(.273, .962, -.009)));

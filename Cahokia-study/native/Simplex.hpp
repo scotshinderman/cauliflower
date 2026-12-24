@@ -1,14 +1,8 @@
 #pragma once
-#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
-namespace cut {
-inline float ramp(float x) {
-    x = std::clamp(x, 0.f, 1.f);
-    return x * x * (3 - 2 * x);
-}
-
+namespace noise {
 // 3D simplex gradient noise. Integer hashes keep the field deterministic.
 inline float corner(int i, int j, int k, float x, float y, float z) {
     float a = .6f - x * x - y * y - z * z;
@@ -37,20 +31,4 @@ inline float simplex(float x, float y, float z) {
     return 32 * (corner(i, j, k, x, y, z) + middle(2) + middle(1) +
                  corner(i + 1, j + 1, k + 1, x - .5f, y - .5f, z - .5f));
 }
-// Displace only the extraction boundary, never the Disney sample coordinates.
-// Inverted absolute noise makes broad convex patches separated by narrow folds.
-inline float shift(float x, float y, float z, float width) {
-    float sum = 0, weight = 1;
-    for (int k = 0; k < 4; k++) {
-        float n = simplex(x / width, y / width, z / width);
-        sum += weight * (.29f - std::abs(n));
-        width *= .49f;
-        weight *= .49f;
-        float old = x;
-        x = y + 13;
-        y = z - 4;
-        z = old + 7;
-    }
-    return std::clamp(sum, -1.f, .65f);
-}
-} // namespace cut
+} // namespace noise

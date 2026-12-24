@@ -276,7 +276,7 @@ void render(const fs::path &dir, const string &which) {
         throw runtime_error("Unknown render branch");
     cloud::Renderer gpu;
     auto v = restore(dir, which == "target");
-    // Identical to the disney-transport --hero command, including the sample sequence.
+    // Identical to the hero-trace --studio command, including the sample sequence.
     v.grid.spacing = .416666667 * (1225. / 736.) * 4 / 1.62 * 800 / v.grid.nx;
     gpu.upload(std::move(v));
     gpu.studioPath(1024,

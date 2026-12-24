@@ -8,7 +8,7 @@ Build from the repository root and use the app in the build directory.
 
 ```sh
 b=/var/tmp/cloudsim-$(id -u)/cmake-rf01
-cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release -DCLOUD_VDB=OFF
+cmake -S . -B "$b" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$b" --target rf01 -j 3
 ctest --test-dir "$b" -R '^rf01_' --output-on-failure
 open "$b/scenes/rf01/RF01.app"

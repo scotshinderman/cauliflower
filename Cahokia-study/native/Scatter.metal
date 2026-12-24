@@ -1,5 +1,5 @@
 // Unbiased free flights in the trilinear density. One continuation and
-// one shadow ray per path. Distances are in voxel units. The WDAS cloud
+// one shadow ray per path. Distances are in voxel units. The cloud
 // has unit albedo. Guided continuations carry a phase/PDF correction.
 #ifndef CAHOKIA_SPARSE
 typedef texture3d<float> PreviewDensity;
@@ -269,7 +269,7 @@ kernel void CAHOKIA_ADVANCE_WALK(
                 finishVisibility(w, true, c, pairs);
                 continue;
             }
-            // Escape sees the constant environment or the diffuse WDAS disk.
+            // Escape sees the constant environment or the diffuse ground disk.
             // Bounce off the disk and allow the new ray to re-enter the cloud.
             float scale = 4 / c.span.w;
             float3 center = .5f * n + float3(-103, -175.5, 24.5) * .416666667f * scale;

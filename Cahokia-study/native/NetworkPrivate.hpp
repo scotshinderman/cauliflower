@@ -15,7 +15,7 @@
     NSView *_root;
     NetworkCanvas *_canvas;
     NSButton *_fit, *_expand, *_reload;
-    NSTextField *_heading, *_legend, *_title, *_info, *_a, *_b, *_status;
+    NSTextField *_heading, *_legend, *_title, *_info, *_a, *_status;
     NSSegmentedControl *_view, *_tabs, *_style;
     NSTableView *_table;
     NSScrollView *_scroll;
@@ -35,10 +35,9 @@
     NSButton *_reset, *_animate;
     MovieRun *_movie;
     NSSegmentedControl *_output;
-    NSImage *_disneyImages[2];
-    NSArray *_disneyRows, *_stageRows;
+    NSArray *_stageRows;
     NSString *_stage;
-    BOOL _loadingDisney, _quitting;
+    BOOL _quitting;
 
     NetworkTest *_test; // nil outside tests.
     NSImage *_particles[2];

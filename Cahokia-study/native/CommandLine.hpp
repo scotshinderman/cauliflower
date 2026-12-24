@@ -1,6 +1,5 @@
 #pragma once
 
-int commandAssemblyRender(int argc, char **argv);
 int commandCoreTests(int argc, char **argv);
 int commandVerify(int argc, char **argv);
 int commandShapeGenerate(int argc, char **argv);
@@ -17,7 +16,7 @@ int commandDifference(int argc, char **argv);
 int commandHero(int argc, char **argv);
 int commandHeroMeasure(int argc, char **argv);
 int commandSeedNoise(int argc, char **argv);
-int commandDisneyTransport(int argc, char **argv);
+int commandHeroTrace(int argc, char **argv);
 int commandHeroThermo(int argc, char **argv);
 int commandHeroMinute(int argc, char **argv);
 int commandShoulder(int argc, char **argv);

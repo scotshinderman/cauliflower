@@ -14,40 +14,12 @@ struct Grid {
     std::array<float, 3> corner{-192, -120, -173};
     size_t count() const { return size_t(nx) * ny * nz; }
     bool operator==(const Grid &) const = default;
-    static Grid draft() { return {400, 250, 360, .96}; }
 };
-struct Part {
-    std::string name;
-    double u, v, w, rx, ry, rz, x, y, z, sx, sy, sz, angle, fade;
-    bool enabled = true;
-    bool operator==(const Part &) const = default;
-};
-struct Recipe {
-    std::vector<Part> parts;
-    double mask = .5;
-    bool motion = false;
-    int frame = 0;
-};
-Recipe readAssembly(const std::string &path);
-void validate(const Recipe &);
 struct Volume {
     Grid grid;
     std::vector<float> density;
 };
 
-// Keeps OpenVDB types out of the UI and the Objective-C++ Metal backend.
-class Assembly {
-    struct Impl;
-    std::shared_ptr<Impl> impl;
-
-  public:
-    explicit Assembly(const std::string &path);
-    Volume build(const Recipe &, Grid, bool showMask = false);
-    static constexpr size_t budget = 192ull << 20;
-    void clearCache();
-    size_t cachedBytes() const;
-    size_t hits() const;
-};
 struct Image {
     unsigned width, height;
     // RGBA in scene-linear light, unexposed. Alpha stores opacity.
@@ -59,7 +31,6 @@ struct Image {
 };
 struct View {
     unsigned width = 1024; // Orthographic image, 8:5 at rest.
-    int frame = -1;        // -1 omits the motion pass and extra headroom.
     float slice = -1;      // Normalized depth from back to front, -1 for shaded.
     float yaw = 0, pitch = 0, panX = 0, panY = 0, zoom = 1;
     bool draft = false;
@@ -68,8 +39,7 @@ struct View {
     float shoulder = -1; // Seed 999 HERO_CLOUD motion, normalized time.
     bool buds = false; // Grow new surface relief in shoulder material coordinates.
     std::string varianceDir; // Optional classic viewer diagnostics. Empty during normal draws.
-    int transport =
-        0; // 0 viewer, 1 single sun, 2 four sun terms, 3 sun + fill before atmosphere, 4 WDAS scene
+    int transport = 0; // 0 viewer, 4 studio scene, 5 sky and fill without direct sun.
     std::array<float, 3> sunDirection{-0.49f, 0.86f, -0.04f};
     std::array<float, 3> sunColor{1, 1, 1};
 };
@@ -78,7 +48,7 @@ class Renderer {
     struct Impl;
     std::shared_ptr<Impl> impl;
     Image walk(View, unsigned, std::function<void(unsigned, const Image &)>,
-               bool ground, bool viewer, unsigned firstSample = 0);
+               bool viewer, unsigned firstSample = 0);
 
   public:
     Renderer();
@@ -86,10 +56,10 @@ class Renderer {
     void bindSparse(const SparseBinding &);
     Image draw(View);
     Image trace(View, std::function<void(unsigned, const Image &)>, unsigned firstSample = 0);
-    // Offline WDAS camera. RGB is radiance, alpha is the indirect sunlight
-    // coefficient. The ground switch isolates the original preview setup.
+    // Offline studio camera with a ground disk. RGB is radiance, alpha is the
+    // indirect sunlight coefficient.
     Image studioPath(unsigned, std::function<void(unsigned, const Image &)>,
-                     bool ground = true, unsigned firstSample = 0,
+                     unsigned firstSample = 0,
                      std::function<bool()> cancelled = {});
     size_t allocatedBytes() const;
     void reset();

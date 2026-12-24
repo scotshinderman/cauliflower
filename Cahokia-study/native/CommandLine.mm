@@ -10,7 +10,6 @@ struct Command {
 };
 
 constexpr Command commands[] = {
-    {"assembly-render", commandAssemblyRender},
     {"test", commandCoreTests},
     {"verify", commandVerify},
     {"shape-generate", commandShapeGenerate},
@@ -27,7 +26,7 @@ constexpr Command commands[] = {
     {"hero", commandHero},
     {"hero-measure", commandHeroMeasure},
     {"seed-noise", commandSeedNoise},
-    {"disney-transport", commandDisneyTransport},
+    {"hero-trace", commandHeroTrace},
     {"hero-thermo", commandHeroThermo},
     {"hero-minute", commandHeroMinute},
     {"shoulder", commandShoulder},

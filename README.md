@@ -6,7 +6,7 @@ Start with the [Cahokia graph viewer and pipeline](Cahokia-study/native/README.m
 
 * [Render a VDB and compare sampling modes](Cahokia-study/native/BUILD.md#render-a-volume)
 * [Reproduce the two seed 999 shoulder animations](Cahokia-study/native/BUILD.md#animate-the-shoulder)
-* [Optional Disney and Houdini reference workflows](Cahokia-study/README.md)
+* [Optional Houdini reference workflows](Cahokia-study/README.md)
 
 The atmospheric models below run independently of the procedural graph.
 
@@ -100,7 +100,7 @@ out="$b/scenes/rf01"
 | rf01_render | deck | Multi-scatter still from a density frame |
 | rf01_convert, rf01_faces, rf01_resample | Same names | Optional OpenVDB conversion and checkpoint velocity tools |
 
-Set `RF01_OPENVDB=OFF` in CMake to force raw recording. The independent Disney density preview is opt-in with `-DCLOUD_VDB=ON` and requires OpenVDB. Run `"$b/cloud_render" input.vdb frame.pfm` for the reference camera. Its analytic transport test is independent of RF01's renderer.
+Set `RF01_OPENVDB=OFF` in CMake to force raw recording.
 
 ## Scope
 

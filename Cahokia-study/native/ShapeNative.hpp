@@ -1,5 +1,5 @@
 #pragma once
-#include "Mask.hpp"
+#include "Simplex.hpp"
 #include "ShapeGeometry.hpp"
 #include <cstdint>
 #include <random>
@@ -56,7 +56,7 @@ struct Native {
         p = p + V{phase(1), phase(2), phase(3)};
         float value = 0, weight = 1;
         for (int k = 0; k <= octaves; k++) {
-            value += weight * cut::simplex(p.x, p.y, p.z);
+            value += weight * noise::simplex(p.x, p.y, p.z);
             p = p * 2.01234f;
             weight *= .5f;
         }

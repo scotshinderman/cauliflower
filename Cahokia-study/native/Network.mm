@@ -5,7 +5,6 @@
 #import "HeroWindow.hpp"
 #import "NetworkPrivate.hpp"
 #import "NetworkTest.hpp"
-#include "NetworkVolume.hpp"
 #import "SeedRun.hpp"
 #include <algorithm>
 
@@ -91,9 +90,6 @@ static NSString *latest(NSString *base) {
     _canvas.choose = ^(NSInteger index) {
       [weak select:index];
     };
-    _canvas.showDisney = ^{
-      [weak disney];
-    };
     [_root addSubview:_canvas];
     _heading = [self label:@"Basic Billowy    /    28 nodes" size:16];
     _legend = [self label:@"Teal   ·   Native stage       Gray   ·   Input or settings" size:12];
@@ -101,7 +97,7 @@ static NSString *latest(NSString *base) {
     _fit = [NSButton buttonWithTitle:@"Fit" target:_canvas action:@selector(fit)];
     _expand = [NSButton checkboxWithTitle:@"Hide graph" target:self action:@selector(change:)];
     _reload = [NSButton buttonWithTitle:@"Reload" target:self action:@selector(load)];
-    _view = [self segments:@[ @"Compare", @"Procedural", @"Disney", @"Points" ]];
+    _view = [self segments:@[ @"Compare", @"Procedural", @"Points" ]];
     _view.selectedSegment = 1;
     _output = [self segments:@[ @"Base", @"Body" ]];
     _style = [self segments:@[ @"Shaded", @"Slice" ]];
@@ -111,8 +107,6 @@ static NSString *latest(NSString *base) {
     _info.textColor = NSColor.secondaryLabelColor;
     _a = [self label:@"" size:13];
     _a.textColor = teal();
-    _b = [self label:@"Disney   /   Half resolution" size:13];
-    _b.textColor = amber();
     _status = [self label:@"" size:12];
     _status.textColor = NSColor.secondaryLabelColor;
     _previousLaunch = [NSProcessInfo.processInfo.arguments containsObject:@"--compare-previous"];
@@ -133,7 +127,7 @@ static NSString *latest(NSString *base) {
     }
     _referenceSource = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [_referenceSource addItemsWithTitles:@[
-        @"Houdini VDB", @"Native · Houdini tables", @"Disney VDB", @"Previous · Seed 42", @"Same node · Preview"
+        @"Houdini VDB", @"Native · Houdini tables", @"Previous · Seed 42", @"Same node · Preview"
     ]];
     _referenceSource.target = self;
     _referenceSource.action = @selector(change:);
@@ -149,15 +143,15 @@ static NSString *latest(NSString *base) {
         _canvas.selected = 0;
         _tabs.selectedSegment = 1;
     }
-    // Preserve the original Disney check and support a partial viewer restore.
+    // Without the Houdini captures, compare against the preview of the same node.
     BOOL captured = [NSFileManager.defaultManager
         isReadableFileAtPath:[SeedRun.study
                                  stringByAppendingPathComponent:@"hero/reference/HERO_CLOUD.vdb"]];
     if (!_pairedLaunch && (_test || !captured))
-        [_referenceSource selectItemAtIndex:2];
-    if (_previousLaunch)
         [_referenceSource selectItemAtIndex:3];
-    if (_traceLaunch) [_referenceSource selectItemAtIndex:4];
+    if (_previousLaunch)
+        [_referenceSource selectItemAtIndex:2];
+    if (_traceLaunch) [_referenceSource selectItemAtIndex:3];
     _activeRoot = [SeedRun rootForRun:_lastRun];
     _basis = [self segments:@[ @"Native", @"Houdini tables" ]];
     [_basis setEnabled:[NSFileManager.defaultManager
@@ -331,7 +325,7 @@ static NSString *latest(NSString *base) {
             _fields[j].stringValue = values[j];
 }
 - (BOOL)editingNode {
-    return !_basis.selectedSegment && !_canvas.disney && _canvas.selected < 2 &&
+    return !_basis.selectedSegment && _canvas.selected < 2 &&
            _tabs.selectedSegment == 1;
 }
 - (void)layoutEditor {
@@ -401,7 +395,7 @@ static NSString *latest(NSString *base) {
     _fit.frame = NSMakeRect(l - 70, 12, 62, 30);
     _legend.frame = NSMakeRect(16, h - 30, MAX(1, l - 20), 20);
     _expand.frame = NSMakeRect(x, 18, 105, 22);
-    _view.frame = NSMakeRect(x + 110, 14, 307, 28);
+    _view.frame = NSMakeRect(x + 110, 14, 240, 28);
     _style.frame = NSMakeRect(x + r - 138, 14, 138, 28);
     _basis.frame = NSMakeRect(x, 47, 193, 28);
     _seedTitle.frame = NSMakeRect(x + 205, 52, 36, 20);
@@ -415,15 +409,12 @@ static NSString *latest(NSString *base) {
     CGFloat used = _reset.hidden ? 0 : _output.hidden ? 80 : 200;
     _animate.frame = NSMakeRect(x + width - used - 100, 80, 100, 28);
     _a.frame = NSMakeRect(x, 86, MAX(1, width - used - 104), 20);
-    _b.frame = NSMakeRect(x + width + 10, 86, width, 20);
     _left.frame = NSMakeRect(x, 112, width, height);
     _right.frame = NSMakeRect(x + width + 10, 112, width, height);
-    BOOL fixedDisney = _referenceSource.indexOfSelectedItem == 2;
     _right.hidden = _referenceSource.hidden = !compare;
     _referenceSource.frame = NSMakeRect(x + width + 10, 80, 194, 28);
-    _referenceStatus.frame = _b.frame = NSMakeRect(x + width + 212, 86, MAX(1, width - 202), 20);
-    _referenceStatus.hidden = !compare || fixedDisney;
-    _b.hidden = !compare || !fixedDisney;
+    _referenceStatus.frame = NSMakeRect(x + width + 212, 86, MAX(1, width - 202), 20);
+    _referenceStatus.hidden = !compare;
     CGFloat y = height + 127;
     _title.frame = NSMakeRect(x, y, r - 286, 25);
     _tabs.frame = NSMakeRect(x + r - 280, y, 280, 27);
@@ -595,7 +586,7 @@ static NSString *latest(NSString *base) {
             [NSUserDefaults.standardUserDefaults setObject:run forKey:@"BillowySeed"];
         if ([_test cooked]) {
             // The test selected the next node.
-        } else if (_canvas.selected == 17 || _canvas.selected == 18 || _canvas.disney)
+        } else if (_canvas.selected == 17 || _canvas.selected == 18)
             [self select:16];
         else
             [self refresh];
@@ -604,20 +595,16 @@ static NSString *latest(NSString *base) {
     [self layoutEditor];
 }
 
-- (void)disney {
-    _view.selectedSegment = 2;
-    [self change:_view];
-}
 - (void)select:(NSInteger)i {
     _canvas.selected = i;
-    // Selection never changes the single/compare layout. Points and Disney
-    // are single-source overrides, so return to a single procedural view.
-    if (_view.selectedSegment == 2 || (_view.selectedSegment == 3 && i > 1))
+    // Selection never changes the single/compare layout. Points only covers the
+    // particle nodes, so return to a single procedural view.
+    if (_view.selectedSegment == 2 && i > 1)
         _view.selectedSegment = 1;
     [self refresh];
 }
 - (void)change:(id)sender {
-    if (sender == _view && _view.selectedSegment == 3 && _canvas.selected > 1)
+    if (sender == _view && _view.selectedSegment == 2 && _canvas.selected > 1)
         _canvas.selected = 1;
     [self refresh];
 }
@@ -711,24 +698,19 @@ static NSString *latest(NSString *base) {
     if (points && ![points isEqual:_run])
         [self loadPoints:points];
     NSInteger i = _canvas.selected, mode = _view.selectedSegment;
-    BOOL disney = mode == 2, pts = !disney && i < 2;
+    BOOL pts = i < 2;
     NSDictionary *node = _canvas.nodes[i];
     NSString *name = node[@"name"];
-    _canvas.disney = disney;
     _canvas.needsDisplay = YES;
-    BOOL section = [name isEqual:@"volumeslice4"] && !disney;
+    BOOL section = [name isEqual:@"volumeslice4"];
     int style = int(_style.selectedSegment);
     NSInteger source = _referenceSource.indexOfSelectedItem;
-    BOOL fixedDisney = mode == 0 && source == 2;
-    if (fixedDisney || disney)
-        [self ensureDisney];
-    _output.hidden = disney || ![name isEqual:@"cloudclip2"];
+    _output.hidden = ![name isEqual:@"cloudclip2"];
     NSString *detail = @"Native density · Drag to orbit, Shift-drag to pan, scroll to zoom";
     NSString *file =
-        (pts || disney) ? nil : [self stageFile:name root:_activeRoot houdini:NO detail:&detail];
+        pts ? nil : [self stageFile:name root:_activeRoot houdini:NO detail:&detail];
     _style.enabled = !section && (!pts || mode == 0);
     _reset.hidden = !file || section || style;
-    _animate.hidden = disney;
     _traceControls.hidden = _reset.hidden;
     if (![_stage isEqual:file]) {
         _stage = file;
@@ -738,34 +720,30 @@ static NSString *latest(NSString *base) {
         [_preview display:file slice:section || style];
     } else {
         [_preview stop];
-        _left.image = pts ? _particles[i] : (disney ? _disneyImages[style] : nil);
+        _left.image = pts ? _particles[i] : nil;
         _status.stringValue =
-            pts ? @"Point preview"
-                : (disney ? (_left.image ? @"Disney · Metal" : @"Loading Disney…") : @"No volume");
+            pts ? @"Point preview" : @"No volume";
     }
     // Both sides resolve the same selected stage, including clip output port.
-    // Only Disney uses its own framing and a cached still.
-    if (mode == 0 && !fixedDisney && file) {
+    if (mode == 0 && file) {
         NSString *unused = nil;
         NSString *referenceRoot =
-            source == 3 ? [SeedRun.study stringByAppendingPathComponent:@"seeded/42/Billowy"]
+            source == 2 ? [SeedRun.study stringByAppendingPathComponent:@"seeded/42/Billowy"]
                         : SeedRun.study;
-        NSString *reference = source == 4 ? file : [self stageFile:name
+        NSString *reference = source == 3 ? file : [self stageFile:name
                                          root:referenceRoot
                                       houdini:source == 0
                                        detail:&unused];
         [_reference display:reference slice:section || style];
     } else {
         [_reference stop];
-        if (fixedDisney)
-            _right.image = _disneyImages[style];
-        else if (mode == 0 && pts) {
-            _right.image = source == 4 ? _particles[i] : (source == 0 ? _referencePoints[i] : _previousPoints[i]);
+        if (mode == 0 && pts) {
+            _right.image = source == 3 ? _particles[i] : (source == 0 ? _referencePoints[i] : _previousPoints[i]);
             _referenceStatus.stringValue = @"Points";
         } else
             _referenceStatus.stringValue = @"No volume";
     }
-    _a.stringValue = disney ? _b.stringValue : name;
+    _a.stringValue = name;
     if (file && SeedRun.sparse && ![_activeRoot isEqual:SeedRun.study]) {
         _a.stringValue = [NSString stringWithFormat:@"%@   ·   Sparse Metal %@",name,_lastRun];
         if ([name isEqual:@"vdbfromparticles1"])
@@ -775,17 +753,12 @@ static NSString *latest(NSString *base) {
             [NSString stringWithFormat:@"%@   ·   Native %@", name, _lastRun];
     else if (file && [file hasPrefix:[SeedRun.study stringByAppendingString:@"/hero/chain/"]])
         _a.stringValue = [name stringByAppendingString:@"   ·   Calibrated"];
-    _a.textColor = disney ? amber() : teal();
-    _title.stringValue = disney ? @"Disney   /   VDB Read" : name;
+    _title.stringValue = name;
     _title.toolTip = _title.stringValue;
     _info.stringValue =
         pts ? @"Point number, center and radius in scene units"
-            : (disney ? @"Walt Disney Animation Studios   ·   wdas_cloud_half.vdb" : detail);
+            : detail;
     _info.toolTip = _info.stringValue;
-    [_tabs setEnabled:!disney forSegment:1];
-    [_tabs setEnabled:!disney forSegment:2];
-    if (disney)
-        _tabs.selectedSegment = 0;
     [self layout];
     [self inspector];
 }
@@ -808,11 +781,10 @@ static NSString *latest(NSString *base) {
         for (NSString *name in node[@"inputs"])
             [rows addObject:@[ @(rows.count).stringValue, name ]];
         [self columns:@[ @"Input port", @"Source" ] rows:rows];
-    } else if (!_canvas.disney && i < 2) {
+    } else if (i < 2) {
         [self columns:@[ @"Point", @"P.x", @"P.y", @"P.z", @"pscale" ] rows:_pointRows[i]];
     } else {
-        [self columns:@[ @"Grid attribute", @"Value" ]
-                 rows:_canvas.disney ? _disneyRows : _stageRows];
+        [self columns:@[ @"Grid attribute", @"Value" ] rows:_stageRows];
     }
 }
 - (void)rendered:(NSBitmapImageRep *)rep rows:(NSArray *)rows path:(NSString *)path {
@@ -825,54 +797,12 @@ static NSString *latest(NSString *base) {
     }
     [_test rendered:rep];
 }
-- (void)ensureDisney {
-    if (_loadingDisney || _disneyImages[0])
-        return;
-    _loadingDisney = YES;
-    _b.stringValue = @"Disney · Loading…";
-    dispatch_async(_worker, ^{
-      @autoreleasepool {
-          try {
-              auto path =
-                  [@"~/Downloads/wdas_cloud/wdas_cloud_half.vdb" stringByExpandingTildeInPath];
-              cloud::Renderer gpu;
-              auto result = network::render(path.fileSystemRepresentation, true, gpu);
-              auto shaded = bitmap(result.shaded), slice = bitmap(result.slice);
-              auto rows = [NSMutableArray array];
-              for (auto &[k, v] : result.attributes)
-                  [rows addObject:@[ text(k), text(v) ]];
-              [self->_test save:shaded name:@"disney.png"];
-              dispatch_async(dispatch_get_main_queue(), ^{
-                self->_disneyImages[0] = picture(shaded);
-                self->_disneyImages[1] = picture(slice);
-                self->_disneyRows = rows;
-                self->_loadingDisney = NO;
-                self->_b.stringValue = @"Disney   /   Half resolution";
-                if (self->_window.visible || self->_test)
-                    [self refresh];
-              });
-          } catch (const std::exception &e) {
-              auto msg = text(e.what());
-              dispatch_async(dispatch_get_main_queue(), ^{
-                self->_loadingDisney = NO;
-                self->_b.stringValue = @"Disney unavailable";
-                self->_b.toolTip = msg;
-                if (self->_canvas.disney)
-                    self->_status.stringValue = msg;
-                [self->_test fail:msg];
-              });
-          }
-      }
-    });
-}
 - (void)load {
     _run = nil;
     [_preview stop];
     [_reference stop];
     _stage = nil;
     _stageRows = nil;
-    _disneyImages[0] = _disneyImages[1] = nil;
-    _disneyRows = nil;
     [self refresh];
 }
 - (void)loadPoints:(NSString *)directory {

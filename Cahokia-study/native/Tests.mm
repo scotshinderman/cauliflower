@@ -43,17 +43,6 @@ static void settingsTests() {
 int commandCoreTests(int argc, char **argv) {
     @autoreleasepool {
         settingsTests();
-        Recipe r = readAssembly(CAHOKIA_DIR "/assembly.txt");
-        require(r.parts.size() == 11 && r.parts[3].sx < 0);
-        Recipe bad = r;
-        bad.parts[0].rx = 0;
-        bool rejected = false;
-        try {
-            validate(bad);
-        } catch (...) {
-            rejected = true;
-        }
-        require(rejected);
         Image highlights{1,1,{{.1f,.6f,1.f,1.f}}};
         auto original = highlights.rgb(), soft = highlights.rgb(0,1), dark = highlights.rgb(-2);
         require(original[1] == 255 && original[2] == 255 && soft[0] == original[0]);
@@ -118,38 +107,6 @@ int commandCoreTests(int argc, char **argv) {
             for (const auto &px : automatic.pixels)
                 for (auto value : px)
                     require(std::isfinite(value) && value >= 0);
-        } else if (argc > 1) {
-            Assembly source(argv[1]);
-            auto a = source.build(r, Grid::draft());
-            auto b = source.build(r, Grid::draft());
-            require(a.density == b.density && source.hits() > 0 &&
-                    source.cachedBytes() <= Assembly::budget);
-            r.parts[3].enabled = false;
-            auto c = source.build(r, Grid::draft());
-            require(c.density != a.density);
-            // Give a large piece unique identities to fill the LRU beyond its
-            // budget. Touch the newest entry and check the oldest was evicted.
-            a = {};
-            b = {};
-            c = {};
-            r.parts.resize(1);
-            source.clearCache();
-            r.parts[0].sx = r.parts[0].sy = r.parts[0].sz = 1.25;
-            for (int i = 0; i < 8; i++) {
-                r.parts[0].name = "cache-test-" + std::to_string(i);
-                source.build(r, Grid::draft());
-                std::cerr << "Residency " << (source.cachedBytes() >> 20) << " MiB\n";
-                require(source.cachedBytes() <= Assembly::budget);
-            }
-            auto hits = source.hits();
-            source.build(r, Grid::draft());
-            require(source.hits() == hits + 1);
-            r.parts[0].name = "cache-test-0";
-            source.build(r, Grid::draft());
-            require(source.hits() == hits + 1);
-            source.clearCache();
-            require(!source.cachedBytes());
-            std::cout << "Cache hits " << source.hits() << "\n";
         }
         std::cout << "Cahokia checks passed\n";
     }

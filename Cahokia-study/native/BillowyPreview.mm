@@ -22,7 +22,7 @@ int commandBillowyPreview(int argc, char **argv) {
                     if (hero) {
                         gpu.upload(cloud::heroVolume(name));
                         savePNG(gpu.draw({1296}), name + ".png");
-                        savePNG(gpu.draw({864, -1, 272.5f / 544}), name + ".slice.png");
+                        savePNG(gpu.draw({864, 272.5f / 544}), name + ".slice.png");
                         continue;
                     }
                     auto src = basic::fog::read(name);
@@ -41,7 +41,7 @@ int commandBillowyPreview(int argc, char **argv) {
                     src.reset();
                     gpu.upload(std::move(v));
                     savePNG(gpu.draw({1200}), name + ".png");
-                    savePNG(gpu.draw({800, -1, 225.5f / 450}), name + ".slice.png");
+                    savePNG(gpu.draw({800, 225.5f / 450}), name + ".slice.png");
                 }
         } catch (const std::exception &e) {
             std::cerr << e.what() << "\n";

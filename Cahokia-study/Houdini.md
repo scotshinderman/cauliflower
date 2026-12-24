@@ -1,6 +1,6 @@
 # Two billowy cloud networks
 
-The Disney volume metadata identifies Houdini 16.0.504.20/GEO_VDBTranslator. That is an export record. [Alex Nijmeh's account, page 28](https://static.chaos.com/documents/assets/000/000/194/original/Transcript__Podcast__267___Alex_Nijmeh_%E2%80%94_Head_of_Workflow_at_Walt_Disney_Animation_Studios_-_Google_Docs.pdf?1584258692#page=28) describes sculpting the public cloud from photo reference. I found no original graph. [Attila Torok's SideFX scene](https://www.sidefx.com/contentlibrary/billowy-cloud-generator/) is a separate 2023 Houdini 20 example.
+[Attila Torok's SideFX scene](https://www.sidefx.com/contentlibrary/billowy-cloud-generator/) is a 2023 Houdini 20 example.
 
 I read the saved top-level SOP wiring and parameters straight from the two HIP archives. Run python3 hip_inventory.py to refresh the two text inventories from Downloads. They list direct connections and serialized parameters, including inactive values. They do not expand installed HDAs, evaluate expressions, inspect nested shading networks or cook geometry.
 

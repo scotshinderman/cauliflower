@@ -6,18 +6,18 @@ set(CMAKE_OBJCXX_STANDARD 20)
 # The library holds everything but main(), so the app is also the command line.
 add_library(cahokia_core STATIC
     # Volumes and geometry
-    Assembly.cpp Recipe.cpp Image.cpp Shapes.cpp Mountain.cpp Fog.cpp HeroVolume.cpp
-    NetworkVolume.cpp Shade.cpp Compare.cpp Billowy.cpp DensityProfile.cpp Hero.cpp
+    Image.cpp Shapes.cpp Mountain.cpp Fog.cpp HeroVolume.cpp
+    Shade.cpp Compare.cpp Billowy.cpp DensityProfile.cpp Hero.cpp
     HeroTransport.cpp HeroFinish.cpp SeedNoise.cpp
     # Metal
     MetalCapture.hpp MetalUtils.mm Renderer.mm NodeCompute.mm Sparse.mm
     # Windows
-    Bitmap.mm Viewer.mm Canvas.mm Graph.mm BasicWindow.mm HeroWindow.mm Network.mm
+    Bitmap.mm Viewer.mm BasicWindow.mm HeroWindow.mm Network.mm
     NetworkCanvas.mm NetworkTest.mm SeedRun.mm SeedSettings.mm MovieRun.mm
     # Commands
-    CommandLine.mm Main.mm Tests.mm Verify.mm ShapeMain.cpp ShapeProbe.cpp
+    CommandLine.mm Tests.mm Verify.mm ShapeMain.cpp ShapeProbe.cpp
     MountainMain.cpp BillowyMain.cpp BillowyPreview.mm sites.cpp first_pass.cpp Octave.cpp
-    WarpCompare.cpp FlowCompare.cpp FirstDifference.cpp HeroMeasure.cpp DisneyTransport.mm
+    WarpCompare.cpp FlowCompare.cpp FirstDifference.cpp HeroMeasure.cpp HeroTrace.mm
     HeroThermo.mm HeroMinute.mm Shoulder.mm Animate.mm Fit.cpp)
 set_property(TARGET cahokia_core PROPERTY NO_SYSTEM_FROM_IMPORTED ON)
 target_compile_options(cahokia_core PUBLIC "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
@@ -37,10 +37,9 @@ target_link_libraries(cahokia_core
             "-framework CoreMedia" "-framework UniformTypeIdentifiers")
 add_dependencies(cahokia_core rf01_shaders)
 
-set(cahokia_resources Billowy.json assembly.txt)
-set_source_files_properties(${cahokia_resources}
+set_source_files_properties(Billowy.json
     PROPERTIES MACOSX_PACKAGE_LOCATION Resources HEADER_FILE_ONLY ON)
-add_executable(Cahokia MACOSX_BUNDLE AppMain.mm ${cahokia_resources})
+add_executable(Cahokia MACOSX_BUNDLE AppMain.mm Billowy.json)
 target_link_libraries(Cahokia PRIVATE cahokia_core "-framework Cocoa")
 set_target_properties(Cahokia PROPERTIES
     MACOSX_BUNDLE_GUI_IDENTIFIER "local.cauliflower.Cahokia")
@@ -101,7 +100,7 @@ add_custom_target(cahokia_native DEPENDS Cahokia)
 add_test(NAME cahokia_core_checks COMMAND "$<TARGET_FILE:Cahokia>" test)
 
 # Drive the real graph window offscreen. It needs a logged-in Mac session but
-# no Houdini or Disney files. Every run starts from an empty study folder.
+# no Houdini files. Every run starts from an empty study folder.
 set(graph_ui_output "${CMAKE_CURRENT_BINARY_DIR}/graph-ui")
 add_test(NAME cahokia_graph_ui_clean COMMAND "${CMAKE_COMMAND}" -E rm -rf "${graph_ui_output}")
 add_test(NAME cahokia_graph_ui COMMAND "$<TARGET_FILE:Cahokia>")

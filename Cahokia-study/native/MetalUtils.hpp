@@ -31,7 +31,7 @@ class PipelineCache {
     explicit PipelineCache(id<MTLLibrary> library = nil) : lib(library) {}
     id<MTLLibrary> library() const { return lib; }
     Pipeline get(NSString *name);
-    // The preview kernels are specialized by extra sky and sparse density.
-    Pipeline preview(NSString *name, bool extraSky, bool sparseDensity);
+    // The preview kernels are specialized for sparse or dense density.
+    Pipeline preview(NSString *name, bool sparseDensity);
 };
 } // namespace cloud::metal

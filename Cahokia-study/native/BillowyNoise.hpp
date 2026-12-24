@@ -1,6 +1,6 @@
 #pragma once
 #include "Flow.hpp"
-#include "Mask.hpp"
+#include "Simplex.hpp"
 #include "Warp.hpp"
 #include <cstdint>
 #include <simd/simd.h>
@@ -96,8 +96,8 @@ struct Displacement : BillowyPreset {
         V q = p / (scale * 2), d = {};
         float weight = amplitude * 7 * .225f;
         for (int i = 0; i < 6; i++) {
-            d += weight * V{cut::simplex(q.x, q.y, q.z), cut::simplex(q.x + 17, q.y, q.z),
-                            cut::simplex(q.x, q.y + 31, q.z), 0};
+            d += weight * V{noise::simplex(q.x, q.y, q.z), noise::simplex(q.x + 17, q.y, q.z),
+                            noise::simplex(q.x, q.y + 31, q.z), 0};
             q *= 2;
             weight *= .1f;
         }
