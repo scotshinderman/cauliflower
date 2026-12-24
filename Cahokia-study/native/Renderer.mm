@@ -255,7 +255,7 @@ struct Renderer::Impl {
                                                : @"Preview";
         const bool sparse = pages != nil;
         const bool rotated = settings.steps.w > 0 && view.slice < 0;
-        Pipeline pipe = kernels.preview(rotated ? @"orbitRender" : @"render", sparse);
+        Pipeline pipe = kernels.get(rotated ? @"orbitRender" : @"render", sparse);
         // macOS stops work that keeps the screen waiting, so draw one tile at a time.
         // Smaller tiles waste GPU time and larger ones take too long in thick cloud.
         constexpr unsigned side = 96;
@@ -360,9 +360,13 @@ Image Renderer::walk(View view, unsigned samples,
         throw std::runtime_error("Missing grid or samples");
     const bool sparse = r.pages != nil;
     auto &kernels = r.kernels;
-    auto build = kernels.get(sparse ? @"sparseBrickMax" : @"brickMax");
-    auto start = kernels.get(sparse ? @"sparseStartWalk" : @"startWalk");
-    auto advance = kernels.get(sparse ? @"sparseAdvanceWalk" : @"advanceWalk");
+    auto pick = [&](NSString *denseName, NSString *sparseName) {
+        return kernels.get(sparse ? sparseName : denseName, sparse);
+    };
+    auto reduce = pick(@"brickPeaks", @"sparseBrickPeaks");
+    auto build = pick(@"brickMax", @"sparseBrickMax");
+    auto start = kernels.get(@"startWalk");
+    auto advance = pick(@"advanceWalk", @"sparseAdvanceWalk");
     // Physical crop dimensions are independent of atlas packing.
     unsigned nx = r.grid.nx, ny = r.grid.ny, nz = r.grid.nz;
     auto bricks = [](unsigned n) { return (n + brick - 1) / brick; };
@@ -457,13 +461,12 @@ Image Renderer::walk(View view, unsigned samples,
                     dispatch(stage.queue, pipe, label, extent(major), MTLSizeMake(4, 4, 4), bind);
                 };
                 auto peaks = grid(@"Peak density per brick");
-                run(kernels.get(sparse ? @"sparseBrickPeaks" : @"brickPeaks"),
-                    @"Reduce brick peaks", [&](auto enc) {
-                        [enc setTexture:tex atIndex:0];
-                        [enc setTexture:peaks atIndex:1];
-                        if (sparse)
-                            [enc setBuffer:r.pages offset:0 atIndex:7];
-                    });
+                run(reduce, @"Reduce brick peaks", [&](auto enc) {
+                    [enc setTexture:tex atIndex:0];
+                    [enc setTexture:peaks atIndex:1];
+                    if (sparse)
+                        [enc setBuffer:r.pages offset:0 atIndex:7];
+                });
                 Texture away = peaks;
                 for (unsigned axis = 0; axis < 3; ++axis) {
                     auto next = grid(@"Bricks to the nearest density");

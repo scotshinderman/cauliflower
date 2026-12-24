@@ -33,7 +33,7 @@ class PipelineCache {
   public:
     explicit PipelineCache(id<MTLLibrary> library = nil) : lib(library) {}
     Pipeline get(NSString *name);
-    // The preview kernels are specialized for sparse or dense density.
-    Pipeline preview(NSString *name, bool sparseDensity);
+    // For kernels that read density. Sets the sparseDensity constant in Volume.metal.
+    Pipeline get(NSString *name, bool sparseDensity);
 };
 } // namespace cloud::metal

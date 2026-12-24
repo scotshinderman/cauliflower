@@ -10,7 +10,7 @@ using Vec4 = float4;
 using IVec4 = int4;
 using UVec2 = uint2;
 
-#define CAHOKIA_LEAF_VOXEL_COUNT 512
+constant constexpr unsigned leafVoxelCount = 512;
 #else
 #include <cstdint>
 #include <simd/simd.h>

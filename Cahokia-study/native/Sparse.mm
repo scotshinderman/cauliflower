@@ -79,7 +79,7 @@ struct CloudGPU {
         return alloc(label, sizeof(float) * n);
     }
     cloud::metal::Pipeline kernel(NSString *name) {
-        return [name isEqual:@"render"] ? kernels.preview(name, true) : kernels.get(name);
+        return [name isEqual:@"render"] ? kernels.get(name, true) : kernels.get(name);
     }
     template <class F>
     void submit(const char *name, F encode, NSString *detail = nil,

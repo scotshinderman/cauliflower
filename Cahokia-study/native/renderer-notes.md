@@ -12,11 +12,11 @@ The viewer renders a draft during camera changes and refines it at rest. The cen
 
 ## Rendering
 
-Renderer.mm owns the Metal device, queue, pipelines, reusable output buffer and 3D textures. Lighting.metal integrates extinction and approximates multiple scattering using four orders plus fill from three directions. Motion.metal traces the shoulder shot back to the finished cloud and samples it once. Image.cpp owns display encoding and file formats.
+Renderer.mm owns the Metal device, queue, pipelines, reusable output buffer and 3D textures. Lighting.metal integrates extinction and approximates multiple scattering using four orders plus fill from three directions. Volume.metal looks up density for the preview and the tracer. Its `sparseDensity` constant selects the dense texture or the sparse atlas when a pipeline is built. Motion.metal traces the shoulder shot back to the finished cloud and samples it once. Image.cpp owns display encoding and file formats.
 
 ### Path sampling
 
-The viewer and `hero-trace` command share Scatter.metal. The preview march is unchanged. Set CAHOKIA_SAMPLING in the launch environment to compare these modes.
+The viewer and `hero-trace` command share Scatter.metal. `advanceWalk` traces a dense texture and `sparseAdvanceWalk` the sparse atlas. Both call `advance`. The preview march is unchanged. Set CAHOKIA_SAMPLING in the launch environment to compare these modes.
 
 | Value | Continuation | Sun visibility |
 |---|---|---|

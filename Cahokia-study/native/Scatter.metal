@@ -1,10 +1,9 @@
 // Unbiased free flights in the trilinear density. One continuation and
 // one shadow ray per path. Distances are in voxel units. The cloud
 // has unit albedo. Guided continuations carry a phase/PDF correction.
-#ifndef CAHOKIA_SPARSE
-typedef texture3d<float> PreviewDensity;
-#endif
-using namespace lighting;
+#include "Volume.metal"
+#include "Diffusion.metal"
+
 // Four decisions bound the accumulated importance weights on long paths.
 // Choosing a continuation at order 16 first affects lighting at order 17.
 inline uint guideSlot(uint order, uint sampling) {
@@ -57,7 +56,7 @@ inline float3 spatialScatter(thread Walk &w, float3 span, device const float *gu
 // At early collisions, mix the physical HG lobe with an HG lobe about
 // the sun. Probe the local sunward optical depth to avoid guiding inside
 // opaque cores. These probes affect only the proposal, never the lighting.
-inline float3 guidedScatter(PreviewDensity density, constant TraceConfig &c, float3 sun, thread Walk &w) {
+inline float3 guidedScatter(Density density, constant TraceConfig &c, float3 sun, thread Walk &w) {
     float3 d = w.d;
     if (!(c.sampling & guideSun) || w.order > 5)
         return scatterHG(d, w.rng);
@@ -66,7 +65,7 @@ inline float3 guidedScatter(PreviewDensity density, constant TraceConfig &c, flo
         float3 uv = (w.p + (2 * j + 1) * sun) / c.span.xyz;
         if (any(uv < 0) || any(uv >= 1))
             break;
-        tau += 2 * c.span.w * max(0.f, density.sample(linearVolume, uv).x);
+        tau += 2 * c.span.w * max(0.f, density.sample(uv));
     }
     float share = .06f * exp(-tau);
     if (share < .001f)
@@ -82,18 +81,7 @@ inline float3 guidedScatter(PreviewDensity density, constant TraceConfig &c, flo
 // peak density in the brick and one sample around it, for interpolation. Such
 // flights stop at the brick's faces. A negative bound is the clear distance in
 // voxels along any axis, from anywhere in the brick.
-#ifdef CAHOKIA_SPARSE
-#include "Diffusion.metal"
-#define CAHOKIA_BRICK_PEAKS sparseBrickPeaks
-#define CAHOKIA_BRICK_MAX sparseBrickMax
-#define CAHOKIA_START_WALK sparseStartWalk
-#define CAHOKIA_ADVANCE_WALK sparseAdvanceWalk
-#else
-#define CAHOKIA_BRICK_PEAKS brickPeaks
-#define CAHOKIA_BRICK_MAX brickMax
-#define CAHOKIA_START_WALK startWalk
-#define CAHOKIA_ADVANCE_WALK advanceWalk
-#endif
+
 // Longest search for density, in bricks.
 constant constexpr int farthest = 32;
 
@@ -108,22 +96,34 @@ inline float peakDensity(texture3d<float, access::read> density, int3 lo, int3 h
 inline int3 extent(texture3d<float, access::read> t) {
     return int3(t.get_width(), t.get_height(), t.get_depth());
 }
-kernel void CAHOKIA_BRICK_PEAKS(texture3d<float, access::read> density [[texture(0)]],
-                                texture3d<float, access::write> peaks [[texture(1)]],
-#ifdef CAHOKIA_SPARSE
-                                device const int *pages [[buffer(7)]],
-#endif
-                                uint3 b [[thread_position_in_grid]]) {
-#ifdef CAHOKIA_SPARSE
-    // The camera crop starts on block boundaries. Missing blocks are empty.
-    int id = pages[pageIndex(int3(b) + cropPage)] - 1;
-    int3 lo = id < 0 ? int3(0) : int3(atlasBase(id)), hi = id < 0 ? lo : lo + brick;
-#else
-    int3 lo = int3(b) * brick, hi = min(lo + brick, extent(density));
-#endif
-    peaks.write(float4(peakDensity(density, lo, hi)), b);
+struct Texels {
+    int3 lo, hi;
+};
+// Where one brick is stored. Missing blocks are empty.
+inline Texels brickTexels(texture3d<float, access::read> density, device const int *pages, int3 b) {
+    if (sparseDensity) {
+        int id = pages[pageIndex(b + cropPage)] - 1;
+        int3 lo = id < 0 ? int3(0) : int3(atlasBase(id));
+        return {lo, id < 0 ? lo : lo + brick};
+    }
+    int3 lo = b * brick;
+    return {lo, min(lo + brick, extent(density))};
 }
-#ifndef CAHOKIA_SPARSE
+inline float brickPeak(texture3d<float, access::read> density, device const int *pages, int3 b) {
+    Texels t = brickTexels(density, pages, b);
+    return peakDensity(density, t.lo, t.hi);
+}
+kernel void brickPeaks(texture3d<float, access::read> density [[texture(0)]],
+                       texture3d<float, access::write> peaks [[texture(1)]],
+                       uint3 b [[thread_position_in_grid]]) {
+    peaks.write(float4(brickPeak(density, nullptr, int3(b))), b);
+}
+kernel void sparseBrickPeaks(texture3d<float, access::read> atlas [[texture(0)]],
+                             texture3d<float, access::write> peaks [[texture(1)]],
+                             device const int *pages [[buffer(7)]],
+                             uint3 b [[thread_position_in_grid]]) {
+    peaks.write(float4(brickPeak(atlas, pages, int3(b))), b);
+}
 // Bricks to the nearest density, counting diagonal neighbors as one. Run once
 // per axis. The first pass reads peaks and the others the previous distances.
 kernel void brickDistance(texture3d<float, access::read> src [[texture(0)]],
@@ -142,42 +142,43 @@ kernel void brickDistance(texture3d<float, access::read> src [[texture(0)]],
         }
     dst.write(float4(best), b);
 }
-#endif
-kernel void CAHOKIA_BRICK_MAX(texture3d<float, access::read> density [[texture(0)]],
-                              texture3d<float, access::read> peaks [[texture(1)]],
-                              texture3d<float, access::read> bricksAway [[texture(2)]],
-                              texture3d<float, access::write> major [[texture(3)]],
-#ifdef CAHOKIA_SPARSE
-                              device const int *pages [[buffer(7)]],
-#endif
-                              uint3 b [[thread_position_in_grid]]) {
+inline float flightBound(texture3d<float, access::read> density, device const int *pages,
+                         texture3d<float, access::read> peaks,
+                         texture3d<float, access::read> bricksAway, uint3 b) {
     // Interpolation spreads density by up to one voxel.
     float away = bricksAway.read(b).x;
-    if (away > 1) {
-        major.write(float4(1 - brick * (away - 1)), b);
-        return;
-    }
+    if (away > 1)
+        return 1 - brick * (away - 1);
     float m = peaks.read(b).x;
     for (int j = 0; j < 27; ++j) {
         int3 h = int3(j / 9, (j / 3) % 3, j % 3) - 1, q = int3(b) + h;
         if (any(q < 0) || any(q >= extent(peaks)) || peaks.read(uint3(q)).x <= m)
             continue;
-#ifdef CAHOKIA_SPARSE
-        // Only occupied blocks have a peak, so this one has a page.
-        int3 base = int3(atlasBase(pages[pageIndex(q + cropPage)] - 1)), end = base + brick;
-#else
-        int3 base = q * brick, end = min(base + brick, extent(density));
-#endif
         // The layer, edge or corner that touches this brick.
-        int3 lo = select(base, base + brick - 1, h < 0);
-        int3 hi = select(end, base + 1, h > 0);
+        Texels t = brickTexels(density, pages, q);
+        int3 lo = select(t.lo, t.lo + brick - 1, h < 0);
+        int3 hi = select(t.hi, t.lo + 1, h > 0);
         m = max(m, peakDensity(density, lo, hi));
     }
-    major.write(float4(m), b);
+    return m;
 }
-kernel void CAHOKIA_START_WALK(device Walk *paths [[buffer(0)]],
-                               constant TraceConfig &c [[buffer(1)]],
-                               uint i [[thread_position_in_grid]]) {
+kernel void brickMax(texture3d<float, access::read> density [[texture(0)]],
+                     texture3d<float, access::read> peaks [[texture(1)]],
+                     texture3d<float, access::read> bricksAway [[texture(2)]],
+                     texture3d<float, access::write> major [[texture(3)]],
+                     uint3 b [[thread_position_in_grid]]) {
+    major.write(float4(flightBound(density, nullptr, peaks, bricksAway, b)), b);
+}
+kernel void sparseBrickMax(texture3d<float, access::read> atlas [[texture(0)]],
+                           texture3d<float, access::read> peaks [[texture(1)]],
+                           texture3d<float, access::read> bricksAway [[texture(2)]],
+                           texture3d<float, access::write> major [[texture(3)]],
+                           device const int *pages [[buffer(7)]],
+                           uint3 b [[thread_position_in_grid]]) {
+    major.write(float4(flightBound(atlas, pages, peaks, bricksAway, b)), b);
+}
+kernel void startWalk(device Walk *paths [[buffer(0)]], constant TraceConfig &c [[buffer(1)]],
+                      uint i [[thread_position_in_grid]]) {
     Walk w = {};
     w.pixel = i;
     w.rng = mixSeed(i + c.first * c.width * c.height);
@@ -236,22 +237,12 @@ inline void finishVisibility(thread Walk &w, bool visible, constant TraceConfig 
     }
     w.pending = 0;
 }
-kernel void CAHOKIA_ADVANCE_WALK(
-#ifdef CAHOKIA_SPARSE
-    texture3d<float> atlas [[texture(0)]], device const int *pages [[buffer(7)]],
-    device const DiffuseCell *field [[buffer(9)]],
-#else
-    texture3d<float> density [[texture(0)]],
-#endif
-    texture3d<float, access::read> major [[texture(1)]], device const Walk *input [[buffer(0)]],
-    device Walk *output [[buffer(1)]], device atomic_uint *counter [[buffer(2)]],
-    device float4 *result [[buffer(3)]], constant TraceConfig &c [[buffer(4)]],
-    device GuideSample *records [[buffer(5)]], device const float *guide [[buffer(6)]],
-    device ShadowPair *pairs [[buffer(8)]], uint i [[thread_position_in_grid]]) {
-#ifdef CAHOKIA_SPARSE
-    PreviewDensity density = {atlas, pages};
-#endif
-    Walk w = input[i];
+// Moves one path through up to c.iterations flights. Returns false once its light
+// is in result. Only sparse density has a diffusion field.
+inline bool advance(thread Walk &w, Density density, texture3d<float, access::read> major,
+                    constant TraceConfig &c, device float4 *result, device GuideSample *records,
+                    device const float *guide, device ShadowPair *pairs,
+                    device const DiffuseCell *field) {
     float3 n = c.span.xyz;
     int3 bricks = extent(major);
     float3 sun = c.viewer ? normalize(c.sunDirection.xyz) : studioSun();
@@ -291,7 +282,7 @@ kernel void CAHOKIA_ADVANCE_WALK(
                 continue;
             }
             result[w.pixel] = float4(w.sun * E + w.weight * sky, w.indirect);
-            return;
+            return false;
         }
         // After resolving the shadow, exclude all light already collected.
         // In training mode shadowHits is a one-step flag, also across compaction.
@@ -317,7 +308,7 @@ kernel void CAHOKIA_ADVANCE_WALK(
         p += min(step, reach) * d;
         bool accept = false;
         if (step < reach && !outside(p, n)) {
-            float rho = density.sample(linearVolume, p / n).x;
+            float rho = density.sample(p / n);
             if (shadow && (c.sampling & ratioShadow) &&
                 (!(c.sampling & shortShadow) || w.shadowHits < 2)) {
                 // Ratio tracking accumulates fractional visibility instead of
@@ -339,18 +330,17 @@ kernel void CAHOKIA_ADVANCE_WALK(
         } else {
             w.p = p;
             if (accept) {
-#ifdef CAHOKIA_SPARSE
                 // At this collision the field replaces both direct lighting
                 // and the entire continuation. Previous shadows are resolved.
-                if (c.sampling == useDiffusion && w.order >= explicitBounces) {
-                    float tail = diffuseTail(field, pages, p, d);
+                if (sparseDensity && c.sampling == useDiffusion &&
+                    w.order >= explicitBounces) {
+                    float tail = diffuseTail(field, density.pages, p, d);
                     if (tail >= 0) {
                         float value = w.weight * tail;
                         result[w.pixel] = float4((w.sun + value) * E, w.indirect + value);
-                        return;
+                        return false;
                     }
                 }
-#endif
                 w.order++;
                 w.shadow = p;
                 w.shadowHits = 0;
@@ -365,7 +355,46 @@ kernel void CAHOKIA_ADVANCE_WALK(
             }
         }
     }
-    // Compaction limits divergence without cutting off deep paths or
-    // imposing Russian roulette on a conservative medium.
+    return true;
+}
+// Paths that are still going move to the front of the output. This limits
+// divergence without cutting off deep paths or imposing Russian roulette on a
+// conservative medium.
+inline void keep(Walk w, device Walk *output, device atomic_uint *counter) {
     output[atomic_fetch_add_explicit(counter, 1u, memory_order_relaxed)] = w;
+}
+// The two kernels differ in where density comes from. Build this one with the
+// sparseDensity constant off.
+kernel void advanceWalk(texture3d<float> voxels [[texture(0)]],
+                        texture3d<float, access::read> major [[texture(1)]],
+                        device const Walk *input [[buffer(0)]], device Walk *output [[buffer(1)]],
+                        device atomic_uint *counter [[buffer(2)]],
+                        device float4 *result [[buffer(3)]], constant TraceConfig &c [[buffer(4)]],
+                        device GuideSample *records [[buffer(5)]],
+                        device const float *guide [[buffer(6)]],
+                        device ShadowPair *pairs [[buffer(8)]],
+                        uint i [[thread_position_in_grid]]) {
+    Walk w = input[i];
+    Density density = {voxels, nullptr};
+    if (advance(w, density, major, c, result, records, guide, pairs, nullptr))
+        keep(w, output, counter);
+}
+// Build this one with sparseDensity on.
+kernel void sparseAdvanceWalk(texture3d<float> atlas [[texture(0)]],
+                              texture3d<float, access::read> major [[texture(1)]],
+                              device const Walk *input [[buffer(0)]],
+                              device Walk *output [[buffer(1)]],
+                              device atomic_uint *counter [[buffer(2)]],
+                              device float4 *result [[buffer(3)]],
+                              constant TraceConfig &c [[buffer(4)]],
+                              device GuideSample *records [[buffer(5)]],
+                              device const float *guide [[buffer(6)]],
+                              device const int *pages [[buffer(7)]],
+                              device ShadowPair *pairs [[buffer(8)]],
+                              device const DiffuseCell *field [[buffer(9)]],
+                              uint i [[thread_position_in_grid]]) {
+    Walk w = input[i];
+    Density density = {atlas, pages};
+    if (advance(w, density, major, c, result, records, guide, pairs, field))
+        keep(w, output, counter);
 }

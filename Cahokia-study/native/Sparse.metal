@@ -2,27 +2,19 @@
 // Low pages are allocated first so the wind vector field only needs that prefix.
 #include <metal_stdlib>
 using namespace metal;
-#include "LightingSettings.h"
-#define CAHOKIA_SPARSE 1
-#include "NodeCompute.metal"
+#include "BillowNoise.metal"
+#include "Volume.metal"
 
-using namespace lighting;
 constant int3 pageBias = int3(biasX, biasY, biasZ);
-constant int3 cropPage = int3(startX + biasX, startY + biasY, startZ + biasZ) / brick;
-constant int3 cropSize = int3(cropX, cropY, cropZ);
-inline int3 pageAt(uint i) {
-    return int3(i / (pagesY * pagesZ), (i / pagesZ) % pagesY, i % pagesZ);
-}
-inline int pageIndex(int3 b) { return (b.x * pagesY + b.y) * pagesZ + b.z; }
 inline int localIndex(int3 p) { return ((p.x & 7) * 8 + (p.y & 7)) * 8 + (p.z & 7); }
 inline int3 voxelAt(uint i, device const int4 *origins) {
-    return origins[i / CAHOKIA_LEAF_VOXEL_COUNT].xyz + int3((i >> 6) & 7, (i >> 3) & 7, i & 7);
+    return origins[i / leafVoxelCount].xyz + int3((i >> 6) & 7, (i >> 3) & 7, i & 7);
 }
 inline int addressOf(device const int *pages, int3 p) {
     int3 b = (p + pageBias) >> 3;
     if (any(b < 0) || any(b >= int3(pagesX, pagesY, pagesZ)))
         return -1;
-    return (pages[pageIndex(b)] - 1) * CAHOKIA_LEAF_VOXEL_COUNT + localIndex(p);
+    return (pages[pageIndex(b)] - 1) * int(leafVoxelCount) + localIndex(p);
 }
 struct Field {
     device const int *pages;
@@ -110,7 +102,7 @@ kernel void rasterCloud(constant uint &n, device const int4 *origins, device con
         threadgroup_barrier(mem_flags::mem_threadgroup);
         uint total = atomic_load_explicit(&count, memory_order_relaxed);
         for (uint m = 0; m < 2; ++m) {
-            float3 p = float3(voxelAt(block * CAHOKIA_LEAF_VOXEL_COUNT + lane + m * 256, origins));
+            float3 p = float3(voxelAt(block * leafVoxelCount + lane + m * 256, origins));
             for (uint j = 0; j < total; ++j) {
                 float4 s = points[ids[j]];
                 values[m] = max(values[m], s.w - distance(p, s.xyz));
@@ -119,7 +111,7 @@ kernel void rasterCloud(constant uint &n, device const int4 *origins, device con
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
     for (uint m = 0; m < 2; ++m)
-        fog[block * CAHOKIA_LEAF_VOXEL_COUNT + lane + m * 256] = saturate(values[m] / 3);
+        fog[block * leafVoxelCount + lane + m * 256] = saturate(values[m] / 3);
 }
 kernel void clipBase(constant uint &, device const int4 *origins, device float *fog,
                      uint i [[thread_position_in_grid]]) {
@@ -189,7 +181,7 @@ kernel void sparseBillow(constant Params &cfg, device const int *pages, device c
                          device const float *prior, device const Basis &basis,
                          device const FlowTable &flow, device float *dst, device float *memory,
                          uint tid [[thread_position_in_grid]]) {
-    uint i = tid + cfg.firstLeaf * CAHOKIA_LEAF_VOXEL_COUNT;
+    uint i = tid + cfg.firstLeaf * leafVoxelCount;
     float3 p = float3(voxelAt(i, origins));
     int step = cfg.fine ? 1 : 2;
     Field sdf = {pages, dist}, fog = {pages, src}, history = {pages, prior};
@@ -219,7 +211,7 @@ kernel void sparseBillow(constant Params &cfg, device const int *pages, device c
 
 // Scalar channel of Mountain.cpp. The two extra corners depend on the
 // containing tetrahedron or octahedron of the stretched simplex lattice.
-float scalar3(float3 p, device const Basis &b) {
+inline float scalar3(float3 p, device const Basis &b) {
     p *= 1.25f;
     float3 q = p - (p.x + p.y + p.z) * (1.f / 6);
     int3 cell = int3(floor(q));
@@ -290,7 +282,7 @@ float scalar3(float3 p, device const Basis &b) {
     }
     return .5f + (10.f / 103) * sum;
 }
-float cutPlane(float2 xz, bool lower, device const Basis &b) {
+inline float cutPlane(float2 xz, bool lower, device const Basis &b) {
     float scale = lower ? 3 : 5, rough = lower ? .55f : .6f;
     float3 p = float3(xz.x, lower ? 0.f : 1.f, xz.y) - (lower ? 0 : 75);
     float freq = 1 / scale, droop = lower ? 8 : 0, w = 1, sum = 0, result = 0, v = 1;
@@ -395,7 +387,7 @@ kernel void blurLines(constant uint &axis, device const int *pages, device const
         sum += field.get(p + j * h);
     for (int k = 0; k < 8; ++k, p += h) {
         float delta = field.get(p + 20 * h) - field.get(p - 20 * h);
-        dst[(i / 64) * CAHOKIA_LEAF_VOXEL_COUNT + localIndex(p)] = (sum + .5f * delta) / 40;
+        dst[(i / 64) * leafVoxelCount + localIndex(p)] = (sum + .5f * delta) / 40;
         sum += delta;
     }
 }
@@ -404,11 +396,6 @@ kernel void sharpenCloud(constant uint &, device float *body, device const float
     body[i] = max(0.f, 2 * body[i] - blur[i]);
 }
 
-// The extra positive face, edges and corner let the texture unit interpolate
-// through block boundaries. Page zero always means vacuum.
-inline uint3 atlasBase(uint id) {
-    return uint3(id % tilesAcross, (id / tilesAcross) % tilesAcross, id / tilesPerLayer) * tile;
-}
 inline int3 tileOffset(uint k) { return int3(k / (tile * tile), (k / tile) % tile, k % tile); }
 kernel void packAtlas(device const int *pages, device const int4 *origins, device const float *src,
                       texture3d<float, access::write> atlas, uint i [[thread_position_in_grid]]) {
@@ -418,21 +405,6 @@ kernel void packAtlas(device const int *pages, device const int4 *origins, devic
     float v = field.get(origins[block].xyz + int3(q));
     atlas.write(float4(v), atlasBase(block) + q);
 }
-struct PreviewDensity {
-    texture3d<float> atlas;
-    device const int *pages;
-    float4 sample(sampler s, float3 uv) const {
-        float3 p = clamp(uv * float3(cropSize) - .5f, 0.f, float3(cropSize - 1)) +
-                   float3(cropPage * brick);
-        int3 b = int3(p) / brick;
-        int id = pages[pageIndex(b)] - 1;
-        if (id < 0)
-            return 0;
-        float3 texel = float3(atlasBase(id)) + (p - float3(b * brick)) + .5f;
-        return atlas.sample(s, texel / float3(atlas.get_width(), atlas.get_height(), atlas.get_depth()));
-    }
-};
-
 // Compact a read-only stage independently of the padded simulation topology.
 // Include the positive faces here too, even when the 8^3 interior is empty.
 inline float displayValue(Field f, int3 p, uint2 cfg) {
@@ -474,6 +446,3 @@ kernel void snapshotAtlas(constant uint2 &cfg, device const int *pages, device c
     float v = displayValue(f, origins[block].xyz + q, cfg);
     atlas.write(float4(v), atlasBase(block) + uint3(q));
 }
-
-// The path tracer again, reading this atlas.
-#include "Lighting.metal"

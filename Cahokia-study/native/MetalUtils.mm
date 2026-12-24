@@ -65,7 +65,7 @@ Pipeline PipelineCache::get(NSString *name) {
     return pipe;
 }
 
-Pipeline PipelineCache::preview(NSString *name, bool sparseDensity) {
+Pipeline PipelineCache::get(NSString *name, bool sparseDensity) {
     auto key = std::string(name.UTF8String) + (sparseDensity ? "+sparse" : "+dense");
     auto &pipe = cache[key];
     if (!pipe) {

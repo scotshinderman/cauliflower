@@ -31,8 +31,10 @@ set_target_properties(Cahokia PROPERTIES
 # The solver uses fast math, as it does in RF01.
 set_source_files_properties(Tower.metal PROPERTIES COMPILE_OPTIONS -ffast-math)
 add_shaders(Cahokia
-    SOURCES Lighting.metal Motion.metal NodeCompute.metal Sparse.metal Tower.metal
-    HEADERS LightingSettings.h Scatter.metal Diffusion.metal NodeComputeTypes.hpp Minute.metal
+    SOURCES Lighting.metal Scatter.metal Motion.metal NodeCompute.metal Sparse.metal
+        Tower.metal
+    HEADERS LightingSettings.h NodeComputeTypes.hpp
+        Volume.metal Diffusion.metal BillowNoise.metal Minute.metal
         ${solver}/solver.metal ${solver}/pressure.metal ${solver}/bomex.metal
         ${solver}/face.metal ${solver}/flow.metal
     INCLUDES "${solver}"

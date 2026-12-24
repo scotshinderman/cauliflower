@@ -43,14 +43,14 @@ kernel void diffusionMedium(texture3d<float> atlas [[texture(0)]], device const 
     bool valid = all(cell >= 0) && all(cell < coarseExtent);
     float3 p = (float3(cell) + .5f) * cellWidth;
     float3 n = float3(cropSize);
-    PreviewDensity density = {atlas, pages};
+    Density density = {atlas, pages};
     float sigma = extinction * (1 - cloudG);
     // Eight trilinear queries integrate the 64 voxel centers in this cell.
     float rho = 0;
     if (valid)
         for (int j = 0; j < 8; ++j) {
             float3 h = (float3(cornerOffset(j)) - .5f) * (cellWidth * .5f);
-            rho += density.sample(linearVolume, (p + h) / n).x * .125f;
+            rho += density.sampleAtlas((p + h) / n) * .125f;
         }
     float tau = 0;
     if (valid && rho > 0) {
@@ -59,7 +59,7 @@ kernel void diffusionMedium(texture3d<float> atlas [[texture(0)]], device const 
             float3 q = p + t * sun;
             if (any(q < 0) || any(q >= n))
                 break;
-            tau += 2 * sigma * density.sample(linearVolume, q / n).x;
+            tau += 2 * sigma * density.sampleAtlas(q / n);
         }
     }
     float escape2 = 0;
@@ -83,7 +83,7 @@ kernel void diffusionMedium(texture3d<float> atlas [[texture(0)]], device const 
                 float3 q = p + ((j + .5f) * cellWidth) * normalize(float3(h));
                 if (any(q < 0) || any(q >= n))
                     break;
-                optical += cellWidth * sigma * density.sample(linearVolume, q / n).x;
+                optical += cellWidth * sigma * density.sampleAtlas(q / n);
             }
         escape2 += angularWeight(rank) * exp(-2 * optical);
     }
