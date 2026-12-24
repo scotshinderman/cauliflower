@@ -49,6 +49,8 @@ id<MTLTexture> makeTexture3D(id<MTLDevice> device, NSString *label, MTLSize size
     return texture;
 }
 
+PipelineCache::PipelineCache(id<MTLLibrary> library) : lib(library) {}
+
 Pipeline PipelineCache::build(id<MTLFunction> fn, NSString *name, NSError *error) {
     // Metal aborts on a nil function, so report a missing kernel by name.
     const std::string missing = "Missing Metal kernel " + std::string(name.UTF8String);

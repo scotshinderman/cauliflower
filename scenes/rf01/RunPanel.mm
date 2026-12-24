@@ -1,5 +1,7 @@
 #include "Viewer.hpp"
 #include "Checkpoint.hpp"
+#include <algorithm>
+#include <stdexcept>
 @implementation RunPanel {
     NSPopUpButton *formatPicker;
     NSSegmentedControl *cases;

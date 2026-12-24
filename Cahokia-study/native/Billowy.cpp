@@ -1,6 +1,7 @@
 #include "Billowy.hpp"
 #include "NodeCompute.hpp"
 #include "BillowyNoise.hpp"
+#include <cmath>
 #include <iostream>
 #include <openvdb/tools/FastSweeping.h>
 #include <openvdb/tools/GridTransformer.h>

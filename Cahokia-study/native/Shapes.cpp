@@ -1,6 +1,7 @@
 #include "Basic.hpp"
 #include "Simplex.hpp"
 #include "Mountain.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -8,6 +9,7 @@
 #include <random>
 #include <set>
 #include <stdexcept>
+#include <string>
 
 namespace basic {
 Points readPoints(const std::string &path) {
@@ -66,7 +68,7 @@ float terrain(const Sphere &p, float size, float phase) {
 } // namespace
 // Basic HIP comparison window only. Map its preset and seed to a reduced
 // list of spheres in scene units. The graph loads shape-probe results, and
-// the independent generator uses shape::generate in ShapeGeometry.hpp.
+// the independent generator uses shape::generate in ShapeGeometry.cpp.
 Points generate(Parameters settings) {
     Scatter random{std::mt19937(unsigned(settings.seed))};
     Points roots;

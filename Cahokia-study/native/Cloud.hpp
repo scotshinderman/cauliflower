@@ -12,7 +12,7 @@ struct Grid {
     int nx = 800, ny = 500, nz = 719;
     double spacing = .48;
     std::array<float, 3> corner{-192, -120, -173};
-    size_t count() const { return size_t(nx) * ny * nz; }
+    size_t count() const;
     bool operator==(const Grid &) const = default;
 };
 struct Volume {

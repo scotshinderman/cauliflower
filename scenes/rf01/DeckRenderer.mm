@@ -1,9 +1,17 @@
 #include "Deck.hpp"
 #import "Compute.hpp"
 #include <simd/simd.h>
+#include <cstring>
+#include <stdexcept>
 #include <vector>
 #include <algorithm>
 #include <cmath>
+
+void DeckSettings::tradeWindView() {
+    bomex = true;
+    down = -12; heading = 0; span = 3600;
+    sunAz = -118; sunAlt = 32;
+}
 using F = simd_float4;
 using U = simd_uint4;
 struct Camera {

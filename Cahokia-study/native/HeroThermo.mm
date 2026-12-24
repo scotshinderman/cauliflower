@@ -11,6 +11,8 @@
 #include <iostream>
 #include <numeric>
 #include <tbb/parallel_for.h>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace {
@@ -33,7 +35,7 @@ void save(const fs::path &path, const void *data, size_t bytes) {
     if (!f)
         throw runtime_error("Cannot write " + path.string());
 }
-// Same reference atmosphere as engine.hpp, sampled at 4 m centers and faces.
+// Same reference atmosphere as engine.mm, sampled at 4 m centers and faces.
 Level level(int k) {
     auto exner = [](double z) {
         return pow(1.0178, 287. / 1015) - 9.81 * z / (1015 * 289 * 1.00549);

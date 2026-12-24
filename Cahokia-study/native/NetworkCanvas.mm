@@ -2,6 +2,15 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+
+namespace network::theme {
+NSColor *color(double r, double g, double b) {
+    return [NSColor colorWithSRGBRed:r green:g blue:b alpha:1];
+}
+NSColor *teal() { return color(.32, .86, .77); }
+NSColor *amber() { return color(1, .73, .43); }
+} // namespace network::theme
+
 using namespace network::theme;
 
 // build_network.py owns the links, input order and layout.

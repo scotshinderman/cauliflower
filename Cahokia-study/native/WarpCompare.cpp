@@ -1,8 +1,12 @@
 #include "Warp.hpp"
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 #include <vector>
 namespace fs = std::filesystem;
 using namespace billowy;
@@ -67,16 +71,16 @@ int commandWarp(int argc, char **argv) {
                             14 * n);
             for (size_t i = 0; i < n; i++) {
                 V p = {points[3 * i], points[3 * i + 1], points[3 * i + 2], 0};
-                fractal<Schedule::Original>(
-                    basis, p, layer, 1.82801f, 0, .65f, [&](int j, WarpStep s) {
-                        stats[j].original.add(s.raw - h[j][12 * n + i]);
-                        stats[j].originalAvg.add(s.average - h[j][13 * n + i]);
-                    });
-                fractal<Schedule::FixWOnly>(
-                    basis, p, layer, 1.82801f, 0, .65f,
-                    [&](int j, WarpStep s) { stats[j].wOnly.add(s.average - h[j][13 * n + i]); });
-                fractal(basis, p, layer, 1.82801f, 0, .65f, [&](int j, WarpStep s) {
+                auto run = [&](WarpStep *steps, Schedule mode) {
+                    fractal(basis, p, layer, 1.82801f, 0, .65f, steps, mode);
+                };
+                WarpStep original[warpOctaves], fixed[warpOctaves], matched[warpOctaves];
+                run(original, Schedule::Original);
+                run(fixed, Schedule::FixWOnly);
+                run(matched, Schedule::Matched);
+                for (int j = 0; j < warpOctaves; j++) {
                     auto &m = stats[j];
+                    auto &s = matched[j];
                     auto vec = [&](size_t start) {
                         auto x = h[j].data() + start * n + i * 4;
                         return V{x[0], x[1], x[2], x[3]};
@@ -84,6 +88,9 @@ int commandWarp(int argc, char **argv) {
                     V pos = vec(0), grad = vec(4);
                     float raw = h[j][12 * n + i], avg = h[j][13 * n + i];
                     auto replay = basis(pos);
+                    m.original.add(original[j].raw - raw);
+                    m.originalAvg.add(original[j].average - avg);
+                    m.wOnly.add(fixed[j].average - avg);
                     m.position.add(s.position - pos);
                     m.raw.add(s.raw - raw);
                     m.gradient.add(s.gradient - grad);
@@ -92,7 +99,7 @@ int commandWarp(int argc, char **argv) {
                     m.local.add(replay.value - raw);
                     m.localGrad.add(replay.gradient - grad);
                     m.diff.push_back(std::abs(s.average - avg));
-                });
+                }
             }
             for (int j = 0; j < 8; j++) {
                 stats[j].print(layer, j + 1);

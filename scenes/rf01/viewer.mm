@@ -2,6 +2,14 @@
 #include "RecordingTest.hpp"
 #include "Viewer.hpp"
 #include "Studio.hpp"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <string>
 // Recordings named on the command line. Any may be nil.
 struct Saved {
     NSData *first, *second; // From RF01 solve. The second has 192 cells.

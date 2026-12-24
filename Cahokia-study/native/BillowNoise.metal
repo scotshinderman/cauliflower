@@ -6,7 +6,7 @@ using Params = nodecompute::BillowyParams;
 using Basis = nodecompute::BasisTable;
 using FlowTable = nodecompute::FlowTable;
 
-// Flow.hpp, with packed 3x3 Jacobians (no float3 padding).
+// Flow.cpp, with packed 3x3 Jacobians (no float3 padding).
 inline float3 flowNoise(float3 p, device const FlowTable &table) {
     int3 i = int3(floor(p));
     float3 f = p - float3(i), t = f * f * (3 - 2 * f);
@@ -31,7 +31,7 @@ struct NoiseSample {
     float4 gradient;
 };
 inline float sum4(float4 x) { return x.x + x.y + x.z + x.w; }
-// The reflected 4D simplex stencil and analytic derivative follow XNoise4.hpp.
+// The reflected 4D simplex stencil and analytic derivative follow XNoise4.cpp.
 inline NoiseSample xnoise(float4 p, device const Basis &table) {
     constexpr float stretch = -.1381966011250105f, squish = .30901699437494745f;
     p *= 1.25f;

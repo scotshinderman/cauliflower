@@ -1,7 +1,12 @@
 // Compare positive extinction on the union of both world-space grid bounds.
 // HERO_CLOUD uses a shifted index origin after dense volume conversion.
 #include "Hero.hpp"
+#include <algorithm>
+#include <cmath>
 #include <iomanip>
+#include <stdexcept>
+#include <string>
+#include <vector>
 namespace hero {
 void compare(const fs::path &reference, const fs::path &candidate, const std::string &stage) {
     auto a = basic::fog::read(reference / (stage + ".vdb"));

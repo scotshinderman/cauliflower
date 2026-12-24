@@ -8,7 +8,6 @@ struct RunConfig {
     int width = 192, minutes = 120;
     float dt = 4, cfl = .55f, amplitude = .05f, sensible = 15, latent = 115, top = 70;
     bool inversion = false, bomex = false;
-    double dx() const { return (bomex ? 6400. : 3360.) / width; }
     NSString *directory = nil, *restart = nil;
     int resume = 0, first = 0, interval = 30, checkpoint = 300, fields = Liquid;
     bool disk = false;
@@ -17,17 +16,13 @@ struct RunConfig {
 #else
     bool sparse = false;
 #endif
-    int end() const { return minutes * 60; }
-    bool due(int t, int period) const { return period > 0 && t >= first && (t - first) % period == 0; }
-    bool saveState(int t) const { return checkpoint > 0 && t >= first && (due(t, checkpoint) || t == end()); }
-    int next(int t) const {
-        int target = std::min(end(), t - t % 30 + 30);
-        if (disk)
-            for (int p : {fields ? interval : 0, checkpoint})
-                if (p > 0)
-                    target = std::min(target, t < first ? first : t + p - (t - first) % p);
-        return target;
-    }
+
+    double dx() const; // Metres.
+    int end() const;   // Seconds.
+    // Times that save a field or a checkpoint, and the next one after t.
+    bool due(int t, int period) const;
+    bool saveState(int t) const;
+    int next(int t) const;
 };
 // A callback may publish a plot, a volume, or both. A volume is either
 // compressed NSData (memory mode) or a path to a complete .lwc or .vdb file.

@@ -1,5 +1,20 @@
 #include "Recording.hpp"
 #include "integrate.hpp"
+#include <algorithm>
+#include <atomic>
+
+double RunConfig::dx() const { return (bomex ? 6400. : 3360.) / width; }
+int RunConfig::end() const { return minutes * 60; }
+bool RunConfig::due(int t, int period) const { return period > 0 && t >= first && (t - first) % period == 0; }
+bool RunConfig::saveState(int t) const { return checkpoint > 0 && t >= first && (due(t, checkpoint) || t == end()); }
+int RunConfig::next(int t) const {
+    int target = std::min(end(), t - t % 30 + 30);
+    if (disk)
+        for (int p : {fields ? interval : 0, checkpoint})
+            if (p > 0)
+                target = std::min(target, t < first ? first : t + p - (t - first) % p);
+    return target;
+}
 
 void live(RunConfig c, FrameSink receive, Progress progress, std::atomic<bool> *stop) {
     auto physics = c.bomex ? Physics::tradeWind(c.width) : Physics::rf01(c.width);

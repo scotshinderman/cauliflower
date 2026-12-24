@@ -1,5 +1,7 @@
 #import "engine.hpp"
 #include "LightingSettings.h"
+#include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>

@@ -2,7 +2,6 @@
 
 #import <Metal/Metal.h>
 #include <mutex>
-#include <stdexcept>
 
 namespace cloud::capture {
 
@@ -17,15 +16,7 @@ struct Stage
     // FIXME: bad design.
     std::mutex mutex;
 
-    Stage(id<MTLDevice> device, NSString *name)
-    {
-        queue = [device newCommandQueue];
-        if (!queue)
-            throw std::runtime_error("No Metal compute device");
-        queue.label = name;
-        scope = [[MTLCaptureManager sharedCaptureManager] newCaptureScopeWithCommandQueue:queue];
-        scope.label = name;
-    }
+    Stage(id<MTLDevice> device, NSString *name);
 };
 
 struct Scopes
@@ -36,33 +27,11 @@ struct Scopes
     Stage diffusion;
     Stage tracing;
 
-    static Scopes& instance() {
-        static Scopes s;
-        return s;
-    }
+    static Scopes& instance();
 
 private:
-
-    static id<MTLDevice> requireDevice()
-    {
-        id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-        if (!device)
-            throw std::runtime_error("No Metal device");
-        return device;
-    }
-
-    Scopes() : Scopes(requireDevice()) {}
-
-    // Every member is built from the parameter, never from another member.
-    explicit Scopes(id<MTLDevice> gpu)
-        : device(gpu),
-          generation(gpu, @"Cloud Generation"),
-          preview(gpu, @"Preview Rendering"),
-          diffusion(gpu, @"Diffusion"),
-          tracing(gpu, @"Path Tracing")
-    {
-        [MTLCaptureManager sharedCaptureManager].defaultCaptureScope = preview.scope;
-    }
+    Scopes();
+    explicit Scopes(id<MTLDevice> gpu);
 };
 
 
@@ -73,8 +42,8 @@ class Region {
     id<MTLCaptureScope> scope;
 
   public:
-    explicit Region(Stage &stage) : lock(stage.mutex), scope(stage.scope) { [scope beginScope]; }
-    ~Region() { [scope endScope]; }
+    explicit Region(Stage &stage);
+    ~Region();
 };
 
 } // namespace cloud::capture

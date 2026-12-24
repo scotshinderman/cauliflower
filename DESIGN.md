@@ -6,9 +6,9 @@ All paths below are relative to [scenes/rf01](scenes/rf01). The CLI and live app
 
 The horizontal grid is periodic. Both vertical lids block normal flow. Each cell holds liquid potential temperature relative to 289 K and total water relative to 9 g/kg. Positive faces store reference-density-weighted velocities. A fixed hydrostatic column supplies cell and face densities, pressure and Exner function.
 
-Each adaptive step in `integrate.hpp` stops at the next requested output time if necessary. The timestep limit uses the maximum cellwise sum of absolute velocity components divided by their respective spacings. Default limits are CFL 0.55 and 4 s. Changing the output schedule can change the sequence of accepted timesteps.
+Each adaptive step in `integrate.mm` stops at the next requested output time if necessary. The timestep limit uses the maximum cellwise sum of absolute velocity components divided by their respective spacings. Default limits are CFL 0.55 and 4 s. Changing the output schedule can change the sequence of accepted timesteps.
 
-Each of the three SSPRK stages in `sim.hpp` performs the following operations.
+Each of the three SSPRK stages in `sim.mm` performs the following operations.
 
 1. Diagnose liquid by saturation adjustment. Remove the horizontal mean of buoyancy at each height. Integrate optical depth above and below each cell for radiative heating.
 2. Reconstruct upwind values for three velocities and two scalars with WENO-9. Average adjacent mass fluxes for the staggered momentum control volumes. At the lids extend tangential velocities and scalars constantly and set exterior normal velocity to zero.
@@ -17,7 +17,7 @@ Each of the three SSPRK stages in `sim.hpp` performs the following operations.
 
 ## Metal resources
 
-`engine.hpp` owns the command queue, pipelines, pressure scratch and reference column. `sim.hpp` keeps the initial state intact while two scratch states alternate. The projection takes the destination flux buffer explicitly. One command buffer covers all stages. CPU checks run after completion.
+`engine.mm` owns the command queue, pipelines, pressure scratch and reference column. `sim.mm` keeps the initial state intact while two scratch states alternate. The projection takes the destination flux buffer explicitly. One command buffer covers all stages. CPU checks run after completion.
 
 | Buffer | Layout per cell | Lifetime |
 |---|---|---|

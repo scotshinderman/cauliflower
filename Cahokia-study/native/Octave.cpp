@@ -1,7 +1,12 @@
 #include "BillowyNoise.hpp"
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 
 using namespace billowy;
 struct Stats {

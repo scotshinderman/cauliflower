@@ -5,10 +5,13 @@
 #include "MetalUtils.hpp"
 #include "NodeComputeTypes.hpp"
 #import <Metal/Metal.h>
+#include <algorithm>
+#include <cstdlib>
 #include <mutex>
 #include <openvdb/tools/Dense.h>
 #include <openvdb/tree/LeafManager.h>
 #include <stdexcept>
+#include <string_view>
 
 namespace nodegpu {
 namespace {
@@ -110,6 +113,11 @@ struct Device {
     }
 };
 } // namespace
+
+bool enabled() {
+    auto mode = std::getenv("CAHOKIA_NODES");
+    return mode && std::string_view(mode) == "metal";
+}
 
 void billow(const Grid &source, const Grid &sdf, const Grid *history, Grid &next, Grid &memory,
             int pass, bool detail) {

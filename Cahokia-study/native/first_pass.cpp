@@ -1,9 +1,14 @@
 #include "Billowy.hpp"
 #include "BillowyNoise.hpp"
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
 #include <openvdb/tools/Interpolation.h>
 
 using namespace billowy;

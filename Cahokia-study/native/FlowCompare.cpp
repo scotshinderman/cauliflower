@@ -1,8 +1,13 @@
 #include "BillowyNoise.hpp"
 #include "Flow.hpp"
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 #include <vector>
 namespace fs = std::filesystem;
 using namespace billowy;
@@ -42,7 +47,10 @@ bool compare(const Flow &flow, const fs::path &dir, std::string name) {
         F3 p = ref(0);
         auto original = baseline.legacyAdvect({p.x, p.y, p.z, 0});
         old.add(original.xyz - p - ref(18));
-        flow.displacement(p, 1.82801f, 1, [&](int j, F3 term, F3 total) {
+        FlowStep steps[Flow::octaves];
+        flow.displacement(p, 1.82801f, 1, steps);
+        for (int j = 0; j < Flow::octaves; j++) {
+            auto [term, total] = steps[j];
             auto &row = rows[j];
             row.strength.add(ref(3 * j + 1));
             row.term.add(term - ref(3 * j + 1));
@@ -53,7 +61,7 @@ bool compare(const Flow &flow, const fs::path &dir, std::string name) {
             }
             vectors.write(reinterpret_cast<const char *>(&term), 12);
             vectors.write(reinterpret_cast<const char *>(&total), 12);
-        });
+        }
     }
     vectors.close();
     if (!vectors)

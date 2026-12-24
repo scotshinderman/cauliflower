@@ -14,12 +14,12 @@ A point file has four floating-point columns per line, X, Y, Z and radius in sce
 
 | Node | Input → output | Computation |
 |---|---|---|
-| cloudshapegenerate1 | Settings and sampler → shapeN.points | [Grow](ShapeGeometry.hpp) secondary spheres from distorted guides. Fuse a copy and raise sphere bottoms to the floor. |
+| cloudshapegenerate1 | Settings and sampler → shapeN.points | [Grow](ShapeGeometry.cpp) secondary spheres from distorted guides. Fuse a copy and raise sphere bottoms to the floor. |
 | mountain1 | shapeN.points → mountain.points | [Displace](Mountain.cpp) X and Z with vector noise. Preserve order, height and radius. |
 | vdbfromparticles1 | mountain.points → density.vdb | [Rasterize](Fog.cpp) spheres into a narrow SDF band and convert to fog. |
 | cloudclip5 | density.vdb → clip5.vdb | [Clip](DensityProfile.cpp) the fog at world Y ≤ 0.4. On the preset grid, row 9 is the first retained row. |
 
-The default path uses [ShapeNative.hpp](ShapeNative.hpp) for the editable guides. N is the selected generation count. Mountain uses either the main seed or a separate noise seed. A Mountain-only edit reuses the active shapeN.points. Each stage consumes its predecessor. All files above live in the seed’s corrected-chain/chain directory. The optional reference replay reads cached streams with [ShapeProbe.cpp](ShapeProbe.cpp). The earlier [Basic HIP comparison](Basic.md) uses [Shapes.cpp](Shapes.cpp).
+The default path uses [ShapeMain.cpp](ShapeMain.cpp) for the editable guides. N is the selected generation count. Mountain uses either the main seed or a separate noise seed. A Mountain-only edit reuses the active shapeN.points. Each stage consumes its predecessor. All files above live in the seed’s corrected-chain/chain directory. The optional reference replay reads cached streams with [ShapeProbe.cpp](ShapeProbe.cpp). The earlier [Basic HIP comparison](Basic.md) uses [Shapes.cpp](Shapes.cpp).
 
 ## Seeded default
 
@@ -40,7 +40,7 @@ Each row reads scalar density and writes a new density grid on the same transfor
 | cloudbillowynoise3 | billowy2 → billowy3 | Add finer detail in one pass using warped noise and approximate cellular erosion. |
 | cloudadjustdensityprofile3 | billowy3 → profile3 | Restore the 0.5 interior while retaining the displaced outer fog. |
 
-[Flow.hpp](Flow.hpp) offsets the coarse pass’s sampling coordinates. [Warp.hpp](Warp.hpp) accumulates eight octaves of [4D noise](XNoise4.hpp) and bends the next sample with the gradient. [BillowyNoise.hpp](BillowyNoise.hpp) converts the noise to a scalar offset. The fine pass skips flow. Native generation uses the seed tables above. Only the optional calibrated comparison uses tables exported from Houdini.
+[Flow.cpp](Flow.cpp) offsets the coarse pass’s sampling coordinates. [Warp.cpp](Warp.cpp) accumulates eight octaves of [4D noise](XNoise4.cpp) and bends the next sample with the gradient. [BillowyNoise.cpp](BillowyNoise.cpp) converts the noise to a scalar offset. The fine pass skips flow. Native generation uses the seed tables above. Only the optional calibrated comparison uses tables exported from Houdini.
 
 ## Splitting and rejoining the cloud
 

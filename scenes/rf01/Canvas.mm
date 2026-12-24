@@ -1,5 +1,13 @@
 #include "Commands.hpp"
 #include "Viewer.hpp"
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+int recordedWidth(NSData *data) {
+    return !data.length ? 0 : data.length % sizeof(Frame<96>) == 0 ? 96 : data.length % sizeof(Fine) == 0 ? 192 : 0;
+}
+NSUInteger frameBytes(int width) { return width == 96 ? sizeof(Frame<96>) : sizeof(Fine); }
 static NSColor *rgb(unsigned c) {
     return [NSColor colorWithSRGBRed:(c >> 16) / 255.
                                green:((c >> 8) & 255) / 255.

@@ -1,8 +1,13 @@
 #include "Hero.hpp"
 #include "NodeCompute.hpp"
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <vector>
 #include <openvdb/tools/Dense.h>
 #include <openvdb/tools/MeshToVolume.h>
 #include <openvdb/tools/VolumeToMesh.h>
+#include <tbb/parallel_for.h>
 
 namespace hero {
 using Dense = openvdb::tools::Dense<float>;

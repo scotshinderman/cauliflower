@@ -347,7 +347,7 @@ basis="$study/Mountain/reference/basis.bin"
 "$cli" octave "$basis" "$a" > "$a/metrics.json"
 ```
 
-XNoise4.hpp implements the stretched 4D OpenSimplex lattice. It scales input by 1.25, XORs four axis permutations, and uses four consecutive components of the first gradient channel. For each contributing vertex the weight is max(0, 2 − squared distance) raised to the fourth power. The sum of weighted gradient dot products is divided by 12 and shifted by 0.5. The derivative includes the input scale. The Billowy node subsequently maps raw values to 2v − 0.5 without scaling the derivative.
+XNoise4.cpp implements the stretched 4D OpenSimplex lattice. It scales input by 1.25, XORs four axis permutations, and uses four consecutive components of the first gradient channel. For each contributing vertex the weight is max(0, 2 − squared distance) raised to the fourth power. The sum of weighted gradient dot products is divided by 12 and shifted by 0.5. The derivative includes the input scale. The Billowy node subsequently maps raw values to 2v − 0.5 without scaling the derivative.
 
 The table is a one-time local HDK export shared with Mountain. Changing positions or scales needs no new capture.
 
@@ -366,7 +366,7 @@ a="$study/Billowy/warp"
 
 The fixed test covers the coarse first pass of cloudbillowynoise2. The helper reads the actual VOP function from Houdini in a temporary directory. It bypasses flow, runs a point wrangle for each layer and prefix, and checks that tracing gives the same float32 averages as the unmodified VEX function. With unit stretch the prefix length does not affect the earlier coordinates. Each binary holds arrays of float32 coordinates, gradients, outgoing warps (four components each), raw noise and running average in that order.
 
-Warp.hpp implements the calibrated fractal for both presets. The comparator starts directly at the closest points, before gain, gamma and layer combination. In metrics.csv, old_avg uses the new XNoise4 basis with the earlier coordinate rules. w_only_avg corrects just the fourth coordinate. avg also follows VEX frequency and distortion operation order. replay_raw and replay_gradient sample native XNoise4 at VEX positions without feeding back native errors. All error columns are RMS unless marked absolute. Vector RMS is per component.
+Warp.cpp implements the calibrated fractal for both presets. The comparator starts directly at the closest points, before gain, gamma and layer combination. In metrics.csv, old_avg uses the new XNoise4 basis with the earlier coordinate rules. w_only_avg corrects just the fourth coordinate. avg also follows VEX frequency and distortion operation order. replay_raw and replay_gradient sample native XNoise4 at VEX positions without feeding back native errors. All error columns are RMS unless marked absolute. Vector RMS is per component.
 
 ### Zero-phase flow advection
 

@@ -1,10 +1,13 @@
 #include "Studio.hpp"
 #include "DensityIO.hpp"
+#include "DensityVDB.hpp"
 #include "Deck.hpp"
 #include "Movie.hpp"
 #include <atomic>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <stdexcept>
 
 static NSString *clockText(int t) {
     return [NSString stringWithFormat:@"%02d:%02d:%02d", t / 3600, t / 60 % 60, t % 60];

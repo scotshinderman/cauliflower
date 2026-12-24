@@ -1,5 +1,37 @@
 #include "Hero.hpp"
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <openvdb/tree/LeafManager.h>
+#include <tbb/parallel_for.h>
+
 namespace hero {
+float unit(float x) { return std::clamp(x, 0.f, 1.f); }
+
+void save(Grid::Ptr g, fs::path path) {
+    g->setName("density");
+    g->tree().prune();
+    openvdb::io::File out(path.string());
+    out.write(openvdb::GridPtrVec{g});
+    out.close();
+    std::cout << path.filename() << " " << g->activeVoxelCount() << " voxels\n" << std::flush;
+}
+
+void edit(Grid &grid, const std::function<float(Coord, float)> &fn) {
+    grid.tree().voxelizeActiveTiles();
+    openvdb::tree::LeafManager<Grid::TreeType> leaves(grid.tree());
+    leaves.foreach ([&](auto &leaf, size_t) {
+        for (auto it = leaf.beginValueOn(); it; ++it) {
+            float v = fn(it.getCoord(), *it);
+            it.setValue(v);
+            if (v == 0)
+                it.setValueOff();
+        }
+    });
+}
+
 static float planeNoise(const basic::Mountain &noise, float x, float z, bool base) {
     float offset = base ? 0 : 15, scale = base ? 3 : 5, rough = base ? .55f : .6f;
     F3 p = {x, base ? 0.f : 1.f, z};
@@ -18,6 +50,9 @@ static float planeNoise(const basic::Mountain &noise, float x, float z, bool bas
     v = result / sum;
     return base ? unit(1.5f - 2 * v) : 1 + 3 * std::pow(unit(v), 2.2f);
 }
+
+int Planes::index(int x, int z) const { return (x - xmin) * nz + z - zmin; }
+float Planes::mask(int x, int y, int z) const { return unit(upper[index(x, z)] - y * dx); }
 Planes::Planes(const Grid &grid, const basic::Mountain &noise) {
     auto box = grid.evalActiveVoxelBoundingBox();
     dx = grid.voxelSize()[0];

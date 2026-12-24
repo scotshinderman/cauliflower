@@ -9,11 +9,16 @@
 #include "engine.hpp"
 #include <simd/simd.h>
 #include <unistd.h>
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>

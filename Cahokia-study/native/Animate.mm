@@ -8,14 +8,19 @@
 #include "MetalUtils.hpp"
 #include "Movie.hpp"
 #include "Sparse.hpp"
+#include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <tbb/parallel_for.h>
+#include <stdexcept>
+#include <string>
 #include <tuple>
+#include <vector>
 
 namespace {
 namespace fs = std::filesystem;

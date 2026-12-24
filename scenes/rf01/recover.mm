@@ -2,8 +2,12 @@
 #include "Checkpoint.hpp"
 #include "Commands.hpp"
 #include "DensityVDB.hpp"
+#include <cmath>
 #include <filesystem>
 #include <cstdio>
+#include <fstream>
+#include <stdexcept>
+#include <vector>
 namespace fs = std::filesystem;
 // Recover only the velocity actually present at a checkpoint. Do not infer
 // flow from rendered density or humidity or launch a second simulation.

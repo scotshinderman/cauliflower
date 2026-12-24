@@ -1,7 +1,9 @@
 #include "Commands.hpp"
 #include "Deck.hpp"
 #include "DensityIO.hpp"
+#include <cmath>
 #include <stdexcept>
+#include <string>
 // Reads .lwc, .vdb or .lzfse density. VIEW is in metres.
 int commandRender(int argc, char **argv) {
     @autoreleasepool {

@@ -1,7 +1,9 @@
 #ifdef RF01_PYCLES
 #include "Commands.hpp"
 #import "Compute.hpp"
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <random>
 #include <vector>
 #include "advection_interpolation.h"

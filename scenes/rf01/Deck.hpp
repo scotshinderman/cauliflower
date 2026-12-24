@@ -11,11 +11,7 @@ struct DeckSettings {
     bool compact = false;
     float eyeX = 3200, eyeY = 500, eyeZ = 240;
     // Negative tilt looks up. Perspective span is measured at 3 km range.
-    void tradeWindView() {
-        bomex = true;
-        down = -12; heading = 0; span = 3600;
-        sunAz = -118; sunAlt = 32;
-    }
+    void tradeWindView();
 };
 struct DeckGPU;
 class DeckRenderer {

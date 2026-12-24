@@ -1,7 +1,9 @@
 #ifdef RF01_VDB
 #include "Checkpoint.hpp"
 #include "Commands.hpp"
+#include <atomic>
 #include <cstdio>
+#include <stdexcept>
 // Re-run the original adaptive solver, capturing vel on its existing 30 s
 // diagnostics clock. Hold the initial frame relative to the restored state.
 int commandResample(int argc, char **argv) {

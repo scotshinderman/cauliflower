@@ -9,6 +9,8 @@
 #include <iostream>
 #include <stdexcept>
 #include <cstring>
+#include <string>
+#include <vector>
 namespace fs = std::filesystem;
 // Convert only liquid frames. Keep all source files untouched and require
 // a new destination, so a recording can never be silently replaced.

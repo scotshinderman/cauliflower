@@ -4,6 +4,7 @@
 #include <fstream>
 #include <stdexcept>
 namespace cloud {
+size_t Grid::count() const { return size_t(nx) * ny * nz; }
 static std::vector<unsigned char> encode(const Image &img, float stops, float filmic, bool viewer) {
     const float gain = 2.2f * std::exp2(stops);
     std::vector<unsigned char> bytes;

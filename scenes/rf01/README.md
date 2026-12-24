@@ -155,9 +155,9 @@ Arguments after the paths are image width, paths per pixel, downward angle in de
 
 ## Source map and regression checks
 
-* **viewer.mm** owns playback, controls and handoff between the worker and the UI. **RunPanel.mm** edits a copy of the launch settings. **Canvas.mm** owns drawing, comparison geometry, the guide and offline plot export. **Viewer.hpp** declares the UI interfaces.
-* **main.mm** lists the commands. **physics.hpp** sets the grid and case for the solver and its shaders. The command in **solve.mm** and the live worker in **live.mm** both advance **integrate.hpp**, **sim.hpp** and **engine.hpp**. The pressure and flow kernels are unchanged by the viewer refactor.
-* **snapshot.hpp** defines the two fixed-size recording layouts. **capture.hpp** and **profiles.hpp** reduce the complete 3D state at snapshot boundaries. **organization.py** measures low-LWP area and spatial variance after periodic block averaging.
+* **viewer.mm** owns playback, controls and handoff between the worker and the UI. **RunPanel.mm** edits a copy of the launch settings. **Canvas.mm** owns drawing, comparison geometry, the guide and offline plot export. **Viewer.hpp** declares the UI interfaces. Headers hold types and declarations, and the code is in the source file of the same name.
+* **main.mm** lists the commands. **physics.mm** sets the grid and case for the solver and its shaders. The command in **solve.mm** and the live worker in **live.mm** both advance **integrate.mm**, **sim.mm** and **engine.mm**. The pressure and flow kernels are unchanged by the viewer refactor.
+* **snapshot.hpp** defines the two fixed-size recording layouts. **solve.mm** saves volumes and **profiles.mm** saves horizontal averages at snapshot boundaries. **Recording.mm** saves the live worker's fields and restart files. **organization.py** measures low-LWP area and spatial variance after periodic block averaging.
 * **deck.mm** and **deck.metal** render a single volume. **render-sequence.sh** renders the 40–90 minute loop from an existing volume directory and runs ffmpeg. `filter=1` enables a spatial filter on linear radiance. Still and movie use 4096 and 512 paths per pixel respectively. The app reads the saved PNG sequence.
 
 To include the 3D tab, pass its frames folder as `deck=`.

@@ -31,7 +31,7 @@ class PipelineCache {
     Pipeline build(id<MTLFunction> fn, NSString *name, NSError *error);
 
   public:
-    explicit PipelineCache(id<MTLLibrary> library = nil) : lib(library) {}
+    explicit PipelineCache(id<MTLLibrary> library = nil);
     Pipeline get(NSString *name);
     // For kernels that read density. Sets the sparseDensity constant in Volume.metal.
     Pipeline get(NSString *name, bool sparseDensity);

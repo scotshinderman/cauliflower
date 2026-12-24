@@ -4,6 +4,7 @@
 #include "Commands.hpp"
 #include "DensityIO.hpp"
 #include <algorithm>
+#include <stdexcept>
 #include <vector>
 #include <map>
 #include <set>

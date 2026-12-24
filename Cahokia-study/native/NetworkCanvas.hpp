@@ -2,11 +2,9 @@
 #import <Cocoa/Cocoa.h>
 
 namespace network::theme {
-inline NSColor *color(double r, double g, double b) {
-    return [NSColor colorWithSRGBRed:r green:g blue:b alpha:1];
-}
-inline NSColor *teal() { return color(.32, .86, .77); }
-inline NSColor *amber() { return color(1, .73, .43); }
+NSColor *color(double r, double g, double b);
+NSColor *teal();
+NSColor *amber();
 } // namespace network::theme
 
 @interface NetworkCanvas : NSView

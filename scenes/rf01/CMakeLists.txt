@@ -1,7 +1,10 @@
 add_executable(RF01 MACOSX_BUNDLE
-    main.mm Commands.hpp
+    main.mm Commands.cpp
     # Solver
-    live.mm solve.mm bomex.mm
+    "${PROJECT_SOURCE_DIR}/src/Compute.mm" physics.mm engine.mm sim.mm integrate.mm
+    snapshot.cpp profiles.mm solve.mm bomex.mm
+    # Recording
+    live.mm Checkpoint.mm Recording.mm RecordingTest.mm DensityIO.mm Movie.mm
     # Window
     viewer.mm Canvas.mm RunPanel.mm Studio.mm DeckRenderer.mm
     # Other commands

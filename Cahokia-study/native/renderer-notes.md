@@ -172,7 +172,7 @@ patches above row background by 0.02. Patch RMSE rose from 0.00923 to
 
 Run Cahokia with GPU Frame Capture enabled for Metal. Open the Metal capture
 popover, choose a scope and arm the capture before triggering the operation.
-Idle windows submit no frames. [MetalCapture.hpp](MetalCapture.hpp) registers
+Idle windows submit no frames. [MetalCapture.mm](MetalCapture.mm) registers
 four persistent queue scopes at startup.
 
 | Scope | Trigger and extent |

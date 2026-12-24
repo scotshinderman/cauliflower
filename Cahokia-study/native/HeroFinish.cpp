@@ -1,6 +1,11 @@
 #include "Hero.hpp"
+#include <algorithm>
+#include <cmath>
+#include <vector>
 #include <openvdb/tools/Composite.h>
 #include <openvdb/tools/Dense.h>
+#include <tbb/parallel_for.h>
+
 namespace hero {
 using Dense = openvdb::tools::Dense<float>;
 // Four rounds of separable one-unit averaging. Each 0.05-unit line has

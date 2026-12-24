@@ -1,11 +1,18 @@
 // Diagnostic only. capture_shape.py supplies primitive samples on stdin.
 #include "ShapeGeometry.hpp"
+#include <cmath>
+#include <iomanip>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
 namespace shape {
 // Sampler for shape_replay.py. Requests contain a stage name and count,
 // plus XYZ for spatial queries. Replies supply scalar or vector samples
 // and ordered scatter streams. generate() writes the same XYZR format as shape-generate.
-struct Probe {
-    bool emit(const Stream &a, size_t) const { return a.gate < .2f; }
+struct Probe : Sampler {
+    bool emit(const Stream &a, size_t) override { return a.gate < .2f; }
     float number() {
         float f;
         if (!(std::cin >> f) || !std::isfinite(f))
@@ -19,7 +26,7 @@ struct Probe {
             std::cout << q.p.x << " " << q.p.y << " " << q.p.z << "\n";
         std::cout.flush();
     }
-    std::vector<Stream> samples(int k, size_t count) {
+    std::vector<Stream> samples(int k, size_t count) override {
         std::cout << "stream" << k << " " << count << std::endl;
         std::vector<Stream> result(count);
         std::vector<bool> used(count);
@@ -34,17 +41,17 @@ struct Probe {
         return result;
     }
 
-    void distort(Cloud &a) {
+    void distort(Cloud &a) override {
         query("perlin", a);
         for (auto &q : a)
             q.p = q.p + triple();
     }
-    void primary(Cloud &a) {
+    void primary(Cloud &a) override {
         query("scloud", a);
         for (auto &q : a)
             q.r = .1f * number();
     }
-    void secondary(int k, Cloud &a) {
+    void secondary(int k, Cloud &a) override {
         query("simplex" + std::to_string(k + 1), a);
         for (auto &q : a)
             q.r *= .75f + .5f * number();
@@ -59,7 +66,7 @@ int commandShapeProbe(int argc, char **argv) {
         shape::Settings cfg;
         cfg.lift = std::stof(argv[2]);
         std::cout << std::setprecision(9);
-        shape::generate(cfg, probe, shape::Files{argv[1]});
+        shape::generate(cfg, probe, argv[1]);
     } catch (const std::exception &e) {
         std::cerr << e.what() << "\n";
         return 1;

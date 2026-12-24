@@ -5,6 +5,7 @@
 #include "MetalUtils.hpp"
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#include <algorithm>
 #include <cmath>
 #include <chrono>
 #include <iostream>
@@ -13,6 +14,8 @@
 #include <cstdlib>
 #include <simd/simd.h>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace cloud {
 using namespace lighting;

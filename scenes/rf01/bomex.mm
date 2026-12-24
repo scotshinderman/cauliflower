@@ -3,7 +3,14 @@
 #include "Recording.hpp"
 #include "integrate.hpp"
 #include "profiles.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <stdexcept>
+#include <string>
 namespace fs = std::filesystem;
 int commandBomex(int argc,char **argv) {
     Arguments args(argc,argv,{"calm","checkpoint"});

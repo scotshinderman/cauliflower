@@ -4,9 +4,11 @@ add_executable(Cahokia MACOSX_BUNDLE AppMain.mm Billowy.json
     # Volumes and geometry
     Image.cpp Shapes.cpp Mountain.cpp Fog.cpp HeroVolume.cpp
     Shade.cpp Compare.cpp Billowy.cpp DensityProfile.cpp Hero.cpp
-    HeroTransport.cpp HeroFinish.cpp SeedNoise.cpp
+    HeroTransport.cpp HeroFinish.cpp SeedNoise.cpp ShapeGeometry.cpp
+    # Noise
+    Simplex.cpp XNoise4.cpp Flow.cpp Warp.cpp BillowyNoise.cpp
     # Metal
-    MetalCapture.hpp MetalUtils.mm Renderer.mm NodeCompute.mm Sparse.mm
+    MetalCapture.mm MetalUtils.mm Renderer.mm NodeCompute.mm Sparse.mm
     # Windows
     Bitmap.mm Viewer.mm BasicWindow.mm HeroWindow.mm Network.mm
     NetworkCanvas.mm NetworkTest.mm SeedRun.mm SeedSettings.mm MovieRun.mm
@@ -15,8 +17,10 @@ add_executable(Cahokia MACOSX_BUNDLE AppMain.mm Billowy.json
     MountainMain.cpp BillowyMain.cpp BillowyPreview.mm sites.cpp first_pass.cpp Octave.cpp
     WarpCompare.cpp FlowCompare.cpp FirstDifference.cpp HeroMeasure.cpp HeroTrace.mm
     HeroThermo.mm HeroMinute.mm Shoulder.mm Animate.mm Tower.mm Fit.cpp)
-# Tower and HeroMinute run RF01's atmospheric solver.
+# Tower and HeroMinute run RF01's atmospheric solver. Animate uses its movie writer.
 set(solver "${PROJECT_SOURCE_DIR}/scenes/rf01")
+target_sources(Cahokia PRIVATE "${PROJECT_SOURCE_DIR}/src/Compute.mm"
+    "${solver}/physics.mm" "${solver}/engine.mm" "${solver}/Movie.mm")
 target_include_directories(Cahokia PRIVATE "${PROJECT_SOURCE_DIR}/src" "${solver}")
 target_link_libraries(Cahokia PRIVATE OpenVDB::openvdb
     "-framework Cocoa" "-framework Metal" "-framework QuartzCore" "-framework AVFoundation"

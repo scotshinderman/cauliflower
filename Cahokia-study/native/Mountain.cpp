@@ -149,6 +149,8 @@ float Mountain::remap(float v) const {
     return lerp(a[0], b[0], (q - a[1]) / (b[1] - a[1]));
 }
 
+float Mountain::scalar(Vector p) const { return sample(p)[0]; }
+
 // World position and Terrain controls -> three normalized noise channels.
 // Each channel accumulates its own octave weights before optional CDF remapping.
 Mountain::Vector Mountain::noise(Vector xyz, const Terrain &s) const {

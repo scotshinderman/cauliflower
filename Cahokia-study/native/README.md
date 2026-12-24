@@ -30,10 +30,10 @@ The first launch can generate seed 42 from scratch. Select a node to inspect its
 | Stage | How it shapes the cloud | Source |
 |---|---|---|
 | Noise tables | Generate deterministic gradient, permutation and flow tables. | [SeedNoise.cpp](SeedNoise.cpp) |
-| Cloud Shape Generate | Scatter sphere guides across generations, merge close points and enforce the floor. Each row stores X, Y, Z and radius. | [ShapeGeometry.hpp](ShapeGeometry.hpp) |
+| Cloud Shape Generate | Scatter sphere guides across generations, merge close points and enforce the floor. Each row stores X, Y, Z and radius. | [ShapeGeometry.cpp](ShapeGeometry.cpp) |
 | Mountain and VDB from Particles | Offset X and Z, preserve height and radius, then rasterize spheres through a signed distance field into fog. | [Mountain.cpp](Mountain.cpp), [Fog.cpp](Fog.cpp) |
 | Cloud Clip 5 and first density profile | Cut the base, rebuild the surface and redistribute density from core to rim. | [DensityProfile.cpp](DensityProfile.cpp) |
-| Billowy Noise 2 and 3 | Four passes displace the evolving surface using flow and warped noise. A finer pass adds small billows and erosion. | [Billowy.cpp](Billowy.cpp), [Warp.hpp](Warp.hpp) |
+| Billowy Noise 2 and 3 | Four passes displace the evolving surface using flow and warped noise. A finer pass adds small billows and erosion. | [Billowy.cpp](Billowy.cpp), [Warp.cpp](Warp.cpp) |
 | Second profile and clips | Restore interior density and split the wispy lower band from the body. | [Hero.cpp](Hero.cpp) |
 | Wisps and composite | Backtrace the lower band, rejoin by maximum density, then sharpen using a blurred copy. | [HeroTransport.cpp](HeroTransport.cpp), [HeroFinish.cpp](HeroFinish.cpp) |
 
