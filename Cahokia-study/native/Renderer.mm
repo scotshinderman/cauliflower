@@ -459,23 +459,38 @@ Image Renderer::walk(View view, unsigned samples,
             capture::Region region(stage);
             // Flight bounds are part of the first batch only.
             if (j == 0) {
-                Texture boundsInput = tex;
-                if (r.pages) {
-                    boundsInput =
-                        r.texture(@"Peak density per brick", bricks(nx), bricks(ny), bricks(nz));
-                    dispatch(stage.queue, kernels.get(@"blockPeaks"), @"Reduce brick peaks",
-                             extent(major), MTLSizeMake(4, 4, 4), [&](auto enc) {
-                                 [enc setTexture:tex atIndex:0];
-                                 [enc setTexture:boundsInput atIndex:1];
-                                 [enc setBuffer:r.pages offset:0 atIndex:7];
-                             });
+                auto grid = [&](NSString *label) {
+                    return r.texture(label, bricks(nx), bricks(ny), bricks(nz));
+                };
+                auto run = [&](Pipeline pipe, NSString *label, auto bind) {
+                    dispatch(stage.queue, pipe, label, extent(major), MTLSizeMake(4, 4, 4), bind);
+                };
+                auto peaks = grid(@"Peak density per brick");
+                run(kernels.get(sparse ? @"sparseBrickPeaks" : @"brickPeaks"),
+                    @"Reduce brick peaks", [&](auto enc) {
+                        [enc setTexture:tex atIndex:0];
+                        [enc setTexture:peaks atIndex:1];
+                        if (sparse)
+                            [enc setBuffer:r.pages offset:0 atIndex:7];
+                    });
+                Texture away = peaks;
+                for (unsigned axis = 0; axis < 3; ++axis) {
+                    auto next = grid(@"Bricks to the nearest density");
+                    run(kernels.get(@"brickDistance"), @"Measure clear air", [&](auto enc) {
+                        [enc setTexture:away atIndex:0];
+                        [enc setTexture:next atIndex:1];
+                        [enc setBytes:&axis length:sizeof(axis) atIndex:0];
+                    });
+                    away = next;
                 }
-
-                dispatch(stage.queue, build, @"Build flight bounds", extent(major),
-                         MTLSizeMake(4, 4, 4), [&](auto enc) {
-                             [enc setTexture:boundsInput atIndex:0];
-                             [enc setTexture:major atIndex:1];
-                         });
+                run(build, @"Build flight bounds", [&](auto enc) {
+                    [enc setTexture:tex atIndex:0];
+                    [enc setTexture:peaks atIndex:1];
+                    [enc setTexture:away atIndex:2];
+                    [enc setTexture:major atIndex:3];
+                    if (sparse)
+                        [enc setBuffer:r.pages offset:0 atIndex:7];
+                });
             }
             NSString *batchName =
                 [NSString stringWithFormat:@"Samples %u–%u", c.first + 1, c.first + c.count / N];
@@ -490,7 +505,9 @@ Image Renderer::walk(View view, unsigned samples,
             while (live) {
                 if (view.cancelled && view.cancelled())
                     return {};
-                c.iterations = live > 10000 ? 256 : live > 512 ? 1024 : 8192;
+                // The GPU steps 32 paths together, so finished ones idle until the
+                // rest stop. Compact often while there are many.
+                c.iterations = live > 10000 ? 64 : live > 512 ? 256 : 8192;
                 *(unsigned *)count.contents = 0;
                 NSString *label =
                     [NSString stringWithFormat:@"%@ · advance %u paths", batchName, live];

@@ -69,8 +69,9 @@ orbit, pan, zoom, slice and path tracing. Launch it with the saved seed 999 pres
 
 The viewer reuses saved points from the native cache or stores new inputs under
 `Billowy/sparse/<run>`. Both preview and path tracing bind the selected stage's
-same Metal atlas. The tracer reduces block maxima on the GPU and expands those
-bounds by two blocks for eight-voxel flights and trilinear support. To run the
+same Metal atlas. The tracer bounds the density in each block, plus one voxel for
+trilinear support, on the GPU. Flights stop at block faces. In clear air they
+skip most of the way to the nearest occupied block. To run the
 graph smoke test, set `CAHOKIA_NETWORK_TEST` to a fresh output folder and
 `CAHOKIA_NATIVE_TEST=1 CAHOKIA_SPARSE_TEST=1` and run the executable without arguments.
 It also cancels one animation and saves a short one as `movie.mp4`. CTest runs the same check as `cahokia_graph_ui`. It needs a logged-in session but no reference files.

@@ -78,57 +78,101 @@ float3 guidedScatter(PreviewDensity density, constant TraceConfig &c, float3 sun
     w.weight *= physical / mix(physical, guide, share);
     return wi;
 }
-// Each 8^3 brick includes the neighboring bricks and one sample of
-// interpolation support. Its bound holds for a flight of up to 8 voxels.
+// Flight bounds, built in three steps for each 8^3 brick. A positive bound is the
+// peak density in the brick and one sample around it, for interpolation. Such
+// flights stop at the brick's faces. A negative bound is the clear distance in
+// voxels along any axis, from anywhere in the brick.
 #ifdef CAHOKIA_SPARSE
 #include "Diffusion.metal"
+#define CAHOKIA_BRICK_PEAKS sparseBrickPeaks
 #define CAHOKIA_BRICK_MAX sparseBrickMax
 #define CAHOKIA_START_WALK sparseStartWalk
 #define CAHOKIA_ADVANCE_WALK sparseAdvanceWalk
-// The camera crop starts on block boundaries. Reduce the 512 true samples
-// per brick, then cover the dense tracer's [-9,+16] support conservatively.
-kernel void blockPeaks(texture3d<float, access::read> atlas [[texture(0)]],
-                       texture3d<float, access::write> peaks [[texture(1)]],
-                       device const int *pages [[buffer(7)]], uint3 b [[thread_position_in_grid]]) {
-    int id = pages[pageIndex(int3(b) + cropPage)] - 1;
-    float m = 0;
-    if (id >= 0) {
-        uint3 base = atlasBase(id);
-        for (uint j = 0; j < CAHOKIA_LEAF_VOXEL_COUNT; ++j)
-            m = max(
-                m, atlas.read(base + uint3(j / (brick * brick), (j / brick) % brick, j % brick)).x);
-    }
-    peaks.write(float4(m), b);
-}
-kernel void CAHOKIA_BRICK_MAX(texture3d<float, access::read> peaks [[texture(0)]],
-                              texture3d<float, access::write> major [[texture(1)]],
-                              uint3 b [[thread_position_in_grid]]) {
-    int3 lo = max(int3(b) - 2, 0),
-         hi = min(int3(b) + 3, int3(peaks.get_width(), peaks.get_height(), peaks.get_depth()));
+#else
+#define CAHOKIA_BRICK_PEAKS brickPeaks
+#define CAHOKIA_BRICK_MAX brickMax
+#define CAHOKIA_START_WALK startWalk
+#define CAHOKIA_ADVANCE_WALK advanceWalk
+#endif
+// Longest search for density, in bricks.
+constant constexpr int farthest = 32;
+
+float peakDensity(texture3d<float, access::read> density, int3 lo, int3 hi) {
     float m = 0;
     for (int z = lo.z; z < hi.z; ++z)
         for (int y = lo.y; y < hi.y; ++y)
             for (int x = lo.x; x < hi.x; ++x)
-                m = max(m, peaks.read(uint3(x, y, z)).x);
-    major.write(float4(m), b);
-}
-#else
-#define CAHOKIA_BRICK_MAX brickMax
-#define CAHOKIA_START_WALK startWalk
-#define CAHOKIA_ADVANCE_WALK advanceWalk
-kernel void CAHOKIA_BRICK_MAX(texture3d<float, access::read> density [[texture(0)]],
-                              texture3d<float, access::write> major [[texture(1)]],
-                              uint3 b [[thread_position_in_grid]]) {
-    int3 n = int3(density.get_width(), density.get_height(), density.get_depth());
-    float m = 0;
-    int3 lo = max(int3(b) * brick - (brick + 1), 0), hi = min(int3(b) * brick + (2 * brick + 1), n);
-    for (int z = lo.z; z < hi.z; z++)
-        for (int y = lo.y; y < hi.y; y++)
-            for (int x = lo.x; x < hi.x; x++)
                 m = max(m, density.read(uint3(x, y, z)).x);
+    return m;
+}
+int3 extent(texture3d<float, access::read> t) {
+    return int3(t.get_width(), t.get_height(), t.get_depth());
+}
+kernel void CAHOKIA_BRICK_PEAKS(texture3d<float, access::read> density [[texture(0)]],
+                                texture3d<float, access::write> peaks [[texture(1)]],
+#ifdef CAHOKIA_SPARSE
+                                device const int *pages [[buffer(7)]],
+#endif
+                                uint3 b [[thread_position_in_grid]]) {
+#ifdef CAHOKIA_SPARSE
+    // The camera crop starts on block boundaries. Missing blocks are empty.
+    int id = pages[pageIndex(int3(b) + cropPage)] - 1;
+    int3 lo = id < 0 ? int3(0) : int3(atlasBase(id)), hi = id < 0 ? lo : lo + brick;
+#else
+    int3 lo = int3(b) * brick, hi = min(lo + brick, extent(density));
+#endif
+    peaks.write(float4(peakDensity(density, lo, hi)), b);
+}
+// Bricks to the nearest density, counting diagonal neighbors as one. Run once
+// per axis. The first pass reads peaks and the others the previous distances.
+kernel void brickDistance(texture3d<float, access::read> src [[texture(0)]],
+                          texture3d<float, access::write> dst [[texture(1)]],
+                          constant uint &axis [[buffer(0)]], uint3 b [[thread_position_in_grid]]) {
+    int size = extent(src)[axis], best = farthest;
+    for (int s = 0; s < best; ++s)
+        for (int side = -1; side <= 1; side += 2) {
+            int3 q = int3(b);
+            q[axis] += side * s;
+            if (q[axis] < 0 || q[axis] >= size)
+                continue;
+            float v = src.read(uint3(q)).x;
+            int across = axis == 0 ? (v > 0 ? 0 : farthest) : int(v);
+            best = min(best, max(s, across));
+        }
+    dst.write(float4(best), b);
+}
+kernel void CAHOKIA_BRICK_MAX(texture3d<float, access::read> density [[texture(0)]],
+                              texture3d<float, access::read> peaks [[texture(1)]],
+                              texture3d<float, access::read> bricksAway [[texture(2)]],
+                              texture3d<float, access::write> major [[texture(3)]],
+#ifdef CAHOKIA_SPARSE
+                              device const int *pages [[buffer(7)]],
+#endif
+                              uint3 b [[thread_position_in_grid]]) {
+    // Interpolation spreads density by up to one voxel.
+    float away = bricksAway.read(b).x;
+    if (away > 1) {
+        major.write(float4(1 - brick * (away - 1)), b);
+        return;
+    }
+    float m = peaks.read(b).x;
+    for (int j = 0; j < 27; ++j) {
+        int3 h = int3(j / 9, (j / 3) % 3, j % 3) - 1, q = int3(b) + h;
+        if (any(q < 0) || any(q >= extent(peaks)) || peaks.read(uint3(q)).x <= m)
+            continue;
+#ifdef CAHOKIA_SPARSE
+        // Only occupied blocks have a peak, so this one has a page.
+        int3 base = int3(atlasBase(pages[pageIndex(q + cropPage)] - 1)), end = base + brick;
+#else
+        int3 base = q * brick, end = min(base + brick, extent(density));
+#endif
+        // The layer, edge or corner that touches this brick.
+        int3 lo = select(base, base + brick - 1, h < 0);
+        int3 hi = select(end, base + 1, h > 0);
+        m = max(m, peakDensity(density, lo, hi));
+    }
     major.write(float4(m), b);
 }
-#endif
 kernel void CAHOKIA_START_WALK(device Walk *paths [[buffer(0)]],
                                constant TraceConfig &c [[buffer(1)]],
                                uint i [[thread_position_in_grid]]) {
@@ -207,6 +251,7 @@ kernel void CAHOKIA_ADVANCE_WALK(
 #endif
     Walk w = input[i];
     float3 n = c.span.xyz;
+    int3 bricks = extent(major);
     float3 sun = c.viewer ? normalize(c.sunDirection.xyz) : studioSun();
     float3 sky = float3(.03, .07, .23), E = float3(2.6, 2.5, 2.3);
     if (c.viewer) {
@@ -253,11 +298,23 @@ kernel void CAHOKIA_ADVANCE_WALK(
             records[slot] = GuideSample{1u + spatialBin(p, d, n), w.sun * E.x};
             w.shadowHits = 0;
         }
-        float bound = major.read(uint3(p) / brick).x;
-        float step = bound > 0 ? -log(uniform01(w.rng)) / (c.span.w * bound) : float(brick + 1);
-        p += min(step, float(brick)) * d;
+        // On a face, pick the brick ahead. Looking 1e-3 voxels ahead on each axis
+        // also absorbs rounding, so every flight leaves its brick.
+        int3 b = int3(floor((p + 1e-3f * sign(d)) / brick));
+        float bound = any(b < 0) || any(b >= bricks) ? 0 : major.read(uint3(b)).x;
+        float reach;
+        if (bound < 0) {
+            float3 a = abs(d);
+            reach = -bound / max(a.x, max(a.y, a.z));
+        } else {
+            float3 face = (float3(b) + float3(d > 0)) * brick;
+            float3 t = select(float3(1e9f), (face - p) / d, d != 0);
+            reach = min(t.x, min(t.y, t.z));
+        }
+        float step = bound > 0 ? -log(uniform01(w.rng)) / (c.span.w * bound) : 1e9f;
+        p += min(step, reach) * d;
         bool accept = false;
-        if (step < brick && !outside(p, n)) {
+        if (step < reach && !outside(p, n)) {
             float rho = density.sample(linearVolume, p / n).x;
             if (shadow && (c.sampling & ratioShadow) &&
                 (!(c.sampling & shortShadow) || w.shadowHits < 2)) {
