@@ -4,7 +4,6 @@
 namespace cloud {
 // Immutable GPU snapshot shared by the two graph panes on their serial queue.
 struct SparseBinding {
-    id<MTLLibrary> library;
     id<MTLBuffer> pages;
     id<MTLTexture> atlas;
     unsigned blocks;
@@ -13,7 +12,7 @@ struct SparseGraph;
 struct SparseCache {
     std::shared_ptr<SparseGraph> current;
 };
-// One frame of density from the simulator. See Detail::write in tower.mm.
+// One frame of density from the simulator. See Detail::write in Tower.mm.
 SparseBinding readBlocks(const std::string &path);
 SparseBinding graphVolume(SparseCache&, const std::string&, GridInfo&, const std::function<bool()>&);
 }

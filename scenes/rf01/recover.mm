@@ -1,14 +1,16 @@
+#ifdef RF01_VDB
 #include "Checkpoint.hpp"
+#include "Commands.hpp"
 #include "DensityVDB.hpp"
 #include <filesystem>
 #include <cstdio>
 namespace fs = std::filesystem;
 // Recover only the velocity actually present at a checkpoint. Do not infer
 // flow from rendered density or humidity or launch a second simulation.
-int main(int argc, char **argv) {
+int commandFaces(int argc, char **argv) {
     @autoreleasepool {
         if (argc < 4) {
-            fprintf(stderr, "rf01_faces NEW_DIRECTORY START.rf01 END.rf01 [...]\n");
+            fprintf(stderr, "RF01 faces NEW_DIRECTORY START.rf01 END.rf01 [...]\n");
             return 2;
         }
         try {
@@ -51,4 +53,6 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
+    return 0;
 }
+#endif

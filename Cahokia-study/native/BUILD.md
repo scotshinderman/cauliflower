@@ -10,7 +10,7 @@ Start at the repository root. The native app and command-line tools require macO
 cd ~/dev/cauliflower
 b=/var/tmp/cahokia-xcode
 cmake -S . -B "$b" -G Xcode -DCAHOKIA=ON
-cmake --build "$b" --config Release --target cahokia_native -j4
+cmake --build "$b" --config Release -j4
 ctest --test-dir "$b" -C Release -R '^cahokia_core_checks$' --output-on-failure
 bin="$b/Cahokia-study/native/Release"
 src="$PWD/Cahokia-study/native"
@@ -18,7 +18,7 @@ study="$HOME/Downloads/Cahokia-study"
 open -n "$bin/Cahokia.app"
 ```
 
-The `cahokia_native` target builds one `cahokia` static library and the Cahokia app. The app executable also provides every command-line operation; run `Cahokia.app/Contents/MacOS/Cahokia help` to list commands. The viewer and CLI link the same library, and the viewer launches its own executable for generation tasks. With Unix Makefiles use a separate build tree and omit `/Release` from `bin`.
+CMake builds one target, `Cahokia`. The app executable also provides every command-line operation. Run `Cahokia.app/Contents/MacOS/Cahokia help` to list them. The viewer launches its own executable for generation tasks. With Unix Makefiles use a separate build tree and omit `/Release` from `bin`.
 
 ### Generate an exact native input
 
@@ -37,7 +37,6 @@ For a default cloud use `python3 -B "$src/seeded_chain.py" --native 43 --bin-dir
 
 ### Sparse Metal preview
 
-Build the top-level `cahokia_native` target for the shared library and app CLI.
 Use a fresh study directory for each comparison. These commands recreate the edited seed 999 shot.
 
 ```sh
@@ -392,7 +391,7 @@ To reopen a specific cached variant in the app, append `--saved-run` followed by
 
 ## Phase 3 — zero-time atmospheric conversion
 
-The `hero-thermo` command uses the generated RF01 shader source. It only dispatches `thermo`. The 384² × 300 configuration here does not exercise the RF01 pressure solver or advance a timestep. The output is a scalar initialization, not a restart checkpoint.
+The `hero-thermo` command uses the RF01 shaders. It only dispatches `thermo`. The 384² × 300 configuration here does not exercise the RF01 pressure solver or advance a timestep. The output is a scalar initialization, not a restart checkpoint.
 
 ```sh
 cd ~/dev/cauliflower
@@ -438,6 +437,6 @@ The report requires ffmpeg with libx264. A second argument to the `hero-minute` 
 
 The 384 × 384 × 300 solver uses 4 m cells, WENO-9 momentum and scalar fluxes, three-stage SSPRK and a mass-flux projection at each stage. Time steps target a maximum advective Courant number of 0.5 and end at 3 s frame boundaries. Saturation adjustment diagnoses liquid and buoyancy throughout. No surface forcing, radiation, wind or imposed velocity is applied. Natural entrainment comes from the resolved flow and numerical mixing. Enhanced entrainment adds conservative face diffusion of total water and liquid-water potential temperature. The diffusivity ramps up to 0.5 m²/s as the wetter cell reaches 0.01 g/kg liquid and fades to zero as the drier cell goes from 0.01 to 0.1 g/kg. This is an artificial mixing experiment.
 
-`Minute.metal` and its RF01 dependencies compile into the app's `minute.metallib`; the solver creates normal Metal compute pipeline states and orders dependent buffer/texture dispatches with encoder memory barriers.
+`Minute.metal` and its RF01 dependencies compile into the app's `default.metallib`. The solver creates normal Metal compute pipeline states and orders dependent buffer/texture dispatches with encoder memory barriers.
 
 Each case stores 21 linear RGBA float32 studio previews (320 × 592) and a fixed vertical section (300 × 384, increasing height first dimension) with upper-face u and w in m/s, liquid in g/m³ and buoyancy in m/s². The previews sample the 4 m grid directly and share a fixed +1 stop display adjustment. The report highlights dilute liquid in teal. Its rim statistics sample the highest cell above 0.05 g/m³ in each section column reaching index 120 or higher. Section velocities describe local flow. They cannot establish a 3D parcel trajectory.

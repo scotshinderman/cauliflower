@@ -9,6 +9,12 @@ void check(bool ok, NSError *error, const char *message) {
         throw std::runtime_error(error ? error.localizedDescription.UTF8String : message);
 }
 
+id<MTLLibrary> defaultLibrary(id<MTLDevice> device) {
+    id<MTLLibrary> library = [device newDefaultLibrary];
+    check(library != nil, nil, "The app has no default.metallib");
+    return library;
+}
+
 void submit(id<MTLCommandBuffer> cmd, id<MTLComputeCommandEncoder> enc) {
     [enc endEncoding];
     [cmd commit];

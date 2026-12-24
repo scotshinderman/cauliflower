@@ -9,7 +9,7 @@ constant constexpr float cloudG = .877f;
 constexpr sampler linearVolume(coord::normalized, address::clamp_to_edge, filter::linear);
 
 // Ray-box entry and exit in world units, relative to the lower grid corner.
-float2 interval(float3 o, float3 d, float3 span) {
+inline float2 interval(float3 o, float3 d, float3 span) {
     float2 t = float2(0, INFINITY);
     for (uint a = 0; a < 3; ++a) {
         if (abs(d[a]) < 1e-8f) {
@@ -22,11 +22,11 @@ float2 interval(float3 o, float3 d, float3 span) {
     }
     return t;
 }
-float phase(float mu, float g) {
+inline float phase(float mu, float g) {
     return (1 - g * g) / (4 * M_PI_F * pow(1 + g * g - 2 * g * mu, 1.5f));
 }
 
-float4 sampleDensity(texture3d<float> density, device const int *pages, float3 uv) {
+inline float4 sampleDensity(texture3d<float> density, device const int *pages, float3 uv) {
     if (sparseDensity) {
         int3 cropPage = int3(lighting::startX + lighting::biasX, lighting::startY + lighting::biasY,
                              lighting::startZ + lighting::biasZ) /
@@ -52,7 +52,7 @@ float4 sampleDensity(texture3d<float> density, device const int *pages, float3 u
 }
 
 // Optical depth uses the same 1.62 extinction scale as the primary ray.
-float sunDepth(texture3d<float> density, device const int *pages, float3 p, float3 span,
+inline float sunDepth(texture3d<float> density, device const int *pages, float3 p, float3 span,
                float3 sun, float step) {
     float end = interval(p, sun, span).y, tau = 0;
     for (float l = 0; l < end && tau < 440; l += step) {
@@ -63,7 +63,7 @@ float sunDepth(texture3d<float> density, device const int *pages, float3 p, floa
     return tau;
 }
 
-float4 march(texture3d<float> density, device const int *pages, float3 o, float3 d, float3 sun,
+inline float4 march(texture3d<float> density, device const int *pages, float3 o, float3 d, float3 sun,
              constant Settings &s, float screenY, bool orbit) {
     bool studio = s.corner.w == 4;
     float3 span = s.span.xyz;
@@ -116,8 +116,8 @@ float4 march(texture3d<float> density, device const int *pages, float3 o, float3
     return float4(mix(L + T * sky, sky, air), 1 - T);
 }
 
-float3 studioSun() { return normalize(float3(-.2717, .7660, .5826)); }
-void studioRay(float2 xy, float3 span, thread float3 &o, thread float3 &d) {
+inline float3 studioSun() { return normalize(float3(-.2717, .7660, .5826)); }
+inline void studioRay(float2 xy, float3 span, thread float3 &o, thread float3 &d) {
     // Fixed perspective camera from the WDAS cloud scene, in its coordinates.
     float3 eye = float3(648.064, -82.473, -63.856);
     float3 f = normalize(float3(6.021, 100.043, -43.679) - eye);
@@ -131,6 +131,7 @@ void studioRay(float2 xy, float3 span, thread float3 &o, thread float3 &d) {
     d = float3(-d.z, d.y, d.x);
 }
 
+#ifndef CAHOKIA_SPARSE // Sparse.metal repeats this file. Define these kernels once.
 kernel void render(texture3d<float> density [[texture(0)]], device const int *pages [[buffer(4)]],
                    device float4 *pixels [[buffer(0)]],
                    constant Settings &s [[buffer(1)]], constant uint2 &size [[buffer(2)]],
@@ -176,5 +177,6 @@ kernel void orbitRender(texture3d<float> density [[texture(0)]],
     pixels[id.x + size.x * id.y] =
         march(density, pages, o, -s.eye.xyz, sun, s, 1 - xy.y, true);
 }
+#endif
 
 #include "Scatter.metal"

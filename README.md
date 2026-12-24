@@ -2,7 +2,7 @@
 
 ## Procedural clouds
 
-Start with the [Cahokia graph viewer and pipeline](Cahokia-study/native/README.md). The native chain generates HERO_CLOUD from seeded points, shapes the volume with billows and wisps, and renders it with Metal. Build from this directory using the [native workflow](Cahokia-study/native/BUILD.md#native-workflow). The `cahokia_native` target builds the shared library and app; the app executable also provides the headless command-line interface.
+Start with the [Cahokia graph viewer and pipeline](Cahokia-study/native/README.md). The native chain generates HERO_CLOUD from seeded points, shapes the volume with billows and wisps, and renders it with Metal. Build from this directory using the [native workflow](Cahokia-study/native/BUILD.md#native-workflow). The app executable is also its command line.
 
 * [Render a VDB and compare sampling modes](Cahokia-study/native/BUILD.md#render-a-volume)
 * [Reproduce the two seed 999 shoulder animations](Cahokia-study/native/BUILD.md#animate-the-shoulder)
@@ -26,7 +26,7 @@ ctest --test-dir "$b" --output-on-failure
 open "$b/scenes/rf01/RF01.app"
 ```
 
-Use a fresh build directory to avoid stale binaries and bundled recordings. To build only the simulator, app, renderer and available RF01 utilities, use `cmake --build "$b" --target rf01 -j 3`. Run its tests with `ctest --test-dir "$b" -R '^rf01_' --output-on-failure`.
+CMake builds one app per project, `RF01` and `Cahokia`. Each app is also its own command line and carries its shaders in `default.metallib`. `-DCAHOKIA=OFF` leaves Cahokia out, and with it the OpenVDB requirement. Run only the RF01 tests with `ctest --test-dir "$b" -R '^rf01_' --output-on-failure`.
 
 ## BOMEX trade-wind cumulus
 
@@ -35,16 +35,15 @@ In **Run Metal…**, select **BOMEX**. Defaults are 192 × 192 × 300, 33.33 m h
 To run the same fine-grid case in a batch, start at the repository root after building. Use a new run directory. The movie command requires ffmpeg.
 
 ```sh
-out="$b/scenes/rf01"
+rf01="$b/scenes/rf01/RF01.app/Contents/MacOS/RF01"
 r="$HOME/Downloads/BOMEX-192"
-script="$PWD/scenes/rf01/render-bomex.py"
 mkdir -p "$r"
-(cd "$out" && ./bomex 360 "$r/run" > "$r/simulation.log")
-(cd "$out" && python3 "$script" "$r/run" "$r")
-BOMEX_RUN="$r/run" "$out/RF01.app/Contents/MacOS/RF01"
+"$rf01" bomex 360 "$r/run" > "$r/simulation.log"
+python3 scenes/rf01/render-bomex.py "$rf01" "$r/run" "$r"
+"$rf01" view "$r/run"
 ```
 
-The driver writes plot snapshots and lossless LZFSE liquid density every 30 seconds, profiles every five minutes and full checkpoints every half hour. The log reports mean LWP in g/m² and the area fraction with LWP above 1 g/m². Resume to an absolute end minute with `./bomex 360 NEW_DIR CHECKPOINT.rf01`. The movie script accepts `--start` and `--end` in model seconds and `--follow` to render as frames arrive.
+The driver writes plot snapshots and lossless LZFSE liquid density every 30 seconds, profiles every five minutes and full checkpoints every half hour. The log reports mean LWP in g/m² and the area fraction with LWP above 1 g/m². Resume to an absolute end minute with `RF01 bomex 360 NEW_DIR checkpoint=FILE.rf01`. The movie script accepts `--start` and `--end` in model seconds and `--follow` to render as frames arrive.
 
 The sounding and forcing in `scenes/rf01/bomex.metal` follow PyCLES InitBomex, ForcingBomex and SurfaceBomex. The model includes wind shear, geostrophic forcing, ocean fluxes, subsidence, prescribed cooling and drying, and damping in the top 600 m. It shares RF01's anelastic projection, WENO-9 and saturation adjustment. Differences from the PyCLES case include the constant virtual potential temperature reference, liquid potential temperature prognostic variable and implicit turbulent mixing. The periodic domain moves at −6.68 m/s. The perspective renderer samples up to 9 km, so distant structures may repeat.
 
@@ -55,19 +54,18 @@ The optional batch variant halves both horizontal dimensions to 3.2 km. At 192²
 Run from the project root after building. Use a new destination for each batch. This variant writes lossless liquid frames and plots every 10 seconds without restart checkpoints. The app can play a batch using the command below. The live BOMEX preset still runs the 6.4 km case.
 
 ```sh
-out="$b/scenes/rf01"
+rf01="$b/scenes/rf01/RF01.app/Contents/MacOS/RF01"
 r="$HOME/Downloads/BOMEX-close"
-script="$PWD/scenes/rf01/track-bomex.py"
 mkdir -p "$r"
-(cd "$out" && BOMEX_CALM=1 ./bomex 60 "$r/hour" > "$r/hour.log")
-BOMEX_RUN="$r/hour" "$out/RF01.app/Contents/MacOS/RF01"
-(cd "$out" && python3 "$script" "$r/hour")
+"$rf01" bomex 60 "$r/hour" calm=1 > "$r/hour.log"
+"$rf01" view "$r/hour"
+python3 scenes/rf01/track-bomex.py "$rf01" "$r/hour"
 ```
 
-The last command ranks connected bodies using duration, liquid mass and estimated separation. `bomex_clouds` labels face-adjacent voxels above 0.01 g/m³, joins horizontal seams and links consecutive bodies by shared voxels. Splits and mergers can change the identity of a tracked cloud. The gap estimate uses equivalent circular footprints. IDs depend on the run. For example, the first close-up used the following command.
+The last command ranks connected bodies using duration, liquid mass and estimated separation. `RF01 clouds` labels face-adjacent voxels above 0.01 g/m³, joins horizontal seams and links consecutive bodies by shared voxels. Splits and mergers can change the identity of a tracked cloud. The gap estimate uses equivalent circular footprints. IDs depend on the run. For example, the first close-up used the following command.
 
 ```sh
-(cd "$out" && python3 "$script" "$r/hour" --out "$r/isolated" --track 1904 --start 1260 --end 2020 --yaw 60 --distance 1220 --height 425 --tilt -15.5 --span 3100 --width 1024 --samples 256 --fps 8)
+python3 scenes/rf01/track-bomex.py "$rf01" "$r/hour" --out "$r/isolated" --track 1904 --start 1260 --end 2020 --yaw 60 --distance 1220 --height 425 --tilt -15.5 --span 3100 --width 1024 --samples 256 --fps 8
 ```
 
 The eye follows a smoothed horizontal liquid mass centroid. Pitch, heading and focal length stay fixed. The full volume participates in light transport. Camera rays fade to sky over the last 300 m of a 2.5 km sightline to avoid showing multiple periods of cloud. A gap in visible condensate does not establish a break in airflow.
@@ -83,24 +81,29 @@ See [recording, physics and comparison runs](scenes/rf01/README.md) and the [sol
 
 ## Command line
 
-Run the binaries beside their generated Metal sources. The first argument is the end time in seconds. Use fresh output names for each run.
+The app executable takes a command. Without one it opens the window. `solve` takes the end time in seconds. Use fresh output names for each run.
 
 ```sh
-out="$b/scenes/rf01"
-(cd "$out" && ./solve 60 coarse.bin)
-(cd "$out" && RF01_INVERSION=1 ./solve192 60 fine.bin profiles.csv volumes)
-(cd "$out" && ./deck volumes/0.lwc preview.png 896 128 39 64 2650)
+rf01="$b/scenes/rf01/RF01.app/Contents/MacOS/RF01"
+"$rf01" help
+"$rf01" solve 60 coarse.bin
+"$rf01" solve 60 fine.bin cells=192 inversion=1 profiles=profiles.csv volumes=volumes
+"$rf01" render volumes/0.lwc preview.png 896 128 39 64 2650
+"$rf01" view coarse.bin fine.bin volumes=volumes
 ```
 
-| CMake target | Output | Purpose |
-|---|---|---|
-| rf01_viewer | RF01.app | Live controls, playback, disk recording and rendering |
-| rf01_solve | solve | 96 × 96 × 300, 35 m horizontal |
-| rf01_solve192 | solve192 | 192 × 192 × 300, 17.5 m horizontal |
-| rf01_render | deck | Multi-scatter still from a density frame |
-| rf01_convert, rf01_faces, rf01_resample | Same names | Optional OpenVDB conversion and checkpoint velocity tools |
+| Command | Purpose |
+|---|---|
+| view | Open the window on saved recordings or a BOMEX batch |
+| solve | Run RF01 at 96 × 96 × 300 (35 m), or 192 × 192 × 300 (17.5 m) with `cells=192` |
+| bomex | Run BOMEX, or the weak wind close-up with `calm=1` |
+| clouds | Label and link connected clouds in a BOMEX batch |
+| render | Render a multi-scatter still from a density frame |
+| plots | Save a recording's plots as PNG |
+| convert, faces, resample | Write OpenVDB from raw frames or checkpoints. Needs OpenVDB |
+| weno | Compare the interpolation with PyCLES. Needs a PyCLES checkout |
 
-Set `RF01_OPENVDB=OFF` in CMake to force raw recording.
+`solve` and `bomex` without an output only check the solver. Set `RF01_OPENVDB=OFF` in CMake to force raw recording.
 
 ## Scope
 

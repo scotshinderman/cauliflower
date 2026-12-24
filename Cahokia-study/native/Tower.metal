@@ -1,6 +1,8 @@
-// One cloud, fed from below or evolved from a given shape. Appended to the RF01
-// solver source, with cubic cells of TOWER_CELL metres. Lengths are in metres
-// and times in seconds.
+// One cloud on the atmospheric solver, fed from below or evolved from a given
+// shape. Cells are cubic. Lengths are in metres and times in seconds.
+#include "solver.metal"
+#include "Minute.metal"
+
 struct Tower {
     float dt, alpha, time;
     float lapse;    // Rise of environmental potential temperature, K/m.

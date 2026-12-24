@@ -7,11 +7,14 @@
 #include <chrono>
 #include <exception>
 
-// RF_N describes the first saved recording. A live run may have either width.
-// The comparison on the right is always the saved 192-grid simulation.
-constexpr int N = RF_N;
+// The comparison on the right is always a saved 192-grid simulation. The first
+// recording and a live run may have either width.
 using Fine = Frame<192>;
-int exportPlots(int argc, char **argv);
+// Grid width of a saved recording, or 0 if the size fits neither.
+inline int recordedWidth(NSData *data) {
+    return !data.length ? 0 : data.length % sizeof(Frame<96>) == 0 ? 96 : data.length % sizeof(Fine) == 0 ? 192 : 0;
+}
+inline NSUInteger frameBytes(int width) { return width == 96 ? sizeof(Frame<96>) : sizeof(Fine); }
 static constexpr double savedY = 1697.5 / 3360.;
 @interface Canvas : NSView
 @property(nonatomic, strong) NSData *snapshotData;
@@ -21,8 +24,9 @@ static constexpr double savedY = 1697.5 / 3360.;
 @property(nonatomic, strong) NSData *detail;
 @property int index;
 @property int liveWidth;
+@property int savedWidth; // Grid of the first recording.
 @property BOOL bomex, compact;
-@property(nonatomic, copy) NSString *referenceDir;
+@property(nonatomic, copy) NSString *referenceDir, *deckDir;
 - (int)maps:(NSRect *)r;
 - (void)place:(NSPoint)p reset:(BOOL)reset;
 @end

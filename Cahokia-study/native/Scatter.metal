@@ -7,22 +7,22 @@ typedef texture3d<float> PreviewDensity;
 using namespace lighting;
 // Four decisions bound the accumulated importance weights on long paths.
 // Choosing a continuation at order 16 first affects lighting at order 17.
-uint guideSlot(uint order, uint sampling) {
+inline uint guideSlot(uint order, uint sampling) {
     if (!(sampling & deepGuide))
         return order <= 4 ? order : 0;
     return order == 16 ? 1 : order == 24 ? 2 : order == 40 ? 3 : order == 72 ? 4 : 0;
 }
-uint mixSeed(uint x) {
+inline uint mixSeed(uint x) {
     x = (x ^ (x >> 16)) * 0x7feb352du;
     x = (x ^ (x >> 15)) * 0x846ca68bu;
     return x ^ (x >> 16);
 }
-float uniform01(thread uint &state) {
+inline float uniform01(thread uint &state) {
     state = state * 747796405u + 2891336453u;
     uint v = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
     return (float(((v >> 22u) ^ v) >> 9) + .5f) * (1.f / 8388608.f);
 }
-float3 scatterHG(float3 d, thread uint &rng) {
+inline float3 scatterHG(float3 d, thread uint &rng) {
     constexpr float g = cloudG;
     float r = (1 - g * g) / (1 - g + 2 * g * uniform01(rng));
     float mu = clamp((1 + g * g - r * r) / (2 * g), -1.f, 1.f);
@@ -32,7 +32,7 @@ float3 scatterHG(float3 d, thread uint &rng) {
 }
 // A coarse directional histogram per 48-voxel cell. Each octant has
 // three equal-area sectors, distinguished by the dominant axis.
-uint spatialBin(float3 p, float3 d, float3 span) {
+inline uint spatialBin(float3 p, float3 d, float3 span) {
     uint3 cell = uint3(p) / guideWidth, dims = (uint3(span) + guideWidth - 1u) / guideWidth;
     uint index = (cell.z * dims.y + cell.y) * dims.x + cell.x;
     float3 a = abs(d);
@@ -44,7 +44,7 @@ uint spatialBin(float3 p, float3 d, float3 span) {
 // Resample two physical HG candidates using the learned return. Given
 // both candidates, selecting i with probability p_i and weighting by
 // 1/(2*p_i) preserves the mean of the two physical samples exactly.
-float3 spatialScatter(thread Walk &w, float3 span, device const float *guide) {
+inline float3 spatialScatter(thread Walk &w, float3 span, device const float *guide) {
     float3 a = scatterHG(w.d, w.rng);
     float3 b = scatterHG(w.d, w.rng);
     float x = guide[spatialBin(w.p, a, span)], y = guide[spatialBin(w.p, b, span)];
@@ -57,7 +57,7 @@ float3 spatialScatter(thread Walk &w, float3 span, device const float *guide) {
 // At early collisions, mix the physical HG lobe with an HG lobe about
 // the sun. Probe the local sunward optical depth to avoid guiding inside
 // opaque cores. These probes affect only the proposal, never the lighting.
-float3 guidedScatter(PreviewDensity density, constant TraceConfig &c, float3 sun, thread Walk &w) {
+inline float3 guidedScatter(PreviewDensity density, constant TraceConfig &c, float3 sun, thread Walk &w) {
     float3 d = w.d;
     if (!(c.sampling & guideSun) || w.order > 5)
         return scatterHG(d, w.rng);
@@ -97,7 +97,7 @@ float3 guidedScatter(PreviewDensity density, constant TraceConfig &c, float3 sun
 // Longest search for density, in bricks.
 constant constexpr int farthest = 32;
 
-float peakDensity(texture3d<float, access::read> density, int3 lo, int3 hi) {
+inline float peakDensity(texture3d<float, access::read> density, int3 lo, int3 hi) {
     float m = 0;
     for (int z = lo.z; z < hi.z; ++z)
         for (int y = lo.y; y < hi.y; ++y)
@@ -105,7 +105,7 @@ float peakDensity(texture3d<float, access::read> density, int3 lo, int3 hi) {
                 m = max(m, density.read(uint3(x, y, z)).x);
     return m;
 }
-int3 extent(texture3d<float, access::read> t) {
+inline int3 extent(texture3d<float, access::read> t) {
     return int3(t.get_width(), t.get_height(), t.get_depth());
 }
 kernel void CAHOKIA_BRICK_PEAKS(texture3d<float, access::read> density [[texture(0)]],
@@ -123,6 +123,7 @@ kernel void CAHOKIA_BRICK_PEAKS(texture3d<float, access::read> density [[texture
 #endif
     peaks.write(float4(peakDensity(density, lo, hi)), b);
 }
+#ifndef CAHOKIA_SPARSE
 // Bricks to the nearest density, counting diagonal neighbors as one. Run once
 // per axis. The first pass reads peaks and the others the previous distances.
 kernel void brickDistance(texture3d<float, access::read> src [[texture(0)]],
@@ -141,6 +142,7 @@ kernel void brickDistance(texture3d<float, access::read> src [[texture(0)]],
         }
     dst.write(float4(best), b);
 }
+#endif
 kernel void CAHOKIA_BRICK_MAX(texture3d<float, access::read> density [[texture(0)]],
                               texture3d<float, access::read> peaks [[texture(1)]],
                               texture3d<float, access::read> bricksAway [[texture(2)]],
@@ -198,7 +200,7 @@ kernel void CAHOKIA_START_WALK(device Walk *paths [[buffer(0)]],
     w.weight = 1;
     paths[i] = w;
 }
-bool outside(float3 p, float3 n) { return any(p < 0) || any(p >= n); }
+inline bool outside(float3 p, float3 n) { return any(p < 0) || any(p >= n); }
 // Only the first shadow ray contributes to the displayed image. Revisit
 // the same vertex with a separate random stream for the conditional variance.
 // The saved stream survives path compaction because pixel is the sample ID.

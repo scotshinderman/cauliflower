@@ -147,7 +147,7 @@
 - (void)reset:(id)sender {
     RunConfig c;
     c.bomex = cases.selectedSegment == 1;
-    c.width = c.bomex ? 192 : N;
+    c.width = c.bomex ? 192 : 96;
     if (c.bomex) { c.minutes = 360; c.checkpoint = 1800; }
     [self applyState:c];
 }

@@ -2,6 +2,8 @@
 // Low pages are allocated first so the wind vector field only needs that prefix.
 #include <metal_stdlib>
 using namespace metal;
+#include "LightingSettings.h"
+#define CAHOKIA_SPARSE 1
 #include "NodeCompute.metal"
 
 using namespace lighting;
@@ -404,7 +406,6 @@ kernel void sharpenCloud(constant uint &, device float *body, device const float
 
 // The extra positive face, edges and corner let the texture unit interpolate
 // through block boundaries. Page zero always means vacuum.
-#define CAHOKIA_SPARSE 1
 inline uint3 atlasBase(uint id) {
     return uint3(id % tilesAcross, (id / tilesAcross) % tilesAcross, id / tilesPerLayer) * tile;
 }
@@ -473,3 +474,6 @@ kernel void snapshotAtlas(constant uint2 &cfg, device const int *pages, device c
     float v = displayValue(f, origins[block].xyz + q, cfg);
     atlas.write(float4(v), atlasBase(block) + uint3(q));
 }
+
+// The path tracer again, reading this atlas.
+#include "Lighting.metal"

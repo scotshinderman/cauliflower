@@ -1,3 +1,4 @@
+#include "Commands.hpp"
 #include "Viewer.hpp"
 static NSColor *rgb(unsigned c) {
     return [NSColor colorWithSRGBRed:(c >> 16) / 255.
@@ -86,7 +87,8 @@ template <int W> static void draw(const Frame<W> &f, NSSize size, bool anomaly, 
 // The 101 reference frames are paired by display index only. The screen
 // recording supplies no physical time axis.
 template <int G>
-static void triple(const Frame<G> &lo, const Fine &hi, NSSize size, int liveWidth, NSString *referenceDir) {
+static void triple(const Frame<G> &lo, const Fine &hi, NSSize size, int liveWidth, int savedWidth,
+                   NSString *referenceDir) {
     [rgb(0x0b111b) setFill];
     NSRectFill(NSMakeRect(0, 0, size.width, size.height));
     double d = std::min((size.width - 88) / 3, size.height - 192);
@@ -96,10 +98,10 @@ static void triple(const Frame<G> &lo, const Fine &hi, NSSize size, int liveWidt
               stringWithFormat:@"Liquid water path     /     %02d:%02d:%02d", t / 3600, t / 60 % 60, t % 60],
           left, top + 45, 16, 0x72d9d2);
     label(liveWidth  ? [NSString stringWithFormat:@"Live    •    %g m", 3360. / liveWidth]
-          : N == 192 ? @"17.5 m    •    Original"
+          : savedWidth == 192 ? @"17.5 m    •    Original"
                      : @"35 m    •    96²",
           left, top + 12, 16);
-    label(N == 192 ? @"17.5 m    •    Inversion cooling" : @"17.5 m    •    192²", left + step, top + 12, 16);
+    label(savedWidth == 192 ? @"17.5 m    •    Inversion cooling" : @"17.5 m    •    192²", left + step, top + 12, 16);
     label([NSString stringWithFormat:@"PyCLES    •    clip %.2f s", 6 + j / 15.], left + 2 * step, top + 12,
           16);
     panel(lo, 0, NSMakeRect(left, y, d, d), false, true);
@@ -118,7 +120,7 @@ static void triple(const Frame<G> &lo, const Fine &hi, NSSize size, int liveWidt
 
 template <int G>
 static void compareFrames(const Frame<G> &lo, const Fine &hi, NSSize size, int mode, bool anomaly,
-                          int liveWidth, NSString *referenceDir) {
+                          int liveWidth, int savedWidth, NSString *referenceDir, NSString *deckDir) {
     // The precomputed volume frames exist only for the comparison interval.
     if (mode == 5) {
         [rgb(0x0b111b) setFill];
@@ -126,8 +128,8 @@ static void compareFrames(const Frame<G> &lo, const Fine &hi, NSSize size, int m
         int sec = round(hi.t);
         double w = std::min(size.width - 60, (size.height - 162) * 16. / 9), h = w * 9 / 16;
         double x = (size.width - w) / 2, y = (size.height - h) / 2;
-        auto path = [NSBundle.mainBundle.resourcePath
-            stringByAppendingPathComponent:[NSString stringWithFormat:@"deck/%d.png", sec / 30]];
+        auto path = [deckDir ?: @""
+            stringByAppendingPathComponent:[NSString stringWithFormat:@"%d.png", sec / 30]];
         NSImage *img = [[NSImage alloc] initWithContentsOfFile:path];
         if (img)
             [img drawInRect:NSMakeRect(x, y, w, h)];
@@ -141,7 +143,7 @@ static void compareFrames(const Frame<G> &lo, const Fine &hi, NSSize size, int m
         return;
     }
     if (mode == 4) {
-        triple(lo, hi, size, liveWidth, referenceDir);
+        triple(lo, hi, size, liveWidth, savedWidth, referenceDir);
         return;
     }
     if (mode == 2) {
@@ -176,9 +178,9 @@ static void compareFrames(const Frame<G> &lo, const Fine &hi, NSSize size, int m
     };
     column(lo, left,
            liveWidth  ? [NSString stringWithFormat:@"Live    /    %g m", 3360. / liveWidth]
-           : N == 192 ? @"Original"
+           : savedWidth == 192 ? @"Original"
                       : @"35 m   /   96²");
-    column(hi, right, N == 192 ? @"Inversion cooling" : @"17.5 m   /   192²");
+    column(hi, right, savedWidth == 192 ? @"Inversion cooling" : @"17.5 m   /   192²");
     label(mode      ? @"Vertical velocity    •    blue ↓ −2 to orange ↑ +2 m/s"
           : anomaly ? @"Liquid water path relative to mean    •    ±30 g/m²"
                     : @"Liquid water path    •    0 – 120 g/m²",
@@ -246,7 +248,7 @@ static void compareFrames(const Frame<G> &lo, const Fine &hi, NSSize size, int m
         if (self.detail && !self.bomex) {
             auto &fine = ((const Fine *)self.detail.bytes)[self.index];
             compareFrames(first, fine, self.bounds.size, self.mode, self.anomaly, self.liveWidth,
-                          self.referenceDir);
+                          self.savedWidth, self.referenceDir, self.deckDir);
         } else
             draw(first, self.bounds.size, self.anomaly, self.bomex, self.compact);
     };
@@ -288,37 +290,47 @@ static void compareFrames(const Frame<G> &lo, const Fine &hi, NSSize size, int m
 }
 @end
 
-// The command-line exporter uses the exact same drawing code as the app.
-int exportPlots(int argc, char **argv) {
-    NSString *referenceDir = argc == 6 ? @(argv[5]) : nil;
-    NSData *data = [NSData dataWithContentsOfFile:@(argv[1])];
-    if (!data.length || data.length % sizeof(Snapshot))
-        return 2;
-    NSData *fine = argc >= 5 ? [NSData dataWithContentsOfFile:@(argv[3])] : nil;
-    if (argc >= 5 && fine.length != data.length / sizeof(Snapshot) * sizeof(Fine))
-        return 4;
-    for (size_t i = 0; i < data.length / sizeof(Snapshot); i++) {
+// Saves every plot with the drawing code the window uses.
+template <int W> static void savePlots(NSData *data, NSString *folder, NSData *second, int mode, NSString *reference) {
+    const size_t count = data.length / sizeof(Frame<W>);
+    if (second && second.length != count * sizeof(Fine))
+        throw std::runtime_error("The second recording must have the same frames at 192 cells");
+    for (size_t i = 0; i < count; i++) {
         @autoreleasepool {
-            if (argc == 6 && data.length >= 181 * sizeof(Snapshot) && (i < 80 || i > 180))
+            if (reference && count >= 181 && (i < 80 || i > 180))
                 continue;
-            int width = argc == 6 ? 1600 : 1160;
+            int width = reference ? 1600 : 1160;
             auto bmp = bitmap(width, 720);
             [NSGraphicsContext saveGraphicsState];
             NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bmp];
-            auto &s = ((const Snapshot *)data.bytes)[i];
-            if (fine) {
-                auto &f = ((const Fine *)fine.bytes)[i];
+            auto &s = ((const Frame<W> *)data.bytes)[i];
+            if (second) {
+                auto &f = ((const Fine *)second.bytes)[i];
                 if (s.t != f.t)
-                    return 5;
-                compareFrames(s, f, NSMakeSize(width, 720), atoi(argv[4]), false, 0, referenceDir);
+                    throw std::runtime_error("The recordings have different times");
+                compareFrames(s, f, NSMakeSize(width, 720), mode, false, 0, W, reference, nil);
             } else
                 draw(s, NSMakeSize(1160, 720), false);
             [NSGraphicsContext restoreGraphicsState];
-            NSString *path = [NSString stringWithFormat:@"%@/%04lu.png", @(argv[2]), i];
+            NSString *path = [folder stringByAppendingPathComponent:[NSString stringWithFormat:@"%04lu.png", i]];
             if (![[bmp representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path
                                                                                          atomically:YES])
-                return 3;
+                throw std::runtime_error("Cannot write the plots");
         }
     }
-    return 0;
+}
+int commandPlots(int argc, char **argv) {
+    @autoreleasepool {
+        if (argc != 3 && argc != 5 && argc != 6)
+            throw std::runtime_error("RF01 plots FIRST.bin DIR [SECOND.bin MODE [REFERENCE]]");
+        [NSApplication sharedApplication];
+        NSData *data = [NSData dataWithContentsOfFile:@(argv[1])];
+        NSData *second = argc > 3 ? [NSData dataWithContentsOfFile:@(argv[3])] : nil;
+        const int width = recordedWidth(data);
+        if (!width || (argc > 3 && !second))
+            throw std::runtime_error("Expected recordings saved by RF01 solve");
+        NSString *reference = argc == 6 ? @(argv[5]) : nil;
+        (width == 96 ? savePlots<96> : savePlots<192>)(data, @(argv[2]), second, argc > 3 ? atoi(argv[4]) : 0, reference);
+        return 0;
+    }
 }

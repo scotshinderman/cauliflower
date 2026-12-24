@@ -1,25 +1,17 @@
-#import <Foundation/Foundation.h>
-#import <Metal/Metal.h>
+#ifdef RF01_PYCLES
+#include "Commands.hpp"
+#import "Compute.hpp"
 #include <cmath>
 #include <random>
 #include <vector>
 #include "advection_interpolation.h"
 
-int main() { @autoreleasepool {
-    auto gpu=MTLCreateSystemDefaultDevice();
-    if (!gpu) return 2;
-    auto queue=[gpu newCommandQueue];
-    NSError *err=nil;
-    auto src=[NSString stringWithContentsOfFile:@"check.metal" encoding:NSUTF8StringEncoding error:&err];
-    auto face=[NSString stringWithContentsOfFile:@"face.metal" encoding:NSUTF8StringEncoding error:&err];
-    if(!src || !face) return 3;
-    src=[src stringByReplacingOccurrencesOfString:@"#include \"face.metal\"" withString:face];
-    auto lib=[gpu newLibraryWithSource:src options:nil error:&err];
-    if(!lib){ NSLog(@"%@",err); return 4; }
+int commandWeno(int, char **) { @autoreleasepool {
+    Compute compute;
+    auto gpu=compute.device;
+    auto queue=compute.queue;
     auto run=[&](NSString *name,std::vector<float> &x,int n) {
-        NSError *error=nil;
-        auto pipeline=[gpu newComputePipelineStateWithFunction:[lib newFunctionWithName:name] error:&error];
-        if(!pipeline){ NSLog(@"%@",error); exit(5); }
+        auto pipeline=compute.pipeline(name);
         auto a=[gpu newBufferWithBytes:x.data() length:x.size()*4 options:MTLResourceStorageModeShared];
         auto b=[gpu newBufferWithLength:n*16 options:MTLResourceStorageModeShared];
         auto cmd=[queue commandBuffer];
@@ -28,8 +20,7 @@ int main() { @autoreleasepool {
         [enc setBuffer:a offset:0 atIndex:0];
         [enc setBuffer:b offset:0 atIndex:1];
         [enc dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(64,1,1)];
-        [enc endEncoding]; [cmd commit]; [cmd waitUntilCompleted];
-        if(cmd.status!=MTLCommandBufferStatusCompleted){ NSLog(@"%@",cmd.error); exit(6); }
+        [enc endEncoding]; Compute::finish(cmd);
         auto ptr=(float*)b.contents;
         return std::vector<float>(ptr,ptr+n*4);
     };
@@ -77,4 +68,6 @@ int main() { @autoreleasepool {
         printf("dz %d m base %d m top %d m LWP %.4f g/m^2\n",dz,base,top,path);
         if(top!=840 || base<500 || base>800 || !(path>10 && path<150)) return 10;
     }
+    return 0;
 } }
+#endif

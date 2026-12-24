@@ -1,17 +1,20 @@
-// Included in live.mm's private namespace once per grid width.
-void restore(Sim &s, const RunConfig &c) {
+#pragma once
+#include "Checkpoint.hpp"
+#include "DensityIO.hpp"
+#include "sim.hpp"
+inline void restore(Sim &s, const RunConfig &c) {
     std::ifstream in(c.restart.fileSystemRepresentation, std::ios::binary);
     auto h = rfio::readHeader(in);
-    if ((h.version == 2) != c.bomex || h.width != N || h.time != c.resume || h.inversion != c.inversion || h.dt != c.dt || h.cfl != c.cfl ||
+    if ((h.version == 2) != c.bomex || h.width != s.N || h.time != c.resume || h.inversion != c.inversion || h.dt != c.dt || h.cfl != c.cfl ||
         h.noise != c.amplitude || h.heat != c.sensible || h.latent != c.latent || h.top != c.top)
         throw std::runtime_error("Checkpoint settings changed after selection.");
     rfio::block(in, s.levels.contents, sizeof(Level) * Z);
-    rfio::block(in, s.m.contents, 4 * V * sizeof(float));
-    rfio::block(in, s.a.contents, 2 * V * sizeof(float));
+    rfio::block(in, s.m.contents, 4 * s.V * sizeof(float));
+    rfio::block(in, s.a.contents, 2 * s.V * sizeof(float));
     if (in.peek() != EOF)
         throw std::runtime_error("Unexpected checkpoint data.");
 }
-void checkpoint(Sim &s, const RunConfig &c, int t, NSString *path) {
+inline void checkpoint(Sim &s, const RunConfig &c, int t, NSString *path) {
     NSString *tmp = [path stringByAppendingString:@".partial"];
     try {
         std::ofstream out;
@@ -20,8 +23,8 @@ void checkpoint(Sim &s, const RunConfig &c, int t, NSString *path) {
         auto h = rfio::header(c, t);
         rfio::block(out, &h, sizeof h);
         rfio::block(out, s.levels.contents, sizeof(Level) * Z);
-        rfio::block(out, s.m.contents, 4 * V * sizeof(float));
-        rfio::block(out, s.a.contents, 2 * V * sizeof(float));
+        rfio::block(out, s.m.contents, 4 * s.V * sizeof(float));
+        rfio::block(out, s.a.contents, 2 * s.V * sizeof(float));
         out.close();
         if (rename(tmp.fileSystemRepresentation, path.fileSystemRepresentation))
             throw std::runtime_error("rename");
@@ -30,19 +33,19 @@ void checkpoint(Sim &s, const RunConfig &c, int t, NSString *path) {
         throw std::runtime_error("Checkpoint write failed. Check available space and permissions.");
     }
 }
-void writeData(NSData *data, NSString *path) {
+inline void writeData(NSData *data, NSString *path) {
     NSError *error = nil;
     if (!data || ![data writeToFile:path options:NSDataWritingAtomic error:&error])
         throw std::runtime_error(error ? error.localizedDescription.UTF8String
                                        : "Could not encode recording.");
 }
-NSArray *fieldNames() { return @[ @"lwc", @"u", @"v", @"w", @"theta_l", @"qt", @"ql" ]; }
+inline NSArray *fieldNames() { return @[ @"lwc", @"u", @"v", @"w", @"theta_l", @"qt", @"ql" ]; }
 // Preserve the absolute schedule across restarts but start each folder at frame zero.
-int firstSample(const RunConfig &c) {
+inline int firstSample(const RunConfig &c) {
     int skipped = (std::max(0, c.resume - c.first) + c.interval - 1) / c.interval;
     return c.first + skipped * c.interval;
 }
-void beginRecording(const RunConfig &c) {
+inline void beginRecording(const RunConfig &c) {
     NSError *error = nil;
     if (![NSFileManager.defaultManager createDirectoryAtPath:c.directory
                                  withIntermediateDirectories:NO
@@ -71,7 +74,7 @@ void beginRecording(const RunConfig &c) {
         @"first_capture_s" : @(firstSample(c)),
         @"frame_pattern" : c.sparse ? @"rf.%04d.vdb" : @"<seconds>.<field>",
         @"density_file" : c.sparse ? @"vdb" : @"lwc",
-        @"width" : @(N),
+        @"width" : @(c.width),
         @"height" : @(Z),
         @"case" : c.bomex ? @"BOMEX" : @"RF01",
         @"dx_m" : @(c.dx()),
@@ -108,7 +111,8 @@ void beginRecording(const RunConfig &c) {
 }
 // Scratch for one component only. Checkpoints retain unconverted prognostic
 // values. Exported fields instead use physical units for offline analysis.
-NSData *component(Sim &s, int field) {
+inline NSData *component(Sim &s, int field) {
+    const int H = s.H, V = s.V;
     auto raw = [NSMutableData dataWithLength:V * sizeof(float)];
     auto dst = (float *)raw.mutableBytes;
     auto l = (const Level *)s.levels.contents;
@@ -140,7 +144,7 @@ NSData *component(Sim &s, int field) {
     }
     return raw;
 }
-id captureLive(Sim &s, const RunConfig &c, int t) {
+inline id captureLive(Sim &s, const RunConfig &c, int t) {
     if (!c.disk) {
         NSError *error = nil;
         auto packed =
@@ -159,7 +163,7 @@ id captureLive(Sim &s, const RunConfig &c, int t) {
             int index = (t - firstSample(c)) / c.interval;
             auto name = [c.directory
                 stringByAppendingPathComponent:[NSString stringWithFormat:@"rf.%04d.vdb", index]];
-            density::Frame frame(N, t, index, c.bomex);
+            density::Frame frame(s.N, t, index, c.bomex);
             for (int field : {Liquid, ThetaL, Qt, Ql})
                 if (c.fields & field)
                     @autoreleasepool {

@@ -31,8 +31,8 @@ A face record occupies 20 bytes. Metal checks the stride at compile time. The th
 
 ## Shader assembly and checks
 
-`generate.py` derives the WENO polynomial coefficients with rational arithmetic. `shaders.cmake` combines the generated function with `pressure.metal` and `flow.metal`. Edit these sources and rebuild. The app compiles the combined source with grid and physical parameters at launch of a run. The CLI selects the coarse or fine shader file.
+`generate.py` derives the WENO polynomial coefficients with rational arithmetic. The result is checked in as `face.metal`, and a test fails if it is out of date. `solver.metal` includes it with `pressure.metal`, `bomex.metal` and `flow.metal`. The build compiles each app's shaders into its `default.metallib` ([Shaders.cmake](cmake/Shaders.cmake)). The grid width, spacing and case are function constants, set from `physics.hpp` when a run creates its pipelines. One library therefore serves both grids and both cases.
 
 `deck.metal` works on periodic RF01 density volumes. `DeckRenderer.mm` converts density to extinction, caches direct sunlight transmission, and accumulates multiple-scattering paths in batches. Rendering parameters affect the image only.
 
-Both CLI programs test projection, translation, scalar preservation and radiative flux balance before integration. With a PyCLES checkout at `~/dev/pycles` or `$PYCLES`, CMake also enables the interpolation comparison. The recording test exercises restart, corrupt checkpoint rejection and movie export. These are implementation checks. Long-run entrainment and turbulent statistics require separate physical validation.
+`RF01 solve` and `RF01 bomex` test projection, translation, scalar preservation and radiative flux balance before integration. With a PyCLES checkout at `~/dev/pycles` or `$PYCLES`, CMake also enables the interpolation comparison. The recording test exercises restart, corrupt checkpoint rejection and movie export. These are implementation checks. Long-run entrainment and turbulent statistics require separate physical validation.

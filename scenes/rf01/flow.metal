@@ -1,9 +1,3 @@
-#ifndef RF_HEAT
-#define RF_HEAT 15.f
-#define RF_LATENT 115.f
-#define RF_NOISE .1f
-#define RF_F0 70.f
-#endif
 // State: theta_l minus 289 K and total water minus 9 g/kg.  The first three
 // momentum components and the two scalar components share the Flux layout.
 struct Step {
@@ -38,24 +32,24 @@ kernel void initState(device float4 *m, device float2 *a, constant Step &s, cons
     r ^= r >> 15;
     r *= 0x846ca68bu;
     r ^= r >> 16;
-#ifdef BOMEX
-    float2 base = sounding(z);
-    if (z <= 1600) {
-        base.x += (float(r) / 4294967296.f - .5f) * RF_NOISE;
-        r ^= r >> 16;
-        r *= 0x7feb352du;
-        r ^= r >> 15;
-        r *= 0x846ca68bu;
-        r ^= r >> 16;
-        base.y += (float(r) / 4294967296.f - .5f) * .025f;
+    if (bomex) {
+        float2 base = sounding(z);
+        if (z <= 1600) {
+            base.x += (float(r) / 4294967296.f - .5f) * startingNoise;
+            r ^= r >> 16;
+            r *= 0x7feb352du;
+            r ^= r >> 15;
+            r *= 0x846ca68bu;
+            r ^= r >> 16;
+            base.y += (float(r) / 4294967296.f - .5f) * .025f;
+        }
+        a[i] = base - float2(289, 9);
+        m[i] = float4(l[i / H].rho * (windFactor * (-8.75f + .0018f * max(z - 700, 0.f)) - frameU), 0, 0, 0);
+    } else {
+        a[i] = z > 840 ? float2(8.5f + pow(z - 840, 1.f / 3), -7.5f)
+                       : float2(z < 200 ? (float(r) / 4294967296.f - .5f) * startingNoise : 0.f, 0);
+        m[i] = 0;
     }
-    a[i] = base - float2(289, 9);
-    m[i] = float4(l[i / H].rho * (windFactor * (-8.75f + .0018f * max(z - 700, 0.f)) - frameU), 0, 0, 0);
-#else
-    a[i] = z > 840 ? float2(8.5f + pow(z - 840, 1.f / 3), -7.5f)
-                   : float2(z < 200 ? (float(r) / 4294967296.f - .5f) * RF_NOISE : 0.f, 0);
-    m[i] = 0;
-#endif
     if (s.mode == 1) {
         m[i].x = 1;
         a[i] = float2(sin(2 * M_PI_F * (i % N) / N), .3f);
@@ -71,11 +65,7 @@ kernel void thermo(device const float2 *a, constant Level *l, device float2 *b,
         float q = liquid(a[i], l[k]);
         float tv =
             (289 + a[i].x + 2433.5f * q / l[k].pi) * (1 + .608f * (.009f + .001f * a[i].y) - 1.608f * q);
-#ifdef BOMEX
-        float force = 9.81f * (tv - 303.f) / 303.f;
-#else
-        float force = 9.81f * (tv - 290.58f) / 290.58f;
-#endif
+        float force = bomex ? 9.81f * (tv - 303.f) / 303.f : 9.81f * (tv - 290.58f) / 290.58f;
         b[i] = float2(force, q);
         total += force;
     }
@@ -98,7 +88,8 @@ kernel void radiation(device const float2 *b, constant Level *l, device float *h
     for (int k = 0; k < Z; k++)
         total += l[k].rho * b[k * H + j].y * dz;
     path[j] = 1000 * total;
-#ifndef BOMEX
+    if (bomex)
+        return;
     // RF01 third flux term (PyCLES RadiationDyCOMS_RF01). The highest
     // cell with qt > 8 g/kg defines the local inversion face. The state
     // stores qt in g/kg relative to 9, so the threshold is -1.
@@ -113,11 +104,11 @@ kernel void radiation(device const float2 *b, constant Level *l, device float *h
     }
     float zi = (cap + 1) * dz;
     float scale = cap < 0 ? 0.f : l[max(cap, 0)].rho * 1004.f * 3.75e-6f;
-    float below = 0, prev = RF_F0 * exp(-85 * total) + 22;
+    float below = 0, prev = topCooling * exp(-85 * total) + 22;
     for (int k = 0; k < Z; k++) {
         int i = k * H + j;
         below += l[k].rho * b[i].y * dz;
-        float f = RF_F0 * exp(-85 * max(total - below, 0.f)) + 22 * exp(-85 * below);
+        float f = topCooling * exp(-85 * max(total - below, 0.f)) + 22 * exp(-85 * below);
         if (cap >= 0 && k > cap) {
             float depth = (k - cap) * dz;
             f += scale * pow(depth, 1.f / 3.f) * (zi + .25f * depth);
@@ -125,7 +116,6 @@ kernel void radiation(device const float2 *b, constant Level *l, device float *h
         heat[i] = (prev - f) / (l[k].rho * 1015 * l[k].pi * dz);
         prev = f;
     }
-#endif
 }
 // Scratch buffers in sim.hpp store five floats per face.
 struct Flux {
@@ -187,17 +177,17 @@ kernel void advance(device const float4 *m, device const float2 *a, device const
     if (!s.mode) {
         int above = neighbor(i, 2, 1);
         dm.z += .5f * l[k].upper * (b[i].x + b[above].x);
-#ifdef BOMEX
-        bmForce(m, a, l, means[k], i, above, dm, da);
-#else
-        da.x += heat[i];
-        da += 3.75e-6f * (k + .5f) * (a[above] - a[i]);
-        if (!k) {
-            da += float2(RF_HEAT / (1015 * l[k].pi), RF_LATENT / 2470) / (dz * l[k].rho);
-            float2 wind = float2(7, -5.5f) + m[i].xy / l[k].rho;
-            dm.xy -= .0011f * length(wind) * wind * l[k].rho / dz;
+        if (bomex)
+            bmForce(m, a, l, means[k], i, above, dm, da);
+        else {
+            da.x += heat[i];
+            da += 3.75e-6f * (k + .5f) * (a[above] - a[i]);
+            if (!k) {
+                da += float2(sensibleHeat / (1015 * l[k].pi), latentHeat / 2470) / (dz * l[k].rho);
+                float2 wind = float2(7, -5.5f) + m[i].xy / l[k].rho;
+                dm.xy -= .0011f * length(wind) * wind * l[k].rho / dz;
+            }
         }
-#endif
     }
     outM[i] = mix(m[i] + s.dt * float4(dm, 0), m0[i], s.alpha);
     if (k == Z - 1)
@@ -209,7 +199,7 @@ kernel void diagnostics(device const float4 *m, device const float2 *a, constant
                         uint i [[thread_position_in_grid]], uint t [[thread_index_in_simdgroup]]) {
     int k = i / H;
     float3 v = m[i].xyz / float3(l[k].rho, l[k].rho, l[k].upper);
-    if (i / N % N == s.row) {
+    if (int(i / N % N) == s.row) {
         // Match the old section at y=1697.5 m, between fine rows 96 and 97.
         float2 section = float2(v.z, b[i].y * 1000);
         if (N == 192)

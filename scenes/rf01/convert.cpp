@@ -1,3 +1,5 @@
+#ifdef RF01_VDB
+#include "Commands.hpp"
 #include "DensityVDB.hpp"
 #include <filesystem>
 #include <algorithm>
@@ -10,9 +12,9 @@
 namespace fs = std::filesystem;
 // Convert only liquid frames. Keep all source files untouched and require
 // a new destination, so a recording can never be silently replaced.
-int main(int argc, char **argv) {
+int commandConvert(int argc, char **argv) {
     if (argc != 3) {
-        std::cerr << "Usage: rf01_convert RUN_DIRECTORY NEW_VDB_DIRECTORY\n";
+        std::cerr << "Usage: RF01 convert RUN_DIRECTORY NEW_VDB_DIRECTORY\n";
         return 2;
     }
     try {
@@ -62,4 +64,6 @@ int main(int argc, char **argv) {
         std::cerr << e.what() << "\n";
         return 1;
     }
+    return 0;
 }
+#endif

@@ -1,11 +1,10 @@
 """Track one measured 3D liquid component in a 3.2 km BOMEX batch.
-Run beside deck and bomex_clouds. No density masks or shape edits.
+Pass the RF01 executable first. No density masks or shape edits.
 """
 import argparse
 import csv
 import json
 import math
-import os
 import subprocess
 from collections import defaultdict
 from pathlib import Path
@@ -18,8 +17,8 @@ DT = 10
 def wrap(x):
     return (x + L/2) % L - L/2
 
-def bodies(run, stop):
-    data = subprocess.check_output(['./bomex_clouds',run,'0',str(stop)])
+def bodies(rf01, run, stop):
+    data = subprocess.check_output([rf01,'clouds',run,'0',str(stop)])
     by_id, by_time = defaultdict(dict), defaultdict(list)
     for row in csv.DictReader(data.decode().splitlines()):
         cell = SimpleNamespace(**{k:float(v) for k,v in row.items()})
@@ -72,6 +71,7 @@ def path(track, times, yaw, distance, height, tilt):
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('rf01',type=Path)
     ap.add_argument('run',type=Path)
     ap.add_argument('--end',type=int,default=3600)
     ap.add_argument('--start',type=int)
@@ -90,7 +90,8 @@ def main():
     meta=json.loads((args.run/'run.json').read_text())
     if meta['interval_s']!=DT or meta['width']!=N or abs(meta['dx_m']-DX)>1e-5:
         ap.error('Expected the 192² compact batch at 10 s cadence')
-    by_id,by_time=bodies(args.run,args.end)
+    rf01=args.rf01.resolve()
+    by_id,by_time=bodies(rf01,args.run,args.end)
     if args.track is None:
         return rank(by_id,by_time)
     track=by_id.get(args.track)
@@ -111,9 +112,8 @@ def main():
             c=track.get(t)
             writer.writerow([t,x,y,z,yaw,tilt,c.mass_kg if c else '',c.top if c else ''])
             f.flush()
-            subprocess.run(['./deck',args.run/f'{t}.lzfse',frames/f'{i:04d}.png',
-                            *map(str,[args.width,args.samples,tilt,64,args.span,x,y,z,yaw])],
-                           check=True,env=dict(os.environ,RF_FILTER='1'))
+            subprocess.run([rf01,'render',args.run/f'{t}.lzfse',frames/f'{i:04d}.png',
+                            *map(str,[args.width,args.samples,tilt,64,args.span,x,y,z,yaw]),'filter=1'],check=True)
             print(f'{i+1}/{len(times)}  t={t}',flush=True)
     subprocess.run(['ffmpeg','-v','error','-framerate',str(args.fps),'-i',frames/'%04d.png',
                     '-c:v','libx264','-crf','14','-pix_fmt','yuv420p','-movflags','+faststart',

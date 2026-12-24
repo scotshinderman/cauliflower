@@ -1,11 +1,11 @@
 #!/bin/sh
-# Run inside the renderer build directory with volume path and output directory.
+# Pass the RF01 executable, the volume folder and an output folder.
 set -eu
-vol=$1
-out=$2
+rf01=$1
+vol=$2
+out=$3
 mkdir -p "$out/frames"
-export RF_FILTER=1
-./deck "$vol/2700.lwc" "$out/deck45.png" 1440 4096 39 64 2650
+"$rf01" render "$vol/2700.lwc" "$out/deck45.png" 1440 4096 39 64 2650 filter=1
 for i in $(seq 80 180); do
     path="$vol/$((i*30)).lwc"
     start=$(date +%s)
@@ -14,6 +14,6 @@ for i in $(seq 80 180); do
         sleep 5
     done
     echo "frame $i"
-    ./deck "$path" "$out/frames/$i.png" 896 512 39 64 2650
+    "$rf01" render "$path" "$out/frames/$i.png" 896 512 39 64 2650 filter=1
 done
 ffmpeg -v error -y -framerate 8 -start_number 80 -i "$out/frames/%d.png" -frames:v 101 -c:v libx264 -crf 14 -pix_fmt yuv420p -movflags +faststart "$out/deck.mp4"

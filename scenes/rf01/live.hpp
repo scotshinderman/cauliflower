@@ -33,5 +33,4 @@ struct RunConfig {
 // compressed NSData (memory mode) or a path to a complete .lwc or .vdb file.
 using FrameSink = std::function<bool(NSData *, int, id)>;
 using Progress = std::function<void(float)>;
-void live96(RunConfig, FrameSink, Progress, std::atomic<bool> *);
-void live192(RunConfig, FrameSink, Progress, std::atomic<bool> *);
+void live(RunConfig, FrameSink, Progress, std::atomic<bool> *);

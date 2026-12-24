@@ -1,11 +1,13 @@
+#ifdef RF01_VDB
 #include "Checkpoint.hpp"
+#include "Commands.hpp"
 #include <cstdio>
 // Re-run the original adaptive solver, capturing vel on its existing 30 s
 // diagnostics clock. Hold the initial frame relative to the restored state.
-int main(int argc, char **argv) {
+int commandResample(int argc, char **argv) {
     @autoreleasepool {
         if (argc != 4) {
-            fprintf(stderr, "rf01_resample START.rf01 END_MINUTE NEW_DIR\n");
+            fprintf(stderr, "RF01 resample START.rf01 END_MINUTE NEW_DIR\n");
             return 2;
         }
         try {
@@ -20,8 +22,7 @@ int main(int argc, char **argv) {
             c.interval = 30;
             c.checkpoint = 300;
             std::atomic<bool> stop{false};
-            auto run = c.width==96 ? live96 : live192;
-            run(c, [](NSData *,int t,id){
+            live(c, [](NSData *,int t,id){
                 printf("Recorded t=%d\n", t);
                 fflush(stdout);
                 return true;
@@ -31,4 +32,6 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
+    return 0;
 }
+#endif

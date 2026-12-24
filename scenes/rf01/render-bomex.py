@@ -1,11 +1,11 @@
-"""Render a 30 s BOMEX sequence from the build directory beside deck."""
+"""Render a 30 s BOMEX sequence with the RF01 executable."""
 import argparse
-import os
 from pathlib import Path
 import subprocess
 import time
 
 parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('rf01', type=Path)
 parser.add_argument('run', type=Path)
 parser.add_argument('output', type=Path)
 parser.add_argument('--follow', action='store_true')
@@ -27,8 +27,8 @@ for t in times:
         if time.monotonic() >= deadline:
             raise FileNotFoundError(volume)
         time.sleep(5)
-    subprocess.run(['./deck', str(volume), str(frame), '960', '128', '-12', '64', '3600'],
-                   env=dict(os.environ, RF_FILTER='1'), check=True)
+    subprocess.run([args.rf01.resolve(), 'render', volume, frame, '960', '128', '-12', '64', '3600',
+                    'filter=1'], check=True)
     print(t, frame.name, flush=True)
 movie = args.output / 'bomex.mp4'
 subprocess.run(['ffmpeg','-v','error','-y','-framerate','15','-start_number',str(args.start//30),

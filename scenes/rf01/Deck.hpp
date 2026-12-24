@@ -22,7 +22,7 @@ class DeckRenderer {
     std::unique_ptr<DeckGPU> impl;
 
   public:
-    explicit DeckRenderer(NSString *source);
+    DeckRenderer();
     ~DeckRenderer();
     // Uncompressed, x-fastest float32 liquid mass density in kg/m³.
     NSBitmapImageRep *render(NSData *volume, int n, DeckSettings opts, std::function<bool()> cancelled = {},

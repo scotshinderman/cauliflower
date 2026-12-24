@@ -1,4 +1,6 @@
 #pragma once
+#include "sim.hpp"
+#include "snapshot.hpp"
 // snapshot() has synchronized the shared Metal buffers. Use double precision
 // reductions over the entire horizontal plane, independent of the saved slice.
 inline void profiles(FILE *file, const Sim &s, const Snapshot &f) {
@@ -7,7 +9,7 @@ inline void profiles(FILE *file, const Sim &s, const Snapshot &f) {
     const auto *l = (const Level *)s.levels.contents;
     if (f.t == 0)
         fprintf(file, "seconds,lwp_g_m2,z_face_m,z_cell_m,w_mean,w_mean2,w_variance,qt_g_kg,thetal_K\n");
-    int dz = s.bomex ? 10 : 5;
+    const int H = s.H, dz = s.bomex ? 10 : 5;
     for (int k = 0; k < Z; k++) {
         double sw = 0, sq = 0, water = 0, theta = 0;
         for (int i = k * H; i < (k + 1) * H; i++) {

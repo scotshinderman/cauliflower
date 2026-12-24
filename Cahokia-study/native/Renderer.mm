@@ -46,7 +46,7 @@ struct Renderer::Impl {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
     id<MTLBuffer> pixels;
-    metal::PipelineCache kernels, sparseKernels;
+    metal::PipelineCache kernels;
     Texture rest, target, field;
     id<MTLBuffer> pages;
     unsigned sparseBlocks;
@@ -57,9 +57,7 @@ struct Renderer::Impl {
         capture::Scopes &s = capture::Scopes::instance();
         device = s.device;
         queue = s.preview.queue;
-        id<MTLLibrary> lib = [device newDefaultLibrary];
-        check(lib != nil, nil, "Cahokia default Metal library is unavailable");
-        kernels = metal::PipelineCache(lib);
+        kernels = metal::PipelineCache(metal::defaultLibrary(device));
     }
 
     // Rebuild for every trial. Only the final angular moments and boundary
@@ -84,7 +82,7 @@ struct Renderer::Impl {
         auto a = scratch(@"Directional intensity A", intensityBytes);
         auto b = scratch(@"Directional intensity B", intensityBytes);
         auto run = [&](NSString *name, size_t n, auto bind) {
-            dispatch(solveQueue, sparseKernels.get(name), name, MTLSizeMake(n, 1, 1),
+            dispatch(solveQueue, kernels.get(name), name, MTLSizeMake(n, 1, 1),
                      MTLSizeMake(128, 1, 1), bind);
         };
         run(@"diffusionOrigins", pageCount, [&](auto e) {
@@ -100,7 +98,7 @@ struct Renderer::Impl {
             [e setBytes:&extinction length:sizeof(extinction) atIndex:4];
             [e setBytes:&sunDirection length:sizeof(sunDirection) atIndex:5];
         });
-        auto pipe = sparseKernels.get(@"diffuseLight");
+        auto pipe = kernels.get(@"diffuseLight");
         constexpr unsigned steps = 128, stepsPerSubmit = 8;
         static_assert(steps % stepsPerSubmit == 0);
         for (unsigned base = 0; base < steps; base += stepsPerSubmit)
@@ -257,8 +255,7 @@ struct Renderer::Impl {
                                                : @"Preview";
         const bool sparse = pages != nil;
         const bool rotated = settings.steps.w > 0 && view.slice < 0;
-        Pipeline pipe = (sparse ? sparseKernels : kernels)
-                            .preview(rotated ? @"orbitRender" : @"render", sparse);
+        Pipeline pipe = kernels.preview(rotated ? @"orbitRender" : @"render", sparse);
         // macOS stops work that keeps the screen waiting, so draw one tile at a time.
         // Smaller tiles waste GPU time and larger ones take too long in thick cloud.
         constexpr unsigned side = 96;
@@ -309,8 +306,6 @@ Image Renderer::studioPath(unsigned samples,
 
 void Renderer::bindSparse(const SparseBinding &b) {
     auto &r = *impl;
-    if (r.sparseKernels.library() != b.library)
-        r.sparseKernels = metal::PipelineCache(b.library);
     r.reset();
     r.pages = b.pages;
     r.sparseBlocks = b.blocks;
@@ -364,7 +359,7 @@ Image Renderer::walk(View view, unsigned samples,
     if (!tex || !samples)
         throw std::runtime_error("Missing grid or samples");
     const bool sparse = r.pages != nil;
-    auto &kernels = sparse ? r.sparseKernels : r.kernels;
+    auto &kernels = r.kernels;
     auto build = kernels.get(sparse ? @"sparseBrickMax" : @"brickMax");
     auto start = kernels.get(sparse ? @"sparseStartWalk" : @"startWalk");
     auto advance = kernels.get(sparse ? @"sparseAdvanceWalk" : @"advanceWalk");

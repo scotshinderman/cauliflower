@@ -12,14 +12,14 @@ Run from the repository root on a Mac with Metal, Xcode including the Metal comp
 cd ~/dev/cauliflower
 b=/var/tmp/cahokia-xcode
 cmake -S . -B "$b" -G Xcode -DCAHOKIA=ON
-cmake --build "$b" --config Release --target cahokia_native -j4
+cmake --build "$b" --config Release -j4
 ctest --test-dir "$b" -C Release -R '^cahokia_core_checks$' --output-on-failure
 bin="$b/Cahokia-study/native/Release"
 open -n "$bin/Cahokia.app"
 "$bin/Cahokia.app/Contents/MacOS/Cahokia" help
 ```
 
-One `libcahokia_core` library contains the native algorithms, UI, and command implementations. The app executable is also the CLI: `Cahokia.app/Contents/MacOS/Cahokia <command> ...`. For example, use `seed-noise`, `shape-generate`, `mountain`, `billowy`, `hero`, and `billowy-preview`; `help` lists the full command set. The viewer dispatches generation stages directly through that same library. Metal stages use compute pipelines and explicit dispatch barriers; point and OpenVDB operations remain host-side.
+The app executable is also the command line: `Cahokia.app/Contents/MacOS/Cahokia <command> ...`. For example, use `seed-noise`, `shape-generate`, `mountain`, `billowy`, `hero`, and `billowy-preview`; `help` lists the full command set. All shaders are in the app's `default.metallib`. Metal stages use compute pipelines and explicit dispatch barriers; point and OpenVDB operations remain host-side.
 
 The first launch can generate seed 42 from scratch. Select a node to inspect its output. Drag to orbit, Shift-drag to pan and scroll to zoom. The app keeps the volume camera when switching stages. Use **Compare → Same node · Preview** to compare a trace with the interactive march.
 
@@ -54,7 +54,7 @@ Click **Animate…** above the preview, choose a length and quality, and save an
 * To hold detail on the sunlit side, lower the exposure or raise **Filmic highlights** first.
 * The solver settings were tuned on the edited seed 999 cloud.
 
-[Animate.mm](Animate.mm) copies the density out of the GPU and starts `tower96`, bundled in the app from [tower.mm](../../scenes/rf01/tower.mm). The solver runs on 16 m cells while the density keeps its full resolution. It hands each frame back as 8³ blocks, which load into the same sparse atlas as the graph stages.
+[Animate.mm](Animate.mm) copies the density out of the GPU and starts its own executable again with the `tower` command ([Tower.mm](Tower.mm)). The solver runs on 16 m cells while the density keeps its full resolution. It hands each frame back as 8³ blocks, which load into the same sparse atlas as the graph stages.
 
 Finishing a movie saves its camera, sun, exposure, length and samples in the `movie` section of the run's `settings.json`, replacing those of the last one. The command line repeats that movie:
 
@@ -63,6 +63,24 @@ Finishing a movie saves its camera, sun, exposure, length and samples in the `mo
 ```
 
 Add a length in seconds and samples per pixel to override the saved ones, for example `15 0` for a short fast preview. A run without a `movie` section uses the default camera and sun for 60 seconds.
+
+### Evolving a single cloud
+
+[Tower.mm](Tower.mm) and [Tower.metal](Tower.metal) run one cloud on the RF01 solver. **Animate…** uses the `tower` command, which also runs alone:
+
+```sh
+cli="$bin/Cahokia.app/Contents/MacOS/Cahokia"
+"$cli" hero-thermo HERO_CLOUD.vdb "$form"
+"$cli" tower NEW_DIRECTORY 60 every=1 form="$form/target.f32"
+```
+
+* The flow uses 16 m cells. Three material maps follow each bit of air back to where it started, so the 4/3 m density moves without blurring.
+* Where the flow has stretched the original too far, multi-octave cellular billows grow through it. `start` and `stop` set that range of distortion, `relief` their height, and `tint=1` colours them.
+* `expansion` swells the cloud in slowly changing lobes. `updraft`, `warmth` and `lapse` control the rise.
+* The first 60 seconds look best. Later the new billows look too smooth and then appear to dissolve in.
+* `defaults` in Tower.mm lists every setting. Each run saves its own in `run.json` and its measurements in `stats.csv`. Without `form`, a warm source feeds a new cloud from below.
+
+The `cahokia_tower` test checks that a given shape is reproduced and that the fed cloud rises.
 
 ## Animation studies
 

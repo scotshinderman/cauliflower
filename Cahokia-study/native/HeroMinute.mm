@@ -14,7 +14,9 @@ struct Minute:Engine {
     static constexpr int W=592,D=320;
     Buf a,m1,a1,b,rz,params,stats,section,image;
     id<MTLTexture> tex;
-    Minute(fs::path dir):Engine([NSBundle.mainBundle URLForResource:@"minute" withExtension:@"metallib"]){
+    Minute(fs::path dir):Engine(Physics(384,4,4)){
+        const bool sparse=false; // The preview reads a plain texture.
+        [constants setConstantValue:&sparse type:MTLDataTypeBool atIndex:0];
         a=buf(2*V);
         m1=buf(4*V);
         a1=buf(2*V);
@@ -53,7 +55,7 @@ struct Minute:Engine {
     void preview(){
         [enc setTexture:tex atIndex:0];
         run(@"fogTexture",352*240*224,{b,levels});
-        if(!states[@"render"]) states[@"render"]=gpu.pipeline(@"render");
+        if(!states[@"render"]) states[@"render"]=gpu.pipeline(@"render",constants);
         [enc setComputePipelineState:states[@"render"]];
         constexpr float h=.416666667*(1225./736.)*4/1.62*800/288;
         Settings s={};

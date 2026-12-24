@@ -32,7 +32,7 @@ inline float sampleGrid(device const float *v, Box box, float3 p, float bg) {
 }
 
 // Flow.hpp, with packed 3x3 Jacobians (no float3 padding).
-float3 flowNoise(float3 p, device const FlowTable &table) {
+inline float3 flowNoise(float3 p, device const FlowTable &table) {
     int3 i = int3(floor(p));
     float3 f = p - float3(i), t = f * f * (3 - 2 * f);
     float3 c[8];
@@ -57,7 +57,7 @@ struct NoiseSample {
 };
 inline float sum4(float4 x) { return x.x + x.y + x.z + x.w; }
 // The reflected 4D simplex stencil and analytic derivative follow XNoise4.hpp.
-NoiseSample xnoise(float4 p, device const Basis &table) {
+inline NoiseSample xnoise(float4 p, device const Basis &table) {
     constexpr float stretch = -.1381966011250105f, squish = .30901699437494745f;
     p *= 1.25f;
     float4 lattice = p + stretch * sum4(p);
@@ -133,7 +133,7 @@ NoiseSample xnoise(float4 p, device const Basis &table) {
     return NoiseSample{.5f + value / 12, derivative * (1.25f / 12)};
 }
 
-float fractalNoise(float3 p, float layer, constant Params &cfg, device const Basis &basis) {
+inline float fractalNoise(float3 p, float layer, constant Params &cfg, device const Basis &basis) {
     float scale = cfg.preset.y;
     float4 origin = float4(p - cfg.preset.z * scale, layer - 1);
     float4 freq = float4(float3(1.f / scale), 1), warp = 0;
@@ -155,7 +155,7 @@ float fractalNoise(float3 p, float layer, constant Params &cfg, device const Bas
     return pow(v < .5f ? gain : 1 - gain, cfg.preset.w);
 }
 
-float cellularNoise(float3 p) {
+inline float cellularNoise(float3 p) {
     int3 cell = int3(floor(p));
     float3 f = p - float3(cell);
     float best = 1;
@@ -176,7 +176,7 @@ float cellularNoise(float3 p) {
             }
     return best;
 }
-float displaceNoise(float3 p, constant Params &cfg, device const Basis &basis,
+inline float displaceNoise(float3 p, constant Params &cfg, device const Basis &basis,
                     device const FlowTable &flow) {
     float weight = 1;
     if (!cfg.fine) {
@@ -204,6 +204,7 @@ float displaceNoise(float3 p, constant Params &cfg, device const Basis &basis,
 
 // One thread per slot in a dilated VDB leaf. Inactive slots never reach
 // the expensive noise loop. Output is (displaced density, next-pass history).
+#ifndef CAHOKIA_SPARSE
 kernel void billow(constant Params &cfg, device const int4 *origins, device const float *density,
                    device const float *dist, device const float *prior, device const Basis &basis,
                    device const FlowTable &flow, device float2 *out,
@@ -237,6 +238,7 @@ kernel void billow(constant Params &cfg, device const int4 *origins, device cons
     }
     out[index] = result;
 }
+#endif
 
 // The wisp grid includes the same padded source and upper cut as HeroTransport.
 // Reuse the SDF buffer for X offsets once each voxel has read its wind mask.
@@ -245,6 +247,7 @@ inline int3 positionOf(uint i, Box b) {
     uint nz = b.size.z, ny = b.size.y;
     return b.lo.xyz + int3(i / (ny * nz), (i / nz) % ny, i % nz);
 }
+#ifndef CAHOKIA_SPARSE
 kernel void windOffsets(constant WindParams &params, device const FlowTable &table,
                         device const float *upper, device float *vx, device float *vy,
                         device float *vz, uint tid [[thread_position_in_grid]]) {
@@ -269,7 +272,9 @@ kernel void windOffsets(constant WindParams &params, device const FlowTable &tab
     vy[i] = vel.y;
     vz[i] = vel.z;
 }
+#endif
 
+#ifndef CAHOKIA_SPARSE
 kernel void transportFog(constant WindParams &params, device const float *src, device float *dst,
                          device const float *vx, device const float *vy, device const float *vz,
                          uint tid [[thread_position_in_grid]]) {
@@ -283,3 +288,4 @@ kernel void transportFog(constant WindParams &params, device const float *src, d
     }
     dst[i] = sampleGrid(src, box, p, 0);
 }
+#endif

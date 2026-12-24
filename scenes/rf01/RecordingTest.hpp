@@ -3,7 +3,7 @@
 #include "DensityIO.hpp"
 #include <vector>
 
-// Runs inside the actual app bundle so both grids use their packaged Metal source.
+// Runs inside the actual app bundle so both grids use their packaged Metal library.
 static void testRecording(NSString *root) {
     auto require = [](bool ok) {
         if (!ok)
@@ -23,7 +23,6 @@ static void testRecording(NSString *root) {
     c.fields = Liquid | Velocity | Qt | Ql | ThetaL;
     c.disk = true;
     c.directory = [root stringByAppendingPathComponent:@"whole"];
-    auto run = c.width == 96 ? live96 : live192;
     std::atomic<bool> stop{false};
     std::vector<int> times;
     NSData *finalFrame = nil;
@@ -36,7 +35,7 @@ static void testRecording(NSString *root) {
             finalFrame = plot;
         return true;
     };
-    run(c, sink, [](float) {}, &stop);
+    live(c, sink, [](float) {}, &stop);
     auto fm = NSFileManager.defaultManager;
     require(times == std::vector<int>({13, 33, 53}) && finalFrame);
     NSData *original = finalFrame;
@@ -49,7 +48,7 @@ static void testRecording(NSString *root) {
     restart.disk = true;
     restart.sparse = false;
     restart.directory = [root stringByAppendingPathComponent:@"resumed"];
-    run(restart, sink, [](float) {}, &stop);
+    live(restart, sink, [](float) {}, &stop);
     require(times == std::vector<int>({53}) && [original isEqualToData:finalFrame]);
     NSString *first = [c.directory stringByAppendingPathComponent:c.sparse ? @"rf.0002.vdb" : @"53.lwc"];
     NSString *second = [restart.directory stringByAppendingPathComponent:@"53.lwc"];
@@ -87,7 +86,7 @@ static void testRecording(NSString *root) {
     restart.fields = Velocity;
     restart.checkpoint = 0;
     times.clear();
-    run(restart, sink, [](float) {}, &stop);
+    live(restart, sink, [](float) {}, &stop);
     auto only = [restart.directory stringByAppendingPathComponent:@"rf.0000.vdb"];
     auto info = density::inspect(only.fileSystemRepresentation);
     require(times.empty() && !info.liquid && info.seconds == 53 && info.index == 0);
@@ -107,7 +106,7 @@ static void testRecording(NSString *root) {
     restart.directory = [root stringByAppendingPathComponent:@"invalid"];
     bool rejected = false;
     try {
-        run(restart, sink, [](float) {}, &stop);
+        live(restart, sink, [](float) {}, &stop);
     } catch (const std::exception &e) {
         rejected = strstr(e.what(), "checksum") != nullptr;
     }

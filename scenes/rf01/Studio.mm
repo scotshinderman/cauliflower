@@ -9,13 +9,10 @@
 static NSString *clockText(int t) {
     return [NSString stringWithFormat:@"%02d:%02d:%02d", t / 3600, t / 60 % 60, t % 60];
 }
-static NSString *rootDir() { return NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent; }
-static NSString *folder() {
-    return [rootDir() stringByAppendingPathComponent:@"volumes"];
-}
-static NSArray<NSNumber *> *available() {
+static NSArray<NSNumber *> *available(NSString *dir) {
     NSMutableArray *result = [NSMutableArray array];
-    NSString *dir = folder();
+    if (!dir)
+        return result;
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) {
         if (![name.pathExtension isEqual:@"lwc"])
             continue;
@@ -27,7 +24,7 @@ static NSArray<NSNumber *> *available() {
     }
     return [result sortedArrayUsingSelector:@selector(compare:)];
 }
-static NSData *loadField(int index, int t, NSDictionary *live) {
+static NSData *loadField(int index, int t, NSDictionary *live, NSString *dir) {
     NSData *raw = nil;
     if (index == 1 || index == 2) {
         id value = live[@(t)];
@@ -36,9 +33,7 @@ static NSData *loadField(int index, int t, NSDictionary *live) {
                   : [value decompressedDataUsingAlgorithm:NSDataCompressionAlgorithmLZFSE error:nil];
     } else {
         raw = [NSData
-            dataWithContentsOfFile:[folder()
-                                       stringByAppendingPathComponent:[NSString
-                                                                          stringWithFormat:@"%d.lwc", t]]];
+            dataWithContentsOfFile:[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"%d.lwc", t]]];
     }
     if (!raw)
         throw std::runtime_error("Cannot read liquid volume");
@@ -286,7 +281,7 @@ static NSData *loadField(int index, int t, NSDictionary *live) {
     if (k == 1 || k == 2)
         times = [(k == 1 ? archive : opened).allKeys sortedArrayUsingSelector:@selector(compare:)];
     else
-        times = available();
+        times = available(self.volumes);
     if (!times)
         times = @[];
     [first removeAllItems];
@@ -438,6 +433,7 @@ static NSData *loadField(int index, int t, NSDictionary *live) {
         fps = rate.titleOfSelectedItem.intValue;
     NSDictionary *fields = k == 1 ? [archive copy] : k == 2 ? opened : nil;
     NSArray<NSNumber *> *stamp = [times copy];
+    NSString *saved = self.volumes;
     if (url)
         [self lock:YES];
     cancelButton.enabled = YES;
@@ -448,8 +444,7 @@ static NSData *loadField(int index, int t, NSDictionary *live) {
       NSString *failure = nil;
       try {
           if (!self->renderer)
-              self->renderer = std::make_unique<DeckRenderer>([NSBundle.mainBundle pathForResource:@"deck"
-                                                                                            ofType:@"metal"]);
+              self->renderer = std::make_unique<DeckRenderer>();
           std::unique_ptr<Movie> movie;
           if (url)
               movie = std::make_unique<Movie>(url, opts.width, opts.width * 9 / 16, fps);
@@ -473,7 +468,7 @@ static NSData *loadField(int index, int t, NSDictionary *live) {
                                                        end - i + 1, spp, opts.samples];
                       });
                   };
-                  auto bmp = self->renderer->render(loadField(k, sec, fields), n, opts, cancelled, publish);
+                  auto bmp = self->renderer->render(loadField(k, sec, fields, saved), n, opts, cancelled, publish);
                   if (!bmp || cancelled())
                       break;
                   publish(bmp, opts.samples);

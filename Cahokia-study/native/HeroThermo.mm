@@ -3,6 +3,7 @@
 #include "Animate.hpp"
 #include "Compute.hpp"
 #include "HeroVolume.hpp"
+#include "physics.hpp"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -112,13 +113,11 @@ void convert(const char *path, const fs::path &dir, bool wedge, bool writeStates
     auto fog = restrictFog(v);
     double initial = accumulate(v.density.begin(), v.density.end(), 0.) / 27;
     if (!wedge)
-        cloud::writeDetail(v, dir.string()); // Beside target.f32, for the tower96 command.
+        cloud::writeDetail(v, dir.string()); // Beside target.f32, for the tower command.
     v.density = {};
     auto halo = smooth(fog, 8);
-    MTLCompileOptions *opts = [MTLCompileOptions new];
-    opts.preprocessorMacros = @{@"RF_N" : @(N)};
-    Compute gpu(@RF01_SOURCE, opts);
-    auto pipeline = gpu.pipeline(@"thermo");
+    Compute gpu;
+    auto pipeline = gpu.pipeline(@"thermo", Physics(N, dx, dx).constants());
     auto buffer = [&](size_t bytes) {
         auto b = [gpu.device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
         if (!b)

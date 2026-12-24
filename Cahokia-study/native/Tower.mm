@@ -1,6 +1,6 @@
 // One cloud on RF01's solver: fed from below, or evolved from a given shape.
 //
-//   tower96 NEW_DIRECTORY SECONDS [name=value ...]
+//   Cahokia tower NEW_DIRECTORY SECONDS [name=value ...]
 //
 // form=DIR/target.f32 starts from a cloud written by Cahokia. If detail.f16 is
 // beside it, the flow also carries that full-resolution density, with fresh
@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 namespace fs = std::filesystem;
+
+namespace {
 // A given shape uses the exporter's 1536 m square. The fed tower is narrower.
 constexpr int formN = 384, formH = formN * formN;
 
@@ -41,14 +43,15 @@ struct Tower : Engine {
     const float cell;
     const unsigned imageWidth, imageHeight;
     float view[2];
-    static MTLCompileOptions *options(float cell) {
-        auto result = [MTLCompileOptions new];
-        result.preprocessorMacros = @{@"RF_N" : @(N), @"TOWER_CELL" : @(cell)};
+    // Cubic cells, and a projection that allows the cloud to swell.
+    static Physics grid(int cells, bool given) {
+        const float cell = (given ? 1536.f : 1152.f) / cells;
+        Physics result(cells, cell, cell);
+        result.swelling = true;
         return result;
     }
-    Tower(NSString *source, Params values, const std::vector<float> &shape)
-        : Engine(source, options((shape.empty() ? 1152.f : 1536.f) / N)), settings(values),
-          cell((shape.empty() ? 1152.f : 1536.f) / N), imageWidth(shape.empty() ? 800 : 1440),
+    Tower(int cells, Params values, const std::vector<float> &shape)
+        : Engine(grid(cells, !shape.empty())), settings(values), cell(physics.dx), imageWidth(shape.empty() ? 800 : 1440),
           imageHeight(shape.empty() ? 1000 : 900) {
         view[0] = shape.empty() ? 780 : 560;
         view[1] = shape.empty() ? 1700 : 860;
@@ -73,7 +76,7 @@ struct Tower : Engine {
         store(0, 0);
     }
     // Two box blurs along each axis. The domain edges hold no cloud.
-    static std::vector<float> smooth(std::vector<float> a, int radius) {
+    std::vector<float> smooth(std::vector<float> a, int radius) const {
         std::vector<float> b(a.size());
         for (int pass = 0; pass < 2; pass++)
             for (int stride : {1, N, H}) {
@@ -231,7 +234,7 @@ struct Tower : Engine {
     }
     void encode(NSString *name, MTLSize size, MTLSize group) {
         if (!states[name])
-            states[name] = gpu.pipeline(name);
+            states[name] = gpu.pipeline(name, constants);
         [enc setComputePipelineState:states[name]];
         [enc setTexture:fog atIndex:0];
         [enc setTexture:light atIndex:1];
@@ -264,15 +267,15 @@ struct Tower : Engine {
     }
 };
 
-// Names and units match the Tower struct in tower.metal.
+// Names and units match the Tower struct in Tower.metal. cells is the grid width.
 std::map<std::string, float> defaults(bool form) {
     // bricks=1 writes density for the viewer, up to two unread frames ahead.
     if (form)
-        return {{"bricks", 0}, {"lapse", .0065f}, {"humidity", .92f}, {"warmth", .12f}, {"radius", 0},   {"inflow", 0},
+        return {{"cells", 96}, {"bricks", 0}, {"lapse", .0065f}, {"humidity", .92f}, {"warmth", .12f}, {"radius", 0},   {"inflow", 0},
                 {"gusts", 0},      {"heat", 0},        {"expansion", .008f}, {"updraft", .1f}, {"stir", 1.1f},
                 {"feed", 60},      {"every", 2},
                 {"start", 1.03f},  {"stop", 1.4f},     {"relief", .85f}, {"tint", 0}};
-    return {{"lapse", .003f}, {"humidity", .9f}, {"warmth", 1.2f}, {"radius", 240}, {"inflow", 5},
+    return {{"cells", 96}, {"lapse", .003f}, {"humidity", .9f}, {"warmth", 1.2f}, {"radius", 240}, {"inflow", 5},
             {"gusts", 1.5f},  {"heat", 0},       {"expansion", 0}, {"updraft", 0},  {"stir", 0},
             {"feed", 0},      {"every", 2}};
 }
@@ -298,7 +301,7 @@ void checkForm() {
             ball[i] = 1;
         expected += ball[i] * 64e-3;
     }
-    Tower tower(@"tower-all.metal", params(defaults(true)), ball);
+    Tower tower(96, params(defaults(true)), ball);
     tower.start();
     auto r = tower.report();
     tower.measure(r);
@@ -307,7 +310,7 @@ void checkForm() {
         throw std::runtime_error("The starting shape was not reproduced");
 }
 
-// Full-resolution density carried by the tower's flow. See tower.metal.
+// Full-resolution density carried by the tower's flow. See Tower.metal.
 struct Detail {
     struct Settings {
         float dt, period, age[2], seed[2], start, stop, relief, tint;
@@ -318,6 +321,7 @@ struct Detail {
     // and loose pieces are found in cells of 3, so slabs are a multiple of both.
     static constexpr int row = 864, plane = 544, rows = 540, slab = 48, slabs = 12, brick = 8, coarser = 3;
     const bool bricks; // Write density for the Cahokia viewer in place of images.
+    const int N;       // Grid width.
     const int X, Y, height; // Cells used to find loose pieces.
     Tower &tower;
     Settings settings;
@@ -330,7 +334,7 @@ struct Detail {
     double loose; // Cubic metres erased from the last frame.
 
     Detail(Tower &tower, fs::path file, float start, float stop, float relief, float tint, bool bricks)
-        : bricks(bricks), X(bricks ? row / coarser : wide / 2), Y(bricks ? (plane + 2) / coarser : deep / 2),
+        : bricks(bricks), N(tower.N), X(bricks ? row / coarser : wide / 2), Y(bricks ? (plane + 2) / coarser : deep / 2),
           height(bricks ? slab * slabs / coarser : tall / 2), tower(tower),
           settings{0, 80, {0, 40}, {1, 2}, start, stop, relief, tint}, restarts(2),
           blocks(tower.buf((X * Y * height + 3) / 4)), loose(0) {
@@ -408,7 +412,7 @@ struct Detail {
     void pass(NSString *name, std::initializer_list<id<MTLTexture>> textures, MTLSize size) {
         auto &state = tower.states;
         if (!state[name])
-            state[name] = tower.gpu.pipeline(name);
+            state[name] = tower.gpu.pipeline(name, tower.constants);
         [tower.enc setComputePipelineState:state[name]];
         int i = 0;
         for (auto texture : textures)
@@ -627,11 +631,13 @@ struct Detail {
     }
 };
 
-int main(int argc, char **argv) {
+} // namespace
+
+int commandTower(int argc, char **argv) {
     @autoreleasepool {
         try {
             if (argc == 2)
-                throw std::runtime_error("tower NEW_DIRECTORY SECONDS [name=value ...]");
+                throw std::runtime_error("Cahokia tower NEW_DIRECTORY SECONDS [name=value ...]");
             std::map<std::string, float> values = defaults(false);
             std::string source;
             for (int i = 3; i < argc; i++)
@@ -650,7 +656,7 @@ int main(int argc, char **argv) {
             }
             if (argc == 1)
                 checkForm();
-            Tower tower(@"tower-all.metal", params(values), source.empty() ? std::vector<float>() : readForm(source));
+            Tower tower(int(values["cells"]), params(values), source.empty() ? std::vector<float>() : readForm(source));
             const float cell = tower.cell;
             tower.start();
             // Use the full-resolution density when it was exported too.
@@ -684,7 +690,7 @@ int main(int argc, char **argv) {
             if (seconds < 1 || every < 1 || !fs::create_directory(folder))
                 throw std::runtime_error("Use a new directory and positive times");
             std::ofstream json(folder / "run.json"), log(folder / "stats.csv");
-            json << "{\"cells\": " << N << ", \"cell_m\": " << cell << ", \"seconds\": " << seconds;
+            json << "{\"cell_m\": " << cell << ", \"seconds\": " << seconds;
             for (auto &[name, value] : values)
                 json << ", \"" << name << "\": " << value;
             if (!source.empty())
@@ -740,4 +746,5 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
+    return 0;
 }

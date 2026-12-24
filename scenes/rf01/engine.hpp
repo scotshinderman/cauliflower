@@ -1,22 +1,24 @@
+#pragma once
 #import "Compute.hpp"
+#include "physics.hpp"
 #include <cmath>
 #include <vector>
 #include <algorithm>
 using Buf = id<MTLBuffer>;
-#ifndef RF_N
-#define RF_N 96
-#endif
-static_assert(RF_N == 96 || RF_N == 192 || RF_N == 384);
-constexpr int N = RF_N, H = N * N, Z = 300, V = H * Z;
+constexpr int Z = 300; // Levels on every grid.
 struct Level {
     float rho, upper, pi, p;
 };
 struct Engine {
     Compute gpu;
+    const Physics physics;
+    const int N, H, V; // Cells along a side, in a layer and in total.
+    MTLFunctionConstantValues *constants;
     NSMutableDictionary *states;
     id<MTLCommandBuffer> cmd;
     id<MTLComputeCommandEncoder> enc;
-    Buf buf(int count = V) {
+    Buf buf() { return buf(V); }
+    Buf buf(int count) {
         Buf result = [gpu.device newBufferWithLength:4ull * count
                                              options:MTLResourceStorageModeShared];
         if (!result)
@@ -25,13 +27,16 @@ struct Engine {
     }
     Buf levels, m, p, spec, c;
     const bool bomex;
-    void allocate() {
+    explicit Engine(Physics physics)
+        : physics(physics), N(physics.width), H(N * N), V(H * Z), constants(physics.constants()),
+          bomex(physics.bomex) {
         states = [NSMutableDictionary dictionary];
         levels = buf(4 * Z);
         m = buf(4 * V);
         p = buf();
         spec = buf(2 * V);
         c = buf();
+        initializeLevels();
     }
     void initializeLevels() {
         if (bomex) {
@@ -56,15 +61,6 @@ struct Engine {
                                              float(1e5 * pow(pi, 1015. / 287))};
         }
     }
-    Engine(NSString *source, MTLCompileOptions *opts = nil, bool bm = false)
-        : gpu(source, opts), bomex(bm) {
-        allocate();
-        initializeLevels();
-    }
-    explicit Engine(NSURL *libraryURL) : gpu(libraryURL), bomex(false) {
-        allocate();
-        initializeLevels();
-    }
     void begin() {
         cmd = [gpu.queue commandBuffer];
         enc = [cmd computeCommandEncoder];
@@ -75,7 +71,7 @@ struct Engine {
     }
     void run(NSString *name, int n, std::initializer_list<Buf> args, int param = 0, int width = 128) {
         if (!states[name])
-            states[name] = gpu.pipeline(name);
+            states[name] = gpu.pipeline(name, constants);
         [enc setComputePipelineState:states[name]];
         int j = 0;
         for (Buf b : args)

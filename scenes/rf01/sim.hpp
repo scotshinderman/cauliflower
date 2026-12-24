@@ -1,3 +1,4 @@
+#pragma once
 #include "engine.hpp"
 struct Step {
     float dt, alpha;
@@ -12,8 +13,7 @@ struct Sim : Engine {
     Buf means;
     Buf params[3];
     float rate, div, w;
-    explicit Sim(NSString *source, MTLCompileOptions *opts = nil, bool bm = false)
-        : Engine(source, opts, bm) {
+    explicit Sim(Physics physics) : Engine(physics) {
         inversion = false;
         rate = div = w = 0;
         a = buf(2 * V);
@@ -78,8 +78,8 @@ struct Sim : Engine {
         }
     }
     // Manufactured advection, energy balance and inversion-height checks.
-    void verify(double extent = 0) {
-        if (!extent) extent = bomex ? 6400. : 3360.;
+    void verify() {
+        const double extent = double(physics.dx) * N;
         init(1);
         step(1, 1);
         check();

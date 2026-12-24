@@ -1,6 +1,7 @@
 // Label face-connected liquid in physical space. Horizontal neighbors wrap,
 // vertical neighbors stop at the lids. Track by largest shared volume between
 // consecutive snapshots. Splits and mergers keep only the strongest match.
+#include "Commands.hpp"
 #include "DensityIO.hpp"
 #include <algorithm>
 #include <vector>
@@ -8,6 +9,7 @@
 #include <set>
 #include <cmath>
 #include <cstdio>
+namespace {
 struct Cell { int x,y,z; };
 struct Body {
     double x=0,y=0,z=0,m=0;
@@ -15,8 +17,9 @@ struct Body {
     int id=0;
 };
 struct Match {int overlap,body,old;};
-int main(int argc, char **argv) {
-    if(argc<4 || argc>5) return 2;
+}
+int commandClouds(int argc, char **argv) {
+    if(argc<4 || argc>5) throw std::runtime_error("RF01 clouds BATCH FIRST_SECOND LAST_SECOND [G_PER_M3]");
     @autoreleasepool {
         NSString *dir=@(argv[1]);
         NSData *json=[NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:@"run.json"]];
@@ -80,4 +83,5 @@ int main(int argc, char **argv) {
             fflush(stdout);
         }
     }
+    return 0;
 }

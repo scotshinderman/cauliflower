@@ -1,4 +1,6 @@
 #pragma once
+#include "sim.hpp"
+#include "snapshot.hpp"
 #include <filesystem>
 // kg of liquid per m³ of air. x fastest, then y, then height. The full
 // float32 field is saved after the same saturation solve used for the map.
@@ -12,6 +14,7 @@ inline void capture(const char *folder, const Sim &s, const Snapshot &f) {
         throw std::runtime_error("cannot open volume");
     auto l = (const Level *)s.levels.contents;
     auto b = (const float *)s.b.contents;
+    const int H = s.H;
     std::vector<float> plane(H), column(H, 0);
     for (int k = 0; k < Z; k++) {
         for (int j = 0; j < H; j++) {

@@ -44,9 +44,7 @@ struct Device {
         auto &scopes = cloud::capture::Scopes::instance();
         gpu = scopes.device;
         queue = scopes.generation.queue;
-        id<MTLLibrary> library = [gpu newDefaultLibrary];
-        cloud::metal::check(library != nil, nil, "Cahokia default Metal library is unavailable");
-        kernels = cloud::metal::PipelineCache(library);
+        kernels = cloud::metal::PipelineCache(cloud::metal::defaultLibrary(gpu));
     }
     // Seed runs and commands share one device. The cache itself is not locked.
     static Device &shared() {

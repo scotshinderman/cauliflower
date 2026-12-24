@@ -1,12 +1,6 @@
-#ifdef BOMEX
 // Trade-wind sounding in K and g/kg. Horizontal wind uses a moving frame.
-#ifdef BOMEX_CALM
-// Keep the moving frame and surface stress consistent with the weaker wind.
-// Fixed drag coefficient gives stress proportional to wind speed squared.
-constant float windFactor = .16f;
-#else
-constant float windFactor = 1.f;
-#endif
+// A weaker wind also slows the moving frame. A fixed drag coefficient makes the
+// surface stress proportional to wind speed squared.
 constant float frameU = -6.68f * windFactor;
 inline float2 sounding(float z) {
     float2 a(298.7f, 17), b(298.7f, 16.3f), c(302.4f, 10.7f), d(308.2f, 4.2f), e(311.85f, 3);
@@ -61,4 +55,3 @@ inline void bmForce(device const float4 *m, device const float2 *a, constant Lev
         da -= rate * (a[i] - mean.zw);
     }
 }
-#endif

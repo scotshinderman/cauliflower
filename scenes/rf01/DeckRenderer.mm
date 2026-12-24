@@ -15,9 +15,9 @@ struct Camera {
 struct DeckGPU {
     Compute gpu;
     id<MTLComputePipelineState> light, path;
-    DeckGPU(NSString *file) : gpu(file), light(gpu.pipeline(@"light")), path(gpu.pipeline(@"paths")) {}
+    DeckGPU() : light(gpu.pipeline(@"light")), path(gpu.pipeline(@"paths")) {}
 };
-DeckRenderer::DeckRenderer(NSString *file) : impl(std::make_unique<DeckGPU>(file)) {}
+DeckRenderer::DeckRenderer() : impl(std::make_unique<DeckGPU>()) {}
 DeckRenderer::~DeckRenderer() = default;
 
 // Filtering is display-only. Never touch the progressive accumulation buffer.

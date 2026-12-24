@@ -1,10 +1,6 @@
 find_package(OpenVDB CONFIG REQUIRED)
-find_program(XCRUN_EXECUTABLE xcrun REQUIRED)
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_OBJCXX_STANDARD 20)
 
-# The library holds everything but main(), so the app is also the command line.
-add_library(cahokia_core STATIC
+add_executable(Cahokia MACOSX_BUNDLE AppMain.mm Billowy.json
     # Volumes and geometry
     Image.cpp Shapes.cpp Mountain.cpp Fog.cpp HeroVolume.cpp
     Shade.cpp Compare.cpp Billowy.cpp DensityProfile.cpp Hero.cpp
@@ -18,92 +14,38 @@ add_library(cahokia_core STATIC
     CommandLine.mm Tests.mm Verify.mm ShapeMain.cpp ShapeProbe.cpp
     MountainMain.cpp BillowyMain.cpp BillowyPreview.mm sites.cpp first_pass.cpp Octave.cpp
     WarpCompare.cpp FlowCompare.cpp FirstDifference.cpp HeroMeasure.cpp HeroTrace.mm
-    HeroThermo.mm HeroMinute.mm Shoulder.mm Animate.mm Fit.cpp)
-set_property(TARGET cahokia_core PROPERTY NO_SYSTEM_FROM_IMPORTED ON)
-target_compile_options(cahokia_core PUBLIC "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
-target_compile_definitions(cahokia_core
-    PUBLIC
-        CAHOKIA_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
-        CAHOKIA_GRAPH_SPARSE=1
-        CAHOKIA_NODE_METAL=1
-    PRIVATE
-        RF01_SOURCE="${PROJECT_BINARY_DIR}/scenes/rf01/all.metal")
-target_include_directories(cahokia_core PRIVATE "${PROJECT_SOURCE_DIR}/scenes/rf01")
-# This command runs the atmospheric solver on its own, larger grid.
-set_source_files_properties(HeroMinute.mm PROPERTIES COMPILE_DEFINITIONS "RF_N=384")
-target_link_libraries(cahokia_core
-    PUBLIC OpenVDB::openvdb rf01_common
-    PRIVATE "-framework QuartzCore" "-framework AVFoundation" "-framework CoreVideo"
-            "-framework CoreMedia" "-framework UniformTypeIdentifiers")
-add_dependencies(cahokia_core rf01_shaders)
-
-set_source_files_properties(Billowy.json
-    PROPERTIES MACOSX_PACKAGE_LOCATION Resources HEADER_FILE_ONLY ON)
-add_executable(Cahokia MACOSX_BUNDLE AppMain.mm Billowy.json)
-target_link_libraries(Cahokia PRIVATE cahokia_core "-framework Cocoa")
+    HeroThermo.mm HeroMinute.mm Shoulder.mm Animate.mm Tower.mm Fit.cpp)
+# Tower and HeroMinute run RF01's atmospheric solver.
+set(solver "${PROJECT_SOURCE_DIR}/scenes/rf01")
+target_include_directories(Cahokia PRIVATE "${PROJECT_SOURCE_DIR}/src" "${solver}")
+target_link_libraries(Cahokia PRIVATE OpenVDB::openvdb
+    "-framework Cocoa" "-framework Metal" "-framework QuartzCore" "-framework AVFoundation"
+    "-framework CoreVideo" "-framework CoreMedia" "-framework UniformTypeIdentifiers")
+set_source_files_properties(Billowy.json PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 set_target_properties(Cahokia PROPERTIES
-    MACOSX_BUNDLE_GUI_IDENTIFIER "local.cauliflower.Cahokia")
+    MACOSX_BUNDLE_GUI_IDENTIFIER local.cauliflower.Cahokia
+    XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER local.cauliflower.Cahokia
+    # Prefer Homebrew headers over other OpenVDB versions on the SDK search path.
+    NO_SYSTEM_FROM_IMPORTED ON)
 
-# Shaders include one another, so any change rebuilds all three libraries.
-set(cahokia_shaders Diffusion.metal Lighting.metal LightingSettings.h Minute.metal Motion.metal
-    NodeCompute.metal NodeComputeTypes.hpp Scatter.metal Sparse.metal)
+# The solver uses fast math, as it does in RF01.
+set_source_files_properties(Tower.metal PROPERTIES COMPILE_OPTIONS -ffast-math)
+add_shaders(Cahokia
+    SOURCES Lighting.metal Motion.metal NodeCompute.metal Sparse.metal Tower.metal
+    HEADERS LightingSettings.h Scatter.metal Diffusion.metal NodeComputeTypes.hpp Minute.metal
+        ${solver}/solver.metal ${solver}/pressure.metal ${solver}/bomex.metal
+        ${solver}/face.metal ${solver}/flow.metal
+    INCLUDES "${solver}"
+    OPTIONS -fno-fast-math)
 
-# Compile the given sources into Resources/<name>.metallib in the app.
-function(cahokia_metallib name)
-  set(objects)
-  foreach(source IN LISTS ARGN)
-    get_filename_component(stem "${source}" NAME_WE)
-    set(object "${CMAKE_CURRENT_BINARY_DIR}/${stem}.air")
-    add_custom_command(OUTPUT "${object}"
-      COMMAND "${XCRUN_EXECUTABLE}" -sdk macosx metal -fno-fast-math
-              -I "${CMAKE_CURRENT_SOURCE_DIR}" -I "${PROJECT_BINARY_DIR}/scenes/rf01"
-              -c "${CMAKE_CURRENT_SOURCE_DIR}/${source}" -o "${object}"
-      DEPENDS "${source}" ${cahokia_shaders} "${PROJECT_BINARY_DIR}/scenes/rf01/all.metal"
-      VERBATIM)
-    list(APPEND objects "${object}")
-  endforeach()
-  set(library "${CMAKE_CURRENT_BINARY_DIR}/${name}.metallib")
-  add_custom_command(OUTPUT "${library}"
-    COMMAND "${XCRUN_EXECUTABLE}" -sdk macosx metallib ${objects} -o "${library}"
-    DEPENDS ${objects} VERBATIM)
-  add_custom_target(cahokia_${name}_metallib DEPENDS "${library}")
-  add_dependencies(cahokia_${name}_metallib rf01_shaders)
-  add_dependencies(Cahokia cahokia_${name}_metallib)
-  # Relink after a shader-only change so the app never keeps a stale library.
-  set_property(TARGET Cahokia APPEND PROPERTY LINK_DEPENDS "${library}")
-  add_custom_command(TARGET Cahokia POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "${library}" "$<TARGET_BUNDLE_DIR:Cahokia>/Contents/Resources/${name}.metallib"
-    VERBATIM)
-endfunction()
-cahokia_metallib(default Lighting.metal Motion.metal NodeCompute.metal)
-cahokia_metallib(sparse SparseLibrary.metal)
-cahokia_metallib(minute MinuteLibrary.metal)
-
-# Animation runs the cloud solver as a helper, which compiles its own shaders.
-set(tower_shaders "${PROJECT_BINARY_DIR}/scenes/rf01/tower-all.metal")
-add_dependencies(Cahokia tower96 rf01_shaders)
-set_property(TARGET Cahokia APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:tower96>" "${tower_shaders}")
-add_custom_command(TARGET Cahokia POST_BUILD
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "$<TARGET_FILE:tower96>" "$<TARGET_BUNDLE_DIR:Cahokia>/Contents/MacOS/tower96"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "${tower_shaders}" "$<TARGET_BUNDLE_DIR:Cahokia>/Contents/Resources/tower-all.metal"
-    VERBATIM)
-
-# Sign last. Copying a resource afterwards would invalidate the signature.
-add_custom_command(TARGET Cahokia POST_BUILD
-    COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:Cahokia>"
-    VERBATIM)
-add_custom_target(cahokia_native DEPENDS Cahokia)
-
-add_test(NAME cahokia_core_checks COMMAND "$<TARGET_FILE:Cahokia>" test)
+add_test(NAME cahokia_core_checks COMMAND Cahokia test)
+add_test(NAME cahokia_tower COMMAND Cahokia tower)
 
 # Drive the real graph window offscreen. It needs a logged-in Mac session but
 # no Houdini files. Every run starts from an empty study folder.
 set(graph_ui_output "${CMAKE_CURRENT_BINARY_DIR}/graph-ui")
 add_test(NAME cahokia_graph_ui_clean COMMAND "${CMAKE_COMMAND}" -E rm -rf "${graph_ui_output}")
-add_test(NAME cahokia_graph_ui COMMAND "$<TARGET_FILE:Cahokia>")
+add_test(NAME cahokia_graph_ui COMMAND Cahokia)
 set_tests_properties(cahokia_graph_ui_clean PROPERTIES FIXTURES_SETUP cahokia_graph_ui_output)
 set_tests_properties(cahokia_graph_ui PROPERTIES
     FIXTURES_REQUIRED cahokia_graph_ui_output

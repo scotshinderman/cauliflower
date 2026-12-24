@@ -14,12 +14,8 @@ static NSArray<NSString *> *const backends = @[ @"native", @"sparse" ];
     BOOL _cancelled;
 }
 + (BOOL)sparse {
-#ifdef CAHOKIA_GRAPH_SPARSE
     NSString *backend = NSProcessInfo.processInfo.environment[@"CAHOKIA_NODES"];
     return !backend.length || [backend isEqual:@"sparse"];
-#else
-    return NO;
-#endif
 }
 + (NSString *)study {
     NSString *test = NSProcessInfo.processInfo.environment[@"CAHOKIA_NETWORK_TEST"];

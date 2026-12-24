@@ -28,13 +28,6 @@ using namespace lighting;
 unsigned atlasDepth(unsigned blocks) {
     return std::max(1u, (blocks + tilesPerLayer - 1) / tilesPerLayer) * tile;
 }
-id<MTLLibrary> sparseLibrary(id<MTLDevice> gpu) {
-    NSURL *url = [NSBundle.mainBundle URLForResource:@"sparse" withExtension:@"metallib"];
-    NSError *error = nil;
-    id<MTLLibrary> lib = url ? [gpu newLibraryWithURL:url error:&error] : nil;
-    cloud::metal::check(lib != nil, error, "Cahokia sparse Metal library is unavailable");
-    return lib;
-}
 constexpr unsigned leafVoxelCount = nodecompute::leafVoxelCount;
 
 struct CloudGPU {
@@ -58,7 +51,7 @@ struct CloudGPU {
         auto &scopes = cloud::capture::Scopes::instance();
         gpu = scopes.device;
         queue = scopes.generation.queue;
-        kernels = cloud::metal::PipelineCache(sparseLibrary(gpu));
+        kernels = cloud::metal::PipelineCache(cloud::metal::defaultLibrary(gpu));
     }
     double elapsed() const { return std::chrono::duration<double>(Clock::now() - start).count(); }
     void mark(const char *name) {
@@ -171,7 +164,7 @@ struct CloudGPU {
                     },
                     node);
             }
-            stages[name] = {kernels.library(), visible, tex, blocks};
+            stages[name] = {visible, tex, blocks};
         }
     }
     void raster(const Path &root) {
@@ -379,7 +372,6 @@ struct CloudGPU {
     }
 };
 } // namespace
-#ifdef CAHOKIA_GRAPH_SPARSE
 namespace cloud {
 struct SparseGraph {
     CloudGPU gpu;
@@ -451,7 +443,6 @@ SparseBinding readBlocks(const std::string &path) {
         throw std::runtime_error("Cannot read a simulated frame");
 
     auto gpu = capture::Scopes::instance().device;
-    static id<MTLLibrary> library = sparseLibrary(gpu); // Keeps compiled pipelines between frames.
     auto pages = metal::makeBuffer(gpu, @"Frame page table", pageCount * sizeof(int),
                                    MTLResourceStorageModeShared);
     auto table = static_cast<int *>(pages.contents);
@@ -497,10 +488,9 @@ SparseBinding readBlocks(const std::string &path) {
                  bytesPerRow:tile * sizeof(_Float16)
                bytesPerImage:tile * tile * sizeof(_Float16)];
     }
-    return {library, pages, atlas, unsigned(tiles.size())};
+    return {pages, atlas, unsigned(tiles.size())};
 }
 } // namespace cloud
-#endif
 int commandSparsePreview(int argc, char **argv) {
     @autoreleasepool {
         try {

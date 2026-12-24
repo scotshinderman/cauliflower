@@ -1,7 +1,5 @@
 #include "Billowy.hpp"
-#ifdef CAHOKIA_NODE_METAL
 #include "NodeCompute.hpp"
-#endif
 #include "BillowyNoise.hpp"
 #include <iostream>
 #include <openvdb/tools/FastSweeping.h>
@@ -71,11 +69,9 @@ static Grid::Ptr execute(const Grid &input, bool detail, Grid::Ptr *surface) {
         if (surface)
             *surface = sdf;
         auto memory = makeHistory(*next, k + 1 < passes);
-#ifdef CAHOKIA_NODE_METAL
         if (nodegpu::enabled()) {
             nodegpu::billow(source, *sdf, history.get(), *next, *memory, k, detail);
         } else
-#endif
         {
             openvdb::tree::LeafManager<Grid::TreeType> leaves(next->tree());
             leaves.foreach ([&](auto &leaf, size_t) {

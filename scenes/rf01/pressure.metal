@@ -1,20 +1,15 @@
-#include <metal_stdlib>
-using namespace metal;
-#ifndef RF_N
-#define RF_N 96
-#endif
-constant int N = RF_N, H = RF_N * RF_N, Z = 300, B = RF_N / 3;
-#ifdef HERO_MINUTE
-constant float dx = 4.f, dz = 4.f;
-#elif defined(TOWER_CELL)
-constant float dx = TOWER_CELL, dz = TOWER_CELL;
-#elif defined(BOMEX_CALM)
-constant float dx = 3200.f / RF_N, dz = 10.f;
-#elif defined(BOMEX)
-constant float dx = 6400.f / RF_N, dz = 10.f;
-#else
-constant float dx = 3360.f / RF_N, dz = 5.f;
-#endif
+// Set by Physics in physics.hpp. Lower indices belong to other shaders.
+constant int N [[function_constant(10)]];
+constant bool bomex [[function_constant(11)]];
+constant bool swelling [[function_constant(12)]];
+constant float dx [[function_constant(13)]];
+constant float dz [[function_constant(14)]];
+constant float windFactor [[function_constant(15)]];
+constant float sensibleHeat [[function_constant(16)]];
+constant float latentHeat [[function_constant(17)]];
+constant float startingNoise [[function_constant(18)]];
+constant float topCooling [[function_constant(19)]];
+constant int H = N * N, Z = 300, B = N / 3;
 struct Level {
     float rho, upper, pi, p;
 };
@@ -38,25 +33,20 @@ inline float2 rotateC(float2 v, float phase) {
 }
 // Three interleaved radix-2 transforms, then a radix-3 butterfly.
 kernel void horizontal(device float2 *spec, device float4 *m, device float *p, constant int &pass,
-#ifdef TOWER_CELL
-                       device const float *swell [[buffer(4)]], // Target mass divergence.
-#endif
+                       // Target mass divergence.
+                       device const float *swell [[buffer(4), function_constant(swelling)]],
                        uint t [[thread_index_in_threadgroup]], uint g [[threadgroup_position_in_grid]]) {
-    threadgroup float2 v[RF_N];
-#ifdef TOWER_CELL
-#define TARGET(i) swell[i]
-#else
-#define TARGET(i) 0
-#endif
+    threadgroup float2 v[384]; // The widest grid.
     int s = (pass == 1 || pass == 2) ? N : 1, base = s == 1 ? g * N : g / N * H + g % N;
     float sign = pass < 2 ? -1.f : 1.f;
     for (uint r = 0; r < 3; r++) {
         int i = base + s * (3 * t + r);
-        v[B * r + (reverse_bits(t) >> (RF_N == 96 ? 27 : RF_N == 192 ? 26 : 25))] = pass == 0 ? float2(divM(m, i) - TARGET(i), 0) : spec[i];
+        v[B * r + (reverse_bits(t) >> (N == 96 ? 27 : N == 192 ? 26 : 25))] =
+            pass == 0 ? float2(divM(m, i) - (swelling ? swell[i] : 0.f), 0) : spec[i];
     }
-    for (uint h = 1; h < B; h *= 2) {
+    for (uint h = 1; h < uint(B); h *= 2) {
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        for (uint l = t; l < N / 2; l += B) {
+        for (uint l = t; l < uint(N / 2); l += B) {
             uint j = l & (h - 1), i = 2 * l - j;
             float2 a = v[i], b = rotateC(v[i + h], sign * M_PI_F * j / h);
             v[i] = a + b;

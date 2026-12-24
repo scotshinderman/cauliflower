@@ -1,7 +1,5 @@
 #include "Hero.hpp"
-#ifdef CAHOKIA_NODE_METAL
 #include "NodeCompute.hpp"
-#endif
 #include <openvdb/tools/Dense.h>
 #include <openvdb/tools/MeshToVolume.h>
 #include <openvdb/tools/VolumeToMesh.h>
@@ -52,12 +50,10 @@ void wisps(const fs::path &dir, const basic::Mountain &noise, const billowy::Flo
     // source is zero. Preserve the small interval above the last base voxel.
     box.min().y() = -99;
     box.max().y() = 80;
-#ifdef CAHOKIA_NODE_METAL
     if (nodegpu::enabled()) {
         save(nodegpu::wisps(*fog, *dist, box, planes, flow), dir / "cloudwispynoise1.vdb");
         return;
     }
-#endif
     Dense a(box, 0.f), b(box, 0.f);
     openvdb::tools::copyToDense(*fog, a);
     std::vector<Backtrace> offsets(box.volume());

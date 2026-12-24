@@ -1,9 +1,7 @@
 #import "HeroWindow.hpp"
 #include "Bitmap.hpp"
 #include "HeroVolume.hpp"
-#ifdef CAHOKIA_GRAPH_SPARSE
 #include "Sparse.hpp"
-#endif
 #import "SeedRun.hpp"
 #include <algorithm>
 #include <atomic>
@@ -80,11 +78,9 @@ float sRGBFromLinear(float value) {
     NSTextField *_status;
     dispatch_queue_t _queue;
     std::unique_ptr<cloud::Renderer> _gpu;
-#ifdef CAHOKIA_GRAPH_SPARSE
     // Both panes have the same serial worker. A point selection may release
     // a renderer without invalidating its recipe's stage cache.
     std::shared_ptr<cloud::SparseCache> _graph;
-#endif
     std::atomic_uint64_t _ticket;
     cloud::View _view;
     BOOL _testing;
@@ -100,9 +96,7 @@ float sRGBFromLinear(float value) {
     if (!(self = [super init]))
         return nil;
     _queue = queue;
-#ifdef CAHOKIA_GRAPH_SPARSE
     _graph=std::make_shared<cloud::SparseCache>();
-#endif
     _status = status;
     _testing = testing;
     _canvas = [HeroCanvas new];
@@ -321,9 +315,7 @@ float sRGBFromLinear(float value) {
 }
 - (void)linkCameraTo:(HeroPreview *)follower {
     _follower = follower;
-#ifdef CAHOKIA_GRAPH_SPARSE
     follower->_graph=_graph;
-#endif
     // Input on either pane goes through one camera to avoid accumulated drift.
     __weak HeroPreview *leader = self;
     __weak HeroPreview *weak = follower;
@@ -423,10 +415,8 @@ float sRGBFromLinear(float value) {
                               [path hasPrefix:[SeedRun.study stringByAppendingString:@"/native/"]]);
 }
 - (void)purgeStages {
-#ifdef CAHOKIA_GRAPH_SPARSE
     // The active renderer retains its bound texture across a pressure purge.
     dispatch_async(_queue, ^{ self->_graph->current.reset(); });
-#endif
 }
 - (void)stop {
     _path = nil;
@@ -475,14 +465,12 @@ float sRGBFromLinear(float value) {
               if (![path isEqual:self->_resident]) {
                   cloud::GridInfo info;
                   self->_resident = nil;
-#ifdef CAHOKIA_GRAPH_SPARSE
                   if ([self usesGraph:path]) {
                       auto stage=cloud::graphVolume(*self->_graph,path.fileSystemRepresentation,info,
                           [self,token]{ return token!=self->_ticket; });
                       if (!stage.atlas) return;
                       self->_gpu->bindSparse(stage);
                   } else
-#endif
                   {
                       auto volume = cloud::heroVolume(path.fileSystemRepresentation, &info);
                       self->_gpu->upload(std::move(volume));

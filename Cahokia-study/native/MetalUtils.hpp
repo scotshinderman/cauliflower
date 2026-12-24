@@ -8,6 +8,9 @@ using Pipeline = id<MTLComputePipelineState>;
 
 void check(bool ok, NSError *error = nil, const char *message = "Metal resource unavailable");
 
+// Every shader is in the app's default.metallib.
+id<MTLLibrary> defaultLibrary(id<MTLDevice> device);
+
 // Ends the encoder, waits and throws if the GPU reported a failure.
 void submit(id<MTLCommandBuffer> cmd, id<MTLComputeCommandEncoder> enc);
 
@@ -29,7 +32,6 @@ class PipelineCache {
 
   public:
     explicit PipelineCache(id<MTLLibrary> library = nil) : lib(library) {}
-    id<MTLLibrary> library() const { return lib; }
     Pipeline get(NSString *name);
     // The preview kernels are specialized for sparse or dense density.
     Pipeline preview(NSString *name, bool sparseDensity);

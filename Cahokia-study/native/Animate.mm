@@ -1,5 +1,5 @@
-// Movies of HERO_CLOUD evolved by the cloud solver. The solver (tower.mm) runs
-// as a helper process and hands over one frame of density at a time.
+// Movies of HERO_CLOUD evolved by the cloud solver. The solver (Tower.mm) runs
+// in a second process and hands over one frame of density at a time.
 #include "Animate.hpp"
 #include "Bitmap.hpp"
 #include "HeroVolume.hpp"
@@ -80,16 +80,11 @@ class Simulator {
   public:
     Simulator(const fs::path &form, const fs::path &frames, int seconds) {
         log = frames.string() + ".log";
-        NSBundle *app = NSBundle.mainBundle;
-        NSURL *tool = [app URLForAuxiliaryExecutable:@"tower96"];
-        if (!tool)
-            throw std::runtime_error("The cloud simulator is missing from the app");
         [NSFileManager.defaultManager createFileAtPath:@(log.c_str()) contents:nil attributes:nil];
         task = [NSTask new];
-        task.executableURL = tool;
-        task.currentDirectoryURL = app.resourceURL; // Holds tower-all.metal.
+        task.executableURL = NSBundle.mainBundle.executableURL;
         task.arguments = @[
-            @(frames.c_str()), @(seconds).stringValue, @"every=1", @"bricks=1",
+            @"tower", @(frames.c_str()), @(seconds).stringValue, @"every=1", @"bricks=1",
             [@"form=" stringByAppendingString:@((form / "target.f32").c_str())]
         ];
         task.standardError = [NSFileHandle fileHandleForWritingAtPath:@(log.c_str())];
