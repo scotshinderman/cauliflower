@@ -1,4 +1,4 @@
-#include "Cloud.hpp"
+#include "Animate.hpp"
 #include "Sparse.hpp"
 #import "SeedSettings.hpp"
 #import <Foundation/Foundation.h>
@@ -27,6 +27,34 @@ static void settingsTests() {
     require(edited && !edited.standard && [edited save:path error:nil]);
     require([[SeedSettings load:path] isEqual:edited]);
     require([edited.noiseSeed isEqual:@"4294967295"]);
+    // A movie joins the file without changing the cloud's own settings.
+    const std::string file = path.fileSystemRepresentation;
+    require(!loadShot(file));
+    Animation shot{{}, -.3f, .6f, 30};
+    shot.view.yaw = 1.f / 3;
+    shot.view.panX = -1.234567e-5f;
+    shot.view.zoom = 1.35f;
+    shot.view.samples = 64;
+    shot.view.sunColor = {.1f, .7f, 1.1f};
+    saveShot(shot, file);
+    require(sameShot(*loadShot(file), shot) && [[SeedSettings load:path] isEqual:edited]);
+    shot.view.pitch = .2f;
+    require(!sameShot(*loadShot(file), shot));
+    saveShot(shot, file);
+    require(sameShot(*loadShot(file), shot));
+    NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    require([text containsString:@"\"roughness\" : 0.1234567,"] || [text containsString:@"\"roughness\" : 0.1234567\n"]);
+    auto fails = [&](NSString *contents) {
+        [contents writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        try {
+            loadShot(file);
+        } catch (const std::exception &) {
+            return true;
+        }
+        return false;
+    };
+    require(fails(@"broken") && fails(@"{\"movie\":{\"seconds\":30}}"));
+    require(fails([text stringByReplacingOccurrencesOfString:@"\"seconds\" : 30" withString:@"\"seconds\" : 90"]));
     // Reject damaged files instead of substituting defaults.
     for (NSString *bad in @[ @"{}", @"[]", @"{\"version\":1,\"seed\":7}", @"broken" ]) {
         [bad writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];

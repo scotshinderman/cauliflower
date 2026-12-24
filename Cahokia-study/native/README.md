@@ -54,7 +54,15 @@ Click **Animate…** above the preview, choose a length and quality, and save an
 * To hold detail on the sunlit side, lower the exposure or raise **Filmic highlights** first.
 * The solver settings were tuned on the edited seed 999 cloud.
 
-[Animate.mm](Animate.mm) copies the density out of the GPU and starts `tower96`, bundled in the app from [tower.mm](../../scenes/rf01/tower.mm). The solver runs on 16 m cells while the density keeps its full resolution. It hands each frame back as 8³ blocks, which load into the same sparse atlas as the graph stages. The command line uses the default camera: `Cahokia animate RUN_FOLDER MOVIE.mp4 [seconds] [samples]`.
+[Animate.mm](Animate.mm) copies the density out of the GPU and starts `tower96`, bundled in the app from [tower.mm](../../scenes/rf01/tower.mm). The solver runs on 16 m cells while the density keeps its full resolution. It hands each frame back as 8³ blocks, which load into the same sparse atlas as the graph stages.
+
+Finishing a movie saves its camera, sun, exposure, length and samples in the `movie` section of the run's `settings.json`, replacing those of the last one. The command line repeats that movie:
+
+```sh
+"$bin/Cahokia.app/Contents/MacOS/Cahokia" animate ~/Downloads/Cahokia-study/Billowy/sparse/42 seed-42.mp4
+```
+
+Add a length in seconds and samples per pixel to override the saved ones, for example `15 0` for a short fast preview. A run without a `movie` section uses the default camera and sun for 60 seconds.
 
 ## Animation studies
 
@@ -100,7 +108,7 @@ open -n /var/tmp/cahokia-recovery/Cahokia-study/native/Cahokia.app --args --comp
 
 The default graph keeps one active recipe in GPU memory. Its two panes can share the same snapshot.
 Point edits are saved under `~/Downloads/Cahokia-study/Billowy/sparse/<run>`. A run is named by its seed, with `-1`, `-2` and so on for edited versions.
-Its `settings.json` holds the parameters. Regenerating with the same settings reuses the run. Existing native runs
+Its `settings.json` holds the parameters, and the settings of its last movie. Regenerating with the same settings reuses the run. Existing native runs
 supply points and tables directly. Intermediate display snapshots use 16-bit floats. HERO_CLOUD
 and the working density use 32-bit floats. Signed fog is clamped for display only. **Attributes**
 reports the atlas format, occupied blocks and cache status. Selecting a new recipe's volume, closing

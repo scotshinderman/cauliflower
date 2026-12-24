@@ -34,6 +34,7 @@
     NSButton *_generate;
     NSButton *_reset, *_animate;
     MovieRun *_movie;
+    cloud::Animation _shot; // The movie being recorded.
     NSSegmentedControl *_output;
     NSArray *_stageRows;
     NSString *_stage;
@@ -54,4 +55,5 @@
 - (void)change:(id)sender;
 - (void)inspector;
 - (SeedSettings *)editedSettings;
+- (NSString *)settingsPath;
 @end

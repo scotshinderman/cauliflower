@@ -219,10 +219,17 @@ NSData *pixels(NSBitmapImageRep *rep) {
         auto shot = [w->_preview shot];
         shot.seconds = 1;
         shot.view.samples = 8;
+        shot.exposure = -.3f;
+        shot.filmic = .6f;
         return [w record:shot to:[self movie:@"movie.mp4"]];
     }
     [self require:!error otherwise:[@"Animation: " stringByAppendingString:error ?: @""]];
     [self require:!w->_movie.running && w->_generate.enabled otherwise:@"The controls stayed locked"];
+    auto saved = cloud::loadShot(w.settingsPath.fileSystemRepresentation);
+    [self require:saved && cloud::sameShot(*saved, w->_shot) && saved->view.yaw && saved->filmic == .6f
+        otherwise:@"The movie settings were not saved with the run"];
+    [self require:[SeedRun settings:w->_lastRun].values[Roughness].doubleValue == .6
+        otherwise:@"Saving the movie settings changed the cloud settings"];
     auto asset = [AVURLAsset URLAssetWithURL:movie options:nil];
     auto images = [AVAssetImageGenerator assetImageGeneratorWithAsset:asset];
     [images generateCGImageAsynchronouslyForTime:kCMTimeZero

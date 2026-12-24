@@ -1,6 +1,7 @@
 #pragma once
 #include "Cloud.hpp"
 #include <functional>
+#include <optional>
 #include <string>
 
 namespace cloud {
@@ -19,6 +20,15 @@ struct Animation {
     int seconds; // Simulated. Each second is one frame.
     static constexpr int rate = 15, longest = 60;
 };
+// The "movie" section of a run's settings.json holds the last finished movie's
+// camera, sun, display and length, so the command line can repeat it. Saving
+// needs an existing file. Loading returns nothing if there is no such section.
+// Both throw if the file is damaged.
+void saveShot(const Animation &, const std::string &settings);
+std::optional<Animation> loadShot(const std::string &settings);
+// Compares everything saveShot stores.
+bool sameShot(const Animation &, const Animation &);
+
 // Evolve a written form and encode it with the viewer's renderer. The simulator
 // runs as a separate process. Returns false if cancelled. Throws on failure.
 bool animate(const std::string &form, const std::string &movie, const Animation &,

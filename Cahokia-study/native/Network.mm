@@ -469,6 +469,9 @@ static NSString *latest(NSString *base) {
 - (NSString *)heroPath {
     return [_activeRoot stringByAppendingPathComponent:@"hero/chain/HERO_CLOUD.vdb"];
 }
+- (NSString *)settingsPath {
+    return [_activeRoot.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"settings.json"];
+}
 // The button cancels while a movie is running.
 - (void)animate:(id)sender {
     if (_movie.running) {
@@ -495,6 +498,7 @@ static NSString *latest(NSString *base) {
         return;
     _basis.enabled = _seedField.enabled = _generate.enabled = NO;
     _animate.title = @"Cancel";
+    _shot = shot;
     [_movie start:[self heroPath] preview:_preview shot:shot to:movie];
     [self layoutEditor];
 }
@@ -508,6 +512,15 @@ static NSString *latest(NSString *base) {
     _animate.title = @"Animate…";
     _job.stringValue = error ?: [@"Saved " stringByAppendingString:movie.lastPathComponent];
     _job.toolTip = error ?: movie.path;
+    if (!error) {
+        // The controls stayed locked, so this is still the recorded run.
+        try {
+            cloud::saveShot(_shot, self.settingsPath.fileSystemRepresentation);
+        } catch (const std::exception &e) {
+            _job.stringValue = [_job.stringValue stringByAppendingString:@" without its settings"];
+            _job.toolTip = text(e.what());
+        }
+    }
     [self layoutEditor];
     if (_test)
         [_test recorded:movie error:error];

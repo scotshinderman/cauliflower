@@ -8,11 +8,14 @@
 #include "MetalUtils.hpp"
 #include "Movie.hpp"
 #include "Sparse.hpp"
+#include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <tbb/parallel_for.h>
+#include <tuple>
 
 namespace {
 namespace fs = std::filesystem;
@@ -192,6 +195,113 @@ void writeForm(const SparseBinding &b, const std::string &folder) {
     saveForm(detail, folder);
 }
 
+namespace {
+// Shortest decimal that reads back exactly, so 0.4 stays 0.4 in the file.
+template <class Real> NSNumber *decimal(Real value) {
+    char text[32];
+    auto end = std::to_chars(text, std::end(text), value).ptr;
+    NSString *digits = [[NSString alloc] initWithBytes:text length:end - text encoding:NSASCIIStringEncoding];
+    return [NSDecimalNumber decimalNumberWithString:digits
+                                             locale:[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"]];
+}
+id decimals(id json) {
+    if ([json isKindOfClass:NSDictionary.class]) {
+        NSMutableDictionary *copy = [NSMutableDictionary dictionary];
+        for (NSString *key in json)
+            copy[key] = decimals(json[key]);
+        return copy;
+    }
+    const bool real = [json isKindOfClass:NSNumber.class] && CFNumberIsFloatType((__bridge CFNumberRef)json);
+    return real ? decimal([json doubleValue]) : json;
+}
+NSMutableDictionary *readSettings(const std::string &path) {
+    NSData *data = [NSData dataWithContentsOfFile:@(path.c_str())];
+    id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![json isKindOfClass:NSDictionary.class])
+        throw std::runtime_error("Cannot read " + path);
+    return [json mutableCopy];
+}
+auto fields(const Animation &a) {
+    const View &v = a.view;
+    return std::tie(v.yaw, v.pitch, v.panX, v.panY, v.zoom, v.sunDirection, v.sunColor, v.samples,
+                    a.exposure, a.filmic, a.seconds);
+}
+} // namespace
+
+void saveShot(const Animation &shot, const std::string &settings) {
+    const View &v = shot.view;
+    auto triple = [](const std::array<float, 3> &a) {
+        return @[ decimal(a[0]), decimal(a[1]), decimal(a[2]) ];
+    };
+    NSMutableDictionary *json = decimals(readSettings(settings));
+    json[@"movie"] = @{
+        @"seconds" : @(shot.seconds),
+        @"samples" : @(v.samples),
+        @"exposure" : decimal(shot.exposure),
+        @"filmic" : decimal(shot.filmic),
+        @"camera" : @{
+            @"yaw" : decimal(v.yaw),
+            @"pitch" : decimal(v.pitch),
+            @"panX" : decimal(v.panX),
+            @"panY" : decimal(v.panY),
+            @"zoom" : decimal(v.zoom)
+        },
+        @"sun" : @{@"direction" : triple(v.sunDirection), @"color" : triple(v.sunColor)}
+    };
+    NSError *error = nil;
+    NSData *data =
+        [NSJSONSerialization dataWithJSONObject:json
+                                        options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys
+                                          error:&error];
+    metal::check(data && [data writeToFile:@(settings.c_str()) options:NSDataWritingAtomic error:&error],
+                 error, "Cannot save the movie settings");
+}
+
+std::optional<Animation> loadShot(const std::string &settings) {
+    NSDictionary *movie = readSettings(settings)[@"movie"];
+    if (!movie)
+        return std::nullopt;
+    auto require = [&](bool ok) {
+        if (!ok)
+            throw std::runtime_error("Invalid movie section in " + settings);
+    };
+    auto group = [&](NSDictionary *from, NSString *key) -> NSDictionary * {
+        require([from[key] isKindOfClass:NSDictionary.class]);
+        return from[key];
+    };
+    auto number = [&](id value, double low, double high) {
+        require([value isKindOfClass:NSNumber.class] && [value doubleValue] >= low && [value doubleValue] <= high);
+        return [value doubleValue];
+    };
+    auto triple = [&](id value, double low, double high) {
+        require([value isKindOfClass:NSArray.class] && [value count] == 3);
+        std::array<float, 3> out{};
+        for (int k = 0; k < 3; ++k)
+            out[k] = number(value[k], low, high);
+        return out;
+    };
+    require([movie isKindOfClass:NSDictionary.class]);
+    NSDictionary *camera = group(movie, @"camera"), *sun = group(movie, @"sun");
+    Animation shot{{}, 0, 0, 0};
+    View &v = shot.view;
+    v.yaw = number(camera[@"yaw"], -1e6, 1e6);
+    v.pitch = number(camera[@"pitch"], -2, 2);
+    v.panX = number(camera[@"panX"], -1e6, 1e6);
+    v.panY = number(camera[@"panY"], -1e6, 1e6);
+    v.zoom = number(camera[@"zoom"], .01, 100);
+    v.sunDirection = triple(sun[@"direction"], -1e3, 1e3);
+    const auto &d = v.sunDirection;
+    require(d[0] || d[1] || d[2]);
+    v.sunColor = triple(sun[@"color"], 0, 1e3);
+    v.samples = number(movie[@"samples"], 0, 65536);
+    shot.exposure = number(movie[@"exposure"], -20, 20);
+    shot.filmic = number(movie[@"filmic"], 0, 1);
+    shot.seconds = number(movie[@"seconds"], 1, Animation::longest);
+    return shot;
+}
+
+bool sameShot(const Animation &a, const Animation &b) { return fields(a) == fields(b); }
+
 bool animate(const std::string &form, const std::string &movie, const Animation &shot,
              const std::function<void(int, int)> &progress, const std::function<bool()> &cancelled) {
     if (shot.seconds < 1 || shot.seconds > Animation::longest)
@@ -235,14 +345,24 @@ bool animate(const std::string &form, const std::string &movie, const Animation 
 }
 } // namespace cloud
 
-// Animate a saved cloud with the default camera and sun.
+// Animate a saved cloud. A run whose settings hold a movie repeats it. Otherwise
+// use the default camera and sun. The length and samples can be overridden.
 int commandAnimate(int argc, char **argv) {
     @autoreleasepool {
         try {
             if (argc < 3 || argc > 5)
                 throw std::runtime_error("Cahokia animate RUN_FOLDER|HERO_CLOUD.vdb MOVIE.mp4 [seconds] [samples]");
-            cloud::Animation shot{{}, 0, 0, argc > 3 ? std::stoi(argv[3]) : cloud::Animation::longest};
-            shot.view.samples = argc > 4 ? std::stoi(argv[4]) : 0;
+            cloud::Animation shot{{}, 0, 0, cloud::Animation::longest};
+            const fs::path settings = fs::path(argv[1]) / "settings.json";
+            if (fs::exists(settings))
+                if (auto saved = cloud::loadShot(settings.string())) {
+                    shot = *saved;
+                    std::cout << "Using the movie settings in " << settings.string() << std::endl;
+                }
+            if (argc > 3)
+                shot.seconds = std::stoi(argv[3]);
+            if (argc > 4)
+                shot.view.samples = std::stoi(argv[4]);
             Scratch form;
             @autoreleasepool {
                 if (fs::path(argv[1]).extension() == ".vdb")
