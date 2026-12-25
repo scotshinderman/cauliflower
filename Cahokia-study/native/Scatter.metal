@@ -3,6 +3,7 @@
 // has unit albedo. Guided continuations carry a phase/PDF correction.
 #include "Volume.metal"
 #include "Diffusion.metal"
+#include "WideBounces.metal"
 
 // Four decisions bound the accumulated importance weights on long paths.
 // Choosing a continuation at order 16 first affects lighting at order 17.
@@ -304,7 +305,8 @@ inline bool advance(thread Walk &w, Density density, texture3d<float, access::re
             float3 t = select(float3(1e9f), (face - p) / d, d != 0);
             reach = min(t.x, min(t.y, t.z));
         }
-        float step = bound > 0 ? -log(uniform01(w.rng)) / (c.span.w * bound) : 1e9f;
+        float extinction = c.span.w * bound * (isWide(w.order) ? wideDensity : 1.f);
+        float step = bound > 0 ? -log(uniform01(w.rng)) / extinction : 1e9f;
         p += min(step, reach) * d;
         bool accept = false;
         if (step < reach && !outside(p, n)) {
@@ -344,13 +346,16 @@ inline bool advance(thread Walk &w, Density density, texture3d<float, access::re
                 w.order++;
                 w.shadow = p;
                 w.shadowHits = 0;
-                w.pending = w.weight * phase(dot(d, sun), cloudG);
+                w.pending = w.weight * (isWide(w.order) ? widePhase : phase(dot(d, sun), cloudG));
                 uint slot = guideSlot(w.order, c.sampling);
                 if (c.sampling & learnSpatial)
                     w.shadowHits = slot;
                 if ((c.sampling & useSpatial) && slot)
                     w.d = spatialScatter(w, n, guide);
-                else
+                else if (isWide(w.order)) {
+                    float u = uniform01(w.rng);
+                    w.d = wideDirection(u, uniform01(w.rng));
+                } else
                     w.d = guidedScatter(density, c, sun, w);
             }
         }
@@ -364,7 +369,7 @@ inline void keep(Walk w, device Walk *output, device atomic_uint *counter) {
     output[atomic_fetch_add_explicit(counter, 1u, memory_order_relaxed)] = w;
 }
 // The two kernels differ in where density comes from. Build this one with the
-// sparseDensity constant off.
+// sparseDensity constant off. Both also read the wideBounces constant.
 kernel void advanceWalk(texture3d<float> voxels [[texture(0)]],
                         texture3d<float, access::read> major [[texture(1)]],
                         device const Walk *input [[buffer(0)]], device Walk *output [[buffer(1)]],

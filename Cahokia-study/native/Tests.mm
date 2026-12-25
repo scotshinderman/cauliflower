@@ -102,7 +102,8 @@ int commandCoreTests(int argc, char **argv) {
         View v{48};
         v.samples = 16;
         Image pilot{}, baseline{};
-        for (std::string mode : {"classic", "ratio", "short", "guide", "both", "spatial", "deep"}) {
+        Image wide{};
+        for (std::string mode : {"classic", "ratio", "short", "guide", "both", "spatial", "deep", "wide"}) {
             setenv("CAHOKIA_SAMPLING", mode.c_str(), 1);
             auto traced = gpu.trace(v, [&](unsigned n, const Image &img) {
                 if (n != 8) return;
@@ -110,13 +111,27 @@ int commandCoreTests(int argc, char **argv) {
                 if (mode == "spatial" || mode == "deep") require(img.pixels == pilot.pixels);
             });
             if (mode == "classic") baseline = traced;
+            if (mode == "wide") wide = traced;
             if (mode == "spatial") require(traced.pixels != baseline.pixels);
             require(traced.pixels.size() == 48*30);
             for (const auto& px : traced.pixels)
                 for (auto value : px) require(std::isfinite(value) && value >= 0);
         }
         unsetenv("CAHOKIA_SAMPLING");
-        require(gpu.trace(v, [](unsigned, const Image &) {}).pixels == baseline.pixels);
+        require(gpu.trace(v, [](unsigned, const Image &) {}).pixels == wide.pixels);
+        // Thick enough for most light to bounce past the switch to wide bounces.
+        gpu.upload({g, std::vector<float>(g.count(), 2)});
+        auto brightness = [&](const char *mode) {
+            setenv("CAHOKIA_SAMPLING", mode, 1);
+            double sum = 0;
+            for (auto &color : gpu.trace(v, [](unsigned, const Image &) {}).pixels)
+                sum += color[0];
+            unsetenv("CAHOKIA_SAMPLING");
+            return sum;
+        };
+        const double exact = brightness("classic"), fast = brightness("wide");
+        std::cout << "Wide bounces over classic brightness " << fast / exact << "\n";
+        require(fast != exact && std::abs(fast / exact - 1) < .1);
         gpu.reset();
         require(!gpu.allocatedBytes());
         if (argc == 3 && std::string(argv[1]) == "--sparse") {
@@ -127,8 +142,10 @@ int commandCoreTests(int argc, char **argv) {
             cache.current.reset();
             auto trace = [&] { return gpu.trace(v, [](unsigned, const Image &) {}); };
             const auto automatic = trace();
-            setenv("CAHOKIA_SAMPLING", "diffusion", 1);
+            setenv("CAHOKIA_SAMPLING", "diffusion-wide", 1);
             require(automatic.pixels == trace().pixels);
+            setenv("CAHOKIA_SAMPLING", "diffusion", 1);
+            require(automatic.pixels != trace().pixels);
             setenv("CAHOKIA_SAMPLING", "classic", 1);
             require(automatic.pixels != trace().pixels);
             unsetenv("CAHOKIA_SAMPLING");

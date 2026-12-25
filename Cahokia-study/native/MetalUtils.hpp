@@ -33,7 +33,8 @@ class PipelineCache {
   public:
     explicit PipelineCache(id<MTLLibrary> library = nil);
     Pipeline get(NSString *name);
-    // For kernels that read density. Sets the sparseDensity constant in Volume.metal.
-    Pipeline get(NSString *name, bool sparseDensity);
+    // For kernels that read density. Sets the sparseDensity constant in Volume.metal
+    // and the wideBounces constant in WideBounces.metal.
+    Pipeline get(NSString *name, bool sparseDensity, bool wideBounces = false);
 };
 } // namespace cloud::metal

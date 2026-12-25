@@ -12,7 +12,7 @@ The viewer renders a draft during camera changes and refines it at rest. The cen
 
 ## Rendering
 
-Renderer.mm owns the Metal device, queue, pipelines, reusable output buffer and 3D textures. Lighting.metal integrates extinction and approximates multiple scattering using four orders plus fill from three directions. Volume.metal looks up density for the preview and the tracer. Its `sparseDensity` constant selects the dense texture or the sparse atlas when a pipeline is built. Motion.metal traces the shoulder shot back to the finished cloud and samples it once. Image.cpp owns display encoding and file formats.
+Renderer.mm owns the Metal device, queue, pipelines, reusable output buffer and 3D textures. Lighting.metal integrates extinction and approximates multiple scattering using four orders plus fill from three directions. Volume.metal looks up density for the preview and the tracer. Its `sparseDensity` constant selects the dense texture or the sparse atlas when a pipeline is built. The `wideBounces` constant in WideBounces.metal turns [wider bounces](#wider-bounces) on or off the same way. Motion.metal traces the shoulder shot back to the finished cloud and samples it once. Image.cpp owns display encoding and file formats.
 
 ### Path sampling
 
@@ -20,8 +20,10 @@ The viewer and `hero-trace` command share Scatter.metal. `advanceWalk` traces a 
 
 | Value | Continuation | Sun visibility |
 |---|---|---|
-| diffusion (sparse viewer default) | HG for eight bounces, then diffusion where enclosed | binary until the field takes over |
-| classic (dense and studio default) | HG | binary delta tracking |
+| diffusion-wide (sparse viewer default) | diffusion, with wider bounces after 16 on paths still going | binary until the field takes over |
+| wide (dense viewer default) | HG for 16 bounces, then wider bounces | binary delta tracking |
+| diffusion | HG for eight bounces, then diffusion where enclosed | binary until the field takes over |
+| classic (studio default) | HG | binary delta tracking |
 | guide | sun and HG mixture | binary delta tracking |
 | spatial | learned two-candidate resampling | binary delta tracking |
 | deep | learned continuations at 16, 24, 40 and 72 collisions | binary delta tracking |
@@ -34,6 +36,18 @@ Free flights use an 8-voxel segment with a padded local density upper bound. For
 The analytic guide tests four sunward points to estimate local optical depth at the first five interactions. Its mix fraction is 0.06 exp(-tau), disabled below 0.001. Both directional proposals use Henyey–Greenstein with g = 0.877. The throughput correction is the physical phase function divided by the full mixture PDF. The direct sun sample uses the incoming weight. This guide has no training pass or persistent cache.
 
 On seed 999 at 64 spp in the studio camera, fractional shadows lowered equal-sample error but took more time. Compare equal-time results before choosing a mode for a sequence.
+
+### Wider bounces
+
+Droplets scatter light strongly forward, so one bounce barely turns it. After 16 bounces
+[WideBounces.metal](WideBounces.metal) uses fully random directions and multiplies the
+density by 1 - g, about 0.12. Light then travels about as far before it loses its
+direction, with far fewer bounces to trace. This is an approximation known as similarity
+theory. Use `classic` or `diffusion` to turn it off.
+
+On seed 10 at 512 × 320 and 3 seconds per image, `diffusion-wide` had 22% less noise than
+`diffusion` from the front and 11% less looking toward the sun. It was 0.2 to 0.4% darker.
+Switching after 8 bounces was less noisy but 3 to 6% too dark.
 
 ### Spatial guiding
 

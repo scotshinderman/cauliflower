@@ -67,12 +67,14 @@ Pipeline PipelineCache::get(NSString *name) {
     return pipe;
 }
 
-Pipeline PipelineCache::get(NSString *name, bool sparseDensity) {
-    auto key = std::string(name.UTF8String) + (sparseDensity ? "+sparse" : "+dense");
+Pipeline PipelineCache::get(NSString *name, bool sparseDensity, bool wideBounces) {
+    auto key = std::string(name.UTF8String) + (sparseDensity ? "+sparse" : "+dense") +
+               (wideBounces ? "+wide" : "");
     auto &pipe = cache[key];
     if (!pipe) {
         auto constants = [MTLFunctionConstantValues new];
         [constants setConstantValue:&sparseDensity type:MTLDataTypeBool atIndex:0];
+        [constants setConstantValue:&wideBounces type:MTLDataTypeBool atIndex:1];
         NSError *error = nil;
         id<MTLFunction> fn = [lib newFunctionWithName:name constantValues:constants error:&error];
         pipe = build(fn, name, error);

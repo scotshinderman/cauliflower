@@ -38,7 +38,7 @@ add_shaders(Cahokia
     SOURCES Lighting.metal Scatter.metal Motion.metal NodeCompute.metal Sparse.metal
         Tower.metal
     HEADERS LightingSettings.h NodeComputeTypes.hpp
-        Volume.metal Diffusion.metal BillowNoise.metal Minute.metal
+        Volume.metal Diffusion.metal WideBounces.metal BillowNoise.metal Minute.metal
         ${solver}/solver.metal ${solver}/pressure.metal ${solver}/bomex.metal
         ${solver}/face.metal ${solver}/flow.metal
     INCLUDES "${solver}"

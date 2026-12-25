@@ -369,7 +369,6 @@ Image Renderer::walk(View view, unsigned samples,
     auto reduce = pick(@"brickPeaks", @"sparseBrickPeaks");
     auto build = pick(@"brickMax", @"sparseBrickMax");
     auto start = kernels.get(@"startWalk");
-    auto advance = pick(@"advanceWalk", @"sparseAdvanceWalk");
     // Physical crop dimensions are independent of atlas packing.
     unsigned nx = r.grid.nx, ny = r.grid.ny, nz = r.grid.nz;
     auto bricks = [](unsigned n) { return (n + brick - 1) / brick; };
@@ -392,7 +391,10 @@ Image Renderer::walk(View view, unsigned samples,
     const bool diagnostic = !view.varianceDir.empty();
     const bool canDiffuse = viewer && sparse && r.sparseBlocks && !diagnostic;
     const char *env = std::getenv("CAHOKIA_SAMPLING");
-    const std::string mode = env && *env ? env : (canDiffuse ? "diffusion" : "classic");
+    // The studio view makes reference images, so it traces every bounce exactly.
+    const std::string mode = env && *env ? env : canDiffuse ? "diffusion-wide" : viewer ? "wide" : "classic";
+    const bool wide = mode == "wide" || mode == "diffusion-wide";
+    auto advance = kernels.get(sparse ? @"sparseAdvanceWalk" : @"advanceWalk", sparse, wide);
     if (mode == "guide")
         c.sampling = guideSun;
     else if (mode == "ratio")
@@ -401,7 +403,7 @@ Image Renderer::walk(View view, unsigned samples,
         c.sampling = guideSun | ratioShadow;
     else if (mode == "short")
         c.sampling = ratioShadow | shortShadow;
-    else if (mode == "diffusion" && canDiffuse)
+    else if ((mode == "diffusion" || mode == "diffusion-wide") && canDiffuse)
         c.sampling = useDiffusion;
     // Metal validates the field binding even when the sparse kernel skips it.
     auto field = c.sampling == useDiffusion
